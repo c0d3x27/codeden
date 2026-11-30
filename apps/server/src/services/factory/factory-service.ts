@@ -339,7 +339,7 @@ export class FactoryService {
     const saved = writeVision(project, contents);
     if (project.kind !== "github" || !this.ctx.github.isGithubProject(projectId)) return saved;
     try {
-      const path = project.visionPath.replaceAll("\\", "/").replace(/^\.\//, "");
+      const path = saved.path.replaceAll("\\", "/").replace(/^\.\//, "");
       const pr = await this.ctx.github.shareVision(projectId, path, saved.contents);
       return { ...saved, pr, shareError: null };
     } catch (error) {

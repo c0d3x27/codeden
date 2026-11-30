@@ -275,7 +275,7 @@ Sessions you start yourself still ask you as usual, and so does the PM when you 
 CodeDen refuses to switch until all three are in place:
 
 1. **A GitHub project.** The factory works through issues, pull requests and checks.
-2. **A vision file**, `.codeden/VISION.md`, edited in the UI (**Vision** on the project page).
+2. **A vision file**, `.codeden/VISION.md`, edited in the UI (**Vision** on the project page). A `VISION.md` you keep at the project root works too: CodeDen uses it when `.codeden/VISION.md` is missing, and the Vision page then edits it. When both exist, `.codeden/VISION.md` wins.
 3. **A daily budget**, in USD or tokens (or both).
 
 Strongly recommended as well:
@@ -345,7 +345,7 @@ Anything here **always comes to you**: a pull request that touches it is escalat
 You can add more globs in the factory settings (**Protected paths**), on top of the vision's. Some files are always protected (see below):
 - CodeDen's own `.codeden/` folder, built in and impossible to switch off. It holds `project.json` (setup commands that run in every new worktree, and the checks), `VISION.md` and the automations that run on a schedule. The escalation names the file and why.
 - License files, also built in: `LICENSE`, `LICENCE`, `UNLICENSE`, `COPYING` and `NOTICE` at any depth, bare, as prose (`LICENSE.md`, `NOTICE.txt`) or with a variant (`LICENSE-MIT`, `COPYING.LESSER`), and anything in a `LICENSES/` folder. Licensing always goes to a person. Code that shares the name (`Notice.tsx`, `license.ts`) doesn't count; add a glob to the vision to protect it too.
-- The vision file itself, wherever the project keeps it.
+- The vision file itself, wherever the project keeps it, and a `VISION.md` at the project root either way (adding one can switch the vision).
 - Deploy files.
 
 ## Merge checks

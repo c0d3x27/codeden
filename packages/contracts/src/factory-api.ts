@@ -637,6 +637,10 @@ export type ParsedVision = z.infer<typeof ParsedVision>;
 
 /** `GET /api/projects/:id/vision`: the template when the file does not exist yet. */
 export const VisionResponse = z.object({
+  /**
+   * The vision file in use, relative to the project root: `Project.visionPath`, or a `VISION.md`
+   * at the root (`ROOT_VISION_FILE`, as named on disk) when only that one exists.
+   */
   path: z.string(),
   exists: z.boolean(),
   contents: z.string(),
