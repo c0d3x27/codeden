@@ -6,6 +6,12 @@ All notable changes to CodeDen are documented here. The format follows [Keep a C
 
 The notes for the next release are in [`changes/`](changes/README.md), one file per change. The release moves them into a version section here.
 
+## [0.7.12] - 2026-11-30
+
+### Added
+
+- **A `VISION.md` at the project root counts as the factory's vision.** The software and dark factory now use a `VISION.md` (any case) you keep at the project root when `.codeden/VISION.md` is missing, and the Vision page edits that file. `.codeden/VISION.md` still wins when both exist. The root file is protected like the other: factory pull requests that touch it go to you, and agents ask before writing it outside Full.
+
 ## [0.7.11] - 2026-11-29
 
 ### Changed
