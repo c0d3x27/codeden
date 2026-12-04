@@ -7,6 +7,7 @@ import {
   FactoryLoop,
   FactoryStatus,
   FactoryTuning,
+  FactoryTuningPatch,
   type FactoryWorkItem,
   type GitHubIssueRef,
   type Investigation,
@@ -98,6 +99,8 @@ const MOCK_APPROVAL: ReviewVerdict = {
 
 const FINISHED = ["merged", "reverted", "rejected", "failed", "escalated"];
 const OWNING = ["backlog", "building", "verifying", "escalated", "failed"];
+/** Stages before review: the demo reviews everything that reached it. */
+const UNREVIEWED = ["candidate", "ignored", "backlog", "building"];
 
 /** No agent has worked on items in these stages yet. */
 const UNSTARTED = ["candidate", "ignored", "backlog"];
@@ -151,6 +154,7 @@ function work(w: FixtureWorkItem, limits?: Pick<FactoryLimits, "itemBudget">): F
     source: w.workKey.startsWith("issue:") ? "issue" : "discovery",
     specApproval: w.specApproval ?? null,
     attempts: w.attempts ?? 0,
+    agentReview: UNREVIEWED.includes(w.stage) ? null : true,
     reason:
       w.reason ??
       (w.stage === "rejected"
@@ -217,6 +221,8 @@ export function mockFactoryApi(world: MockWorld): FactoryApi {
     ];
   };
   let spotIssues = 0;
+  /** Tuning saved from the settings, per project (only what was sent). */
+  const tunings = new Map<string, FactoryTuningPatch>();
   const project = (id: string) => world.snapshot.projects.find((p) => p.id === id);
   const status = (projectId: string): FactoryStatus => {
     const cached = world.factory.get(projectId);
@@ -228,8 +234,11 @@ export function mockFactoryApi(world: MockWorld): FactoryApi {
       p?.factoryLimits ?? defaultFactoryLimits,
     );
     const toWork = (w: FixtureWorkItem) => work(w, f.limits);
-    // Spec approval is on where a spec waits for it.
-    const tuning = FactoryTuning.parse({ specApproval: f.inProgress.some((w) => w.specApproval) });
+    // Spec approval is on where a spec waits for it; saved knobs (reviews off, say) on top.
+    const tuning = FactoryTuning.parse({
+      specApproval: f.inProgress.some((w) => w.specApproval),
+      ...tunings.get(projectId),
+    });
     const s = FactoryStatus.parse({
       ...f,
       experimental: isFactoryMode(f.mode),
@@ -421,6 +430,10 @@ export function mockFactoryApi(world: MockWorld): FactoryApi {
       if (!p) throw new Error(`No project ${projectId}`);
       const limits = FactoryLimits.parse(req.limits ?? p.factoryLimits);
       const mode = AutonomyMode.parse(req.mode);
+      if (req.tuning) {
+        const patch = FactoryTuningPatch.parse(req.tuning);
+        tunings.set(projectId, { ...tunings.get(projectId), ...patch });
+      }
       world.emitDomain({
         type: "project.updated",
         sessionId: null,
