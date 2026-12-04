@@ -32,6 +32,7 @@ import {
   fileMockSpotCheckIssue,
   spotCheckOf,
 } from "./factory-spot-checks";
+import { demoItemStepTimes, demoStepTimes } from "./factory-step-times";
 import type { FixtureWorkItem } from "./fixtures/factory-fixture-types";
 import { defaultFactoryLimits, factoryFor, visionDoc } from "./fixtures/ops";
 import type { MockWorld } from "./world";
@@ -409,6 +410,12 @@ export function mockFactoryApi(world: MockWorld): FactoryApi {
     item: (id, itemId) => delay({ item: item(id, itemId), cost: find(id, itemId).cost }),
     scorecard: (id, days) =>
       delay(demoScorecard(id, days, isFactoryMode(project(id)?.autonomyMode ?? "assisted"))),
+    stepTimes: (id, range) =>
+      delay(demoStepTimes(id, range, isFactoryMode(project(id)?.autonomyMode ?? "assisted"))),
+    itemStepTimes: (id, itemId) => {
+      const w = find(id, itemId);
+      return delay(demoItemStepTimes(itemId, w.type, w.stage === "merged"));
+    },
     async setMode(projectId, req) {
       const p = project(projectId);
       if (!p) throw new Error(`No project ${projectId}`);

@@ -104,6 +104,22 @@ You choose who builds and who reviews under **Agents** in the [settings](#settin
 
 Each item counts for the builder and reviewer of its last attempt, with the model their sessions ran ("default model" when the provider reported none). A **Retry** starts the count afresh. Failures outside the work (a session that died, CI that never started), rejected and escalated work, and the factory's own revert PRs don't count. Docs-only changes with no agent review appear as **No review**. A row of two or three items says little, so look at **Finished** before comparing rates.
 
+### Time per step
+
+The **Time per step** section, below the scorecard, shows where each pipeline's time goes. Pick a pipeline (**Bug**, **Feature** or **Docs**) and a range (**7 days**, **30 days** or **All time**). Each step gets a bar of its total time, with the part the agents spent working shaded darker. The columns are how many items went through the step and the total, average and median time per item. **Elapsed** is the time from entering a step to leaving it. **Agent time** is the time the item's agents were in a turn during it.
+
+| Step | What its time covers |
+|---|---|
+| **Waiting for an agent** | In the queue for a free agent |
+| **Reproduce** / **Analyze feature** | The first step of bugs and features. With spec approval on, the time a spec waits for you counts under Analyze |
+| **Create fix** / **Implement feature** / **Implement docs change** | The builder makes the change and opens a pull request |
+| **Review** | Waiting for the reviewer's verdict, or its re-check of new commits. Docs-only changes skip it, as does any change while the review is turned off, so the step shows no items |
+| **Revise rounds** | From a failed review or check until the fix is back for review, waiting for a free agent included |
+| **Waiting for CI and checks** | The review is done or skipped, and the other merge checks (mostly CI) are still running |
+| **Merge** | Every check passed: in the merge queue or waiting for you to merge (escalated work too), then watching CI on the default branch after an automatic merge |
+
+An item that comes back to a step, such as a review after each revise round, counts once there with all its time. Time before the range isn't counted, and a step still under way counts until now. Each item's page shows its own time per step the same way. The history includes work from before this report existed, except items from before the factory had pipelines.
+
 ### Spot-checks
 
 In a dark factory, most of the code that merges has not been read by a person. The reviewer, the scorecard and the lessons are agents judging agents. **Spot-checks** set some of what merged aside for a quick look by a person, and record what they find, so you know how often a person still finds a problem.
@@ -548,6 +564,8 @@ Everything in the UI is also available over the local API (with the install toke
 |---|---|
 | `GET /api/projects/:id/factory` | Panel status (items with their pipeline step and how long they've been in it, ignored issues, the scout, and for the Factory view: its figures in `stats`, in `viewRecent` the escalations, open or recent failures and today's merges that the capped `recent` list can leave out, and each item's `ownedPr`) |
 | `GET /api/projects/:id/factory/scorecard?days=30` | [The scorecard](#the-scorecard) over the last 7, 30 (the default) or 90 days: `builders`, `reviewers` and `pairs`, each a list of rows by provider and model. Any other `days` is a 400 |
+| `GET /api/projects/:id/factory/step-times?range=30d` | [Time per step](#time-per-step) over the last `7d`, `30d` (the default) or `all` time: `pipelines` (bug, feature, docs), each with its `steps` and their `items`, `elapsed` and `agent` time (`totalMs`, `averageMs`, `medianMs`). Any other `range` is a 400 |
+| `GET /api/projects/:id/factory/items/:itemId/step-times` | One item's time per step, all time: each step it entered, with `visits`, `elapsedMs`, `agentMs` and whether it is there now |
 | `PUT /api/projects/:id/autonomy` | `{ mode, limits?, tuning? }` (`mode`: `software_factory` or `dark_factory`; the old `autopilot` still reads as `software_factory`) |
 | `GET` / `PUT /api/projects/:id/vision` | Read or write the vision |
 | `POST /api/projects/:id/factory/admit` | `{ itemId, type? }`: let an ignored issue in |
