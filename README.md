@@ -12,6 +12,10 @@
 
 </div>
 
+> **Community-enhanced fork — source build.** This is [c0d3x27's fork](https://github.com/c0d3x27/codeden) of [CodeDen](https://github.com/leonvanzyl/codeden), tracking upstream 0.7.13 with additional general-purpose fixes for textual tool calls, remote default-branch detection, factory held-issue visibility, and closed-PR merge checks. See upstream contributions [#672](https://github.com/leonvanzyl/codeden/pull/672), [#705](https://github.com/leonvanzyl/codeden/pull/705), and [#706](https://github.com/leonvanzyl/codeden/pull/706).
+>
+> These fixes passed their individual local test suites, but the **combined fork has not yet passed a fresh end-to-end regression run**. The `npx codeden` and desktop download links below install the **official upstream package**, not this fork. To try the fork from source, clone `https://github.com/c0d3x27/codeden.git` and follow the build instructions in [CONTRIBUTING.md](CONTRIBUTING.md). No prebuilt fork release is published here.
+
 ![A CodeDen agent session: the conversation on the left, the changes the agent made on the right](docs/images/session.png)
 
 ```sh
