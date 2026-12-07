@@ -6,6 +6,13 @@ All notable changes to CodeDen are documented here. The format follows [Keep a C
 
 The notes for the next release are in [`changes/`](changes/README.md), one file per change. The release moves them into a version section here.
 
+## [0.7.14] - 2026-12-07
+
+### Fixed
+
+- **A runner that stops answering no longer leaves the factory stuck for hours.** When the runner (the process that hosts agents) stopped answering while its connection stayed open, every command timed out, sessions stayed "running", messages to the PM failed with "Runner command session.send timed out" and nothing recovered until CodeDen was restarted. CodeDen now pings the runner every 15 seconds. When it doesn't reply for 90 seconds, CodeDen reconnects and replaces a runner that still doesn't answer. When it replies but all its commands time out for five minutes, CodeDen restarts it. The sessions it cut off resume with a "continue" message, and the sidebar shows why the runner was disconnected (#703).
+- **Docker containers that agents start no longer pile up.** An agent that ran `docker compose up` in its worktree left the containers, network and volumes running after its session and worktree were gone, so a factory running for hours collected dozens of them, using disk space and running out of Docker network address ranges. Removing a worktree now also removes the Compose projects started in it: their containers, networks and anonymous volumes, and their named volumes when the project is named after the worktree folder, as Compose names one started at its root. When the runner starts, it also cleans up projects left by worktrees that are already gone. Projects that also run from anywhere else, such as your own checkout, are never touched (#704).
+
 ## [0.7.13] - 2026-12-04
 
 ### Added
