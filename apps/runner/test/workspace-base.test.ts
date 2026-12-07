@@ -77,6 +77,36 @@ describe("the base of a new worktree", () => {
     expect(existsSync(join(failed.cwd, "fresh.txt"))).toBe(false);
   });
 
+  it("takes an explicit base's origin copy without a fetch, and refuses a missing one", async () => {
+    const { upstream, clone, ctx } = clonedBehind();
+    // `release` exists upstream; the clone only has it as origin/release after a fetch.
+    sh(upstream, "branch", "release");
+    sh(clone, "fetch", "-q", "origin");
+    const result = await prepareWorkspace(
+      prepare("sess-remote-only", clone, { baseRef: "release" }),
+      ctx,
+    );
+    expect(sh(result.cwd, "rev-parse", "HEAD")).toBe(sh(clone, "rev-parse", "origin/release"));
+    expect(sh(clone, "branch", "--list", "release")).toBe("");
+
+    await expect(
+      prepareWorkspace(prepare("sess-missing", clone, { baseRef: "wip/deleted" }), ctx),
+    ).rejects.toMatchObject({ code: "base_ref_missing" });
+    // No worktree for it: only the checkout and the first session's.
+    expect(sh(clone, "worktree", "list").split("\n")).toHaveLength(2);
+  });
+
+  it("refuses an explicit base that is missing after a successful fetch", async () => {
+    const { clone, ctx } = clonedBehind();
+    await expect(
+      prepareWorkspace(
+        prepare("sess-missing-fetched", clone, { baseRef: "wip/deleted", fetch: true }),
+        ctx,
+      ),
+    ).rejects.toMatchObject({ code: "base_ref_missing" });
+    expect(sh(clone, "worktree", "list").split("\n")).toHaveLength(1);
+  });
+
   it("chooses between local and origin refs", async () => {
     const { clone } = clonedBehind();
     sh(clone, "fetch", "-q", "origin");
