@@ -75,7 +75,37 @@ async function resolveBase(
     );
   }
   const base = cmd.baseRef ?? (await defaultBranch(repo)) ?? "HEAD";
-  return fetched ? freshestBase(repo, base) : base;
+  if (!fetched) return cmd.baseRef ? existingBase(repo, cmd.baseRef) : base;
+  const fresh = await freshestBase(repo, base);
+  // A fetch (with --prune) can't bring back a branch origin no longer has: refuse it the same way.
+  if (cmd.baseRef && (base.startsWith("-") || !(await resolves(repo, fresh)))) {
+    throw missingBase(base);
+  }
+  return fresh;
+}
+
+const resolves = (repo: string, ref: string) =>
+  gitOk(repo, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+
+/**
+ * An explicit base without a fetch: as given when it resolves, else its `origin/` copy as last
+ * fetched (the same branch, only never checked out here). A base that is neither is refused
+ * with `base_ref_missing`, so a session never starts from some other code.
+ */
+async function existingBase(repo: string, base: string): Promise<string> {
+  if (base.startsWith("-")) throw missingBase(base);
+  if (await resolves(repo, base)) return base;
+  if (await gitOk(repo, ["show-ref", "--verify", "--quiet", `refs/remotes/origin/${base}`])) {
+    return `origin/${base}`;
+  }
+  throw missingBase(base);
+}
+
+function missingBase(base: string): CommandError {
+  return new CommandError(
+    "base_ref_missing",
+    `Can't start from "${base}": no such branch or commit in this repository, locally or on origin. Check the configured base branch and choose an existing branch or commit before starting this session.`,
+  );
 }
 
 /**
