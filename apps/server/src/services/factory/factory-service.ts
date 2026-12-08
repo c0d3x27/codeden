@@ -55,6 +55,7 @@ import type { SessionRepo } from "../sessions/repo";
 import type { SessionService } from "../sessions/session-service";
 import { flagAllowList, isAllowListNotice } from "./allow-lists";
 import { ProviderAvailability, type ProviderRunnable } from "./availability";
+import { budgetPaused, resetBudget } from "./budget-reset";
 import { SessionArchiver } from "./cleanup";
 import type { FactoryContext } from "./context";
 import { assertCanEnter, haltProject } from "./controls";
@@ -481,6 +482,27 @@ export class FactoryService {
     if (paused?.status === "open") this.deps.inbox.close(paused, "resolved", { note: "resumed" });
     this.soon(projectId);
     return next;
+  }
+
+  /**
+   * **Reset budget**, the user's own (no agent tool): today's spend so far stops counting toward
+   * today's daily budget (`budget-reset.ts`); Usage and the digest still report the whole day. A
+   * loop paused for the daily budget runs again. Runs after the ticks already queued, like
+   * `resume`, so a tick in flight never undoes it.
+   */
+  async resetBudget(projectId: string): Promise<FactoryLoop> {
+    const { loop, lifted } = await this.serialize(projectId, "reset budget", () => {
+      const project = this.deps.projects.get(projectId);
+      const current = this.data.loopOrNew(projectId, this.ctx.now());
+      const next = this.data.saveLoop(resetBudget(this.ctx, project, current));
+      return { loop: next, lifted: budgetPaused(current) };
+    });
+    const paused = this.deps.inbox.find(`inbox:factory-paused:${projectId}`);
+    if (lifted && paused?.status === "open") {
+      this.deps.inbox.close(paused, "resolved", { note: "budget reset" });
+    }
+    this.soon(projectId);
+    return loop;
   }
 
   /** The loop for the PM's status digest; null outside the factory modes. */

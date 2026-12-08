@@ -17,7 +17,7 @@ import {
   spotCheckProblemPercent,
 } from "@codeden/contracts";
 import type { InboxService } from "../inbox-service";
-import { budgetSpend, type FactoryContext, factoryNotice, raiseInbox } from "./context";
+import { daySpend, type FactoryContext, factoryNotice, raiseInbox } from "./context";
 import { drainLine } from "./drain";
 import { digestFollowUps } from "./follow-ups-held";
 import { digestLessons } from "./lessons";
@@ -50,7 +50,8 @@ export async function writeDigest(
     needsYou: needsYouItems(ctx, project.id),
     inbox: inbox.list({ projectId: project.id }),
     settled: inbox.list({ projectId: project.id, status: "resolved" }),
-    spend: budgetSpend(ctx, project.id, day, project.factoryLimits),
+    // The whole day, a reset of its budget (`budgetReset`) or not.
+    spend: daySpend(ctx, project.id, day, project.factoryLimits),
     limits: project.factoryLimits,
     pausedReason: loop.state === "paused" ? loop.pausedReason : null,
     draining: drainLine(ctx, project.id, loop),

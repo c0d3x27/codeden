@@ -128,7 +128,8 @@ export async function buildStatus(ctx: FactoryContext, projectId: string): Promi
     ...new Map([...waiting, ...active, ...done, ...viewRecent].map((i) => [i.id, i])).values(),
   ]);
   const toWork = (i: FactoryItem) => workItem(i, owned(i), costs.get(i.id) ?? null);
-  const spend = budgetSpend(ctx, projectId, localDay(ctx.now()), project.factoryLimits);
+  const today = localDay(ctx.now());
+  const spend = budgetSpend(ctx, projectId, today, project.factoryLimits, loop.budgetReset);
   const globalKill = ctx.settings.get().factory.killSwitch;
   const githubLogin = isFactoryMode(project.autonomyMode)
     ? await ctx.github.viewerLogin().catch(() => null)
@@ -145,7 +146,8 @@ export async function buildStatus(ctx: FactoryContext, projectId: string): Promi
     limits: project.factoryLimits,
     tuning: loop.tuning,
     spendToday: { usd: Math.round(spend.usd * 10_000) / 10_000, tokens: spend.tokens },
-    mergesToday: loop.day === localDay(ctx.now()) ? loop.mergesToday : 0,
+    budgetResetAt: loop.budgetReset?.day === today ? loop.budgetReset.at : null,
+    mergesToday: loop.day === today ? loop.mergesToday : 0,
     stats: factoryStats(all, ctx.now()),
     consecutiveFailures: loop.consecutiveFailures,
     activeSessions: ctx.sessions.activeCount(projectId),

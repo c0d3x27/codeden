@@ -1,16 +1,17 @@
-import type { Project } from "@codeden/contracts";
+import { isBudgetPause, type Project } from "@codeden/contracts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "@tanstack/react-router";
 import { AlertTriangle, Factory, FileText, Newspaper, Play, SlidersHorizontal } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useClient } from "@/lib/api";
 import { factoryKeys, useFactoryStatus } from "@/lib/factory";
-import { ago, compact, usd } from "@/lib/format";
+import { ago, clockTime, compact, usd } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { AutonomyDialog, ExperimentalBadge } from "./autonomy-dialog";
+import { ResetBudgetButton } from "./budget-reset";
 import { DrainChip } from "./drain-chip";
 import { FactoryRunButtons, OpenFactoryViewButton } from "./factory-actions";
 import { ChecksColumn, IgnoredColumn, RecentColumn } from "./factory-columns";
@@ -32,8 +33,12 @@ function Meter(props: {
   max: number;
   display: string;
   warn?: boolean;
+  /** A small action beside the label. */
+  action?: ReactNode;
+  /** A line under the bar. */
+  note?: ReactNode;
 }) {
-  const { label, value, max, display, warn = true } = props;
+  const { label, value, max, display, warn = true, action, note } = props;
   const pct = max > 0 ? Math.min(100, (value / max) * 100) : 0;
   const bar = !warn
     ? "bg-status-running"
@@ -45,12 +50,16 @@ function Meter(props: {
   return (
     <div className="min-w-[9rem] flex-1 rounded-lg border border-border bg-surface px-3 py-2">
       <div className="flex items-baseline justify-between gap-2">
-        <span className="text-3xs tracking-wider text-muted-foreground uppercase">{label}</span>
+        <span className="flex items-baseline gap-1.5">
+          <span className="text-3xs tracking-wider text-muted-foreground uppercase">{label}</span>
+          {action}
+        </span>
         <span className="text-[13px] font-medium whitespace-nowrap tabular-nums">{display}</span>
       </div>
       <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-muted">
         <div className={cn("h-full rounded-full", bar)} style={{ width: `${pct}%` }} />
       </div>
+      {note && <div className="mt-1 text-3xs text-muted-foreground">{note}</div>}
     </div>
   );
 }
@@ -113,6 +122,8 @@ export function FactoryPanel({ project }: { project: Project }) {
   ).length;
   const budgetUsd = f.limits.dailyBudget.usd;
   const budgetTokens = f.limits.dailyBudget.tokens;
+  const budgetPaused = f.loopState === "paused" && isBudgetPause(f.pausedReason);
+  const spent = budgetUsd ? f.spendToday.usd : f.spendToday.tokens;
 
   return (
     <section
@@ -183,6 +194,9 @@ export function FactoryPanel({ project }: { project: Project }) {
                   : `Paused: ${f.pausedReason}`}
             </span>
             {f.globalKillSwitch && <KillSwitchButton scope="global" on size="xs" />}
+            {!f.globalKillSwitch && f.visionExists && budgetPaused && (
+              <ResetBudgetButton projectId={projectId} />
+            )}
           </div>
         )}
         <div>
@@ -205,13 +219,19 @@ export function FactoryPanel({ project }: { project: Project }) {
         <div className="flex flex-wrap gap-2">
           <Meter
             label="Spend today"
-            value={budgetUsd ? f.spendToday.usd : f.spendToday.tokens}
+            value={spent}
             max={budgetUsd ?? budgetTokens ?? 0}
             display={
               budgetUsd
                 ? `${usd(f.spendToday.usd)} / ${usd(budgetUsd)}`
                 : `${compact(f.spendToday.tokens)} / ${compact(budgetTokens ?? 0)}`
             }
+            action={
+              (budgetUsd || budgetTokens) && spent > 0 && !budgetPaused ? (
+                <ResetBudgetButton projectId={projectId} link />
+              ) : undefined
+            }
+            note={f.budgetResetAt && `since ${clockTime(f.budgetResetAt)}`}
           />
           <Meter
             label="Agents working"

@@ -7,6 +7,7 @@ import {
 } from "@codeden/contracts";
 import { errorMessage } from "../errors";
 import { builderWanted, chooseAgent } from "./agent-choice";
+import { budgetPaused } from "./budget-reset";
 import { archiveFinished, sweepFailedSessions } from "./cleanup";
 import { closedIssueOf, settleClosedIssues } from "./closed-issues";
 import { budgetSpend, type FactoryContext, visionOf } from "./context";
@@ -73,17 +74,17 @@ export async function runTick(
   if (killed) return save(ctx, { ...loop, state: "stopped", drain: null }, now);
   if (loop.state === "stopped") loop = { ...loop, state: "idle" };
 
-  // Day rollover: digest for the day that ended, fresh counters; a budget pause ends.
+  // Day rollover: digest for the day that ended, fresh counters; a budget pause ends, and so
+  // does a reset of an earlier day's budget (one made today, before this tick, stays).
   const today = localDay(now);
   if (loop.day !== today) {
     if (loop.lastDigestDay !== loop.day) {
       await hooks.digest(project, loop, loop.day);
       loop = { ...loop, lastDigestDay: loop.day };
     }
-    loop = { ...loop, day: today, mergesToday: 0 };
-    if (loop.state === "paused" && loop.pausedReason?.startsWith("daily")) {
-      loop = { ...loop, state: "idle", pausedReason: null };
-    }
+    const budgetReset = loop.budgetReset?.day === today ? loop.budgetReset : null;
+    loop = { ...loop, day: today, mergesToday: 0, budgetReset };
+    if (budgetPaused(loop)) loop = { ...loop, state: "idle", pausedReason: null };
   }
 
   // Who is installed and signed in: detected again in the background every few minutes.
@@ -168,7 +169,7 @@ export async function runTick(
   }
 
   if (loop.state !== "paused") {
-    const spend = budgetSpend(ctx, projectId, today, project.factoryLimits);
+    const spend = budgetSpend(ctx, projectId, today, project.factoryLimits, loop.budgetReset);
     const over = budgetExceeded(spend, project.factoryLimits);
     if (over) loop = { ...loop, state: "paused", pausedReason: over };
   }

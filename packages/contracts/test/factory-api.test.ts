@@ -16,6 +16,7 @@ import {
   HELD_FOLLOW_UP_DAYS,
   HELD_FOLLOW_UPS_MAX,
   HeldFollowUp,
+  isBudgetPause,
   isFactoryMode,
   KillSwitchRequest,
   KillSwitchResponse,
@@ -425,6 +426,38 @@ describe("factory API contracts (§10.1)", () => {
     expect(swept.failedSessionsSweptAt).toBe(ts);
   });
 
+  it("round-trips a reset of today's budget on the loop (#702)", () => {
+    const base = {
+      projectId: "p1",
+      state: "idle",
+      pausedReason: null,
+      consecutiveFailures: 0,
+      day: "2026-12-08",
+      mergesToday: 0,
+      lastDigestDay: null,
+      enabledAt: ts,
+      lastTickAt: null,
+      updatedAt: ts,
+    };
+    // A loop saved before resets existed counts the whole day.
+    expect(FactoryLoop.parse(base).budgetReset).toBeNull();
+    const reset = FactoryLoop.parse({
+      ...base,
+      budgetReset: { day: "2026-12-08", usd: 10.5, tokens: 120_000, at: ts },
+    });
+    expect(FactoryLoop.parse(JSON.parse(JSON.stringify(reset)))).toEqual(reset);
+    expect(
+      FactoryLoop.safeParse({
+        ...base,
+        budgetReset: { day: "2026-12-08", usd: -1, tokens: 0, at: ts },
+      }).success,
+    ).toBe(false);
+    expect(isBudgetPause("daily budget reached ($10.00 of $10.00)")).toBe(true);
+    expect(isBudgetPause("daily token budget reached (5 of 5)")).toBe(true);
+    expect(isBudgetPause("3 failed merge checks or reverts in a row")).toBe(false);
+    expect(isBudgetPause(null)).toBe(false);
+  });
+
   it("round-trips review follow-ups on verdicts and merged items (#339)", () => {
     const base = {
       verdict: "approve",
@@ -641,6 +674,10 @@ describe("factory API contracts (§10.1)", () => {
       lastTickAt: null,
     });
     expect(status.tuning.requireCi).toBe(true);
+    // A status from before budget resets reads as not reset; a reset one round-trips.
+    expect(status.budgetResetAt).toBeNull();
+    const reset = FactoryStatus.parse({ ...status, budgetResetAt: ts });
+    expect(FactoryStatus.parse(JSON.parse(JSON.stringify(reset)))).toEqual(reset);
     // A status from before drains reads as not draining; a draining one round-trips.
     expect(status.drain).toBeNull();
     const draining = FactoryStatus.parse({

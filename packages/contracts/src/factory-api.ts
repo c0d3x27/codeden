@@ -533,6 +533,31 @@ export const FactoryDrain = z.object({
 });
 export type FactoryDrain = z.infer<typeof FactoryDrain>;
 
+/**
+ * A person's **Reset budget** (`POST /api/projects/:id/factory/reset-budget`): today's spend
+ * already counted when they reset it. It stops counting toward today's daily budget; Usage and the
+ * daily digest still report the whole day. Only the user resets it, never an agent tool.
+ */
+export const FactoryBudgetReset = z.object({
+  /** Local day (`YYYY-MM-DD`) it was reset on; ignored on any other day. */
+  day: z.string(),
+  /** Spend counted against the budget that day when it was reset (USD). */
+  usd: z.number().nonnegative(),
+  /** Tokens counted against the budget that day when it was reset. */
+  tokens: z.int().nonnegative(),
+  at: Timestamp,
+});
+export type FactoryBudgetReset = z.infer<typeof FactoryBudgetReset>;
+
+/**
+ * Whether a loop's `pausedReason` is the daily budget's ("daily budget reached ($10.00 of
+ * $10.00)" or "daily token budget reached (...)"): the next local day, or **Reset budget**,
+ * lifts it.
+ */
+export function isBudgetPause(pausedReason: string | null | undefined): boolean {
+  return pausedReason?.startsWith("daily ") ?? false;
+}
+
 /** The persisted loop of one project; resumable after a restart. */
 export const FactoryLoop = z.object({
   projectId: Id,
@@ -577,6 +602,12 @@ export const FactoryLoop = z.object({
    * or the issue is closed. Loops saved before holds existed have none.
    */
   holds: z.array(FactoryHold).default([]),
+  /**
+   * Today's spend already counted at the user's last **Reset budget**: the budget check, the
+   * scout and `FactoryStatus.spendToday` subtract it, so the day's budget counts again from then.
+   * Ignored on any other day (the day rollover clears it). Null (the default): not reset.
+   */
+  budgetReset: FactoryBudgetReset.nullable().default(null),
   /**
    * The last tick that changed the loop. A tick that changes nothing else saves nothing, so
    * this can be older than the last tick (`FactoryStatus.lastTickAt` has that).
@@ -962,7 +993,16 @@ export const FactoryStatus = z.object({
   drain: FactoryDrainStatus.nullable().default(null),
   limits: FactoryLimits,
   tuning: FactoryTuning,
+  /**
+   * Today's spend counted against the daily budget: since the user's **Reset budget** when they
+   * reset it today (`budgetResetAt`), else the whole day.
+   */
   spendToday: z.object({ tokens: z.int().nonnegative(), usd: z.number().nonnegative() }),
+  /**
+   * When the user reset today's budget (`FactoryLoop.budgetReset`), so `spendToday` counts from
+   * then ("since 14:05"); null when it wasn't reset today.
+   */
+  budgetResetAt: Timestamp.nullable().default(null),
   mergesToday: z.int().nonnegative(),
   /** Today's merges, failures and reverts and the 7-day median time to merge. */
   stats: FactoryStats.prefault({}),
