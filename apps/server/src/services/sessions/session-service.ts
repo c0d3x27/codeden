@@ -354,8 +354,16 @@ export class SessionService {
           await this.steer(id, req.input);
           return { status: "steered" };
         } catch (error) {
+          const code = runnerErrorCode(error);
+          // The provider has no turn to steer after all (it just ended, or the provider ended it
+          // because it lost the conversation): the message goes as the next turn.
+          if (code === "no_turn") {
+            const queued = this.enqueue(id, req.input, from);
+            this.flushIfSettled(id);
+            return queued;
+          }
           // A compaction can't be steered: the message goes once it ends.
-          if (runnerErrorCode(error) !== "compacting") throw error;
+          if (code !== "compacting") throw error;
         }
       }
       return this.enqueue(id, req.input, from);

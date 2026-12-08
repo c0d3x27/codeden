@@ -20,8 +20,8 @@ import {
   codexSandboxPolicy,
   toCodexInput,
 } from "./config";
-import { archiveThread, archiveThreadOnce } from "./history";
-import { CodexEventMapper } from "./mapper";
+import { archiveThread, archiveThreadOnce, isThreadNotFound } from "./history";
+import { CodexEventMapper, type TurnOutcome } from "./mapper";
 import { startAppServer } from "./process";
 import type { ServerNotification } from "./protocol";
 import type { Model, TurnStartParams } from "./protocol/v2";
@@ -43,6 +43,14 @@ export interface CodexSessionConfig {
 
 /** Re-exported for callers that know it from here. */
 export { codexEffort };
+
+/** How a turn ends whose thread Codex lost under it (a `turn/steer` found no thread). */
+const LOST_THREAD: TurnOutcome = {
+  type: "failed",
+  code: "thread_not_found",
+  kind: "transient",
+  message: "Codex no longer has this thread; the next message reopens it",
+};
 
 /**
  * A Codex session over `codex app-server` (§7.2): one app-server process and one thread per
@@ -197,16 +205,32 @@ export class CodexSession implements ProviderSession {
     }
   }
 
+  /**
+   * Add `input` to the running turn (`turn/steer`). When Codex no longer has the thread ("thread
+   * not found"), that turn can't end on its own: it ends here as failed and the steer is refused
+   * with `no_turn`, so the server sends the message as the next turn, which reopens the thread.
+   */
   async steer(input: UserInput): Promise<void> {
     const turnId = this.mapper.currentTurnId;
-    if (!turnId || !this.rpc) throw new ProviderSessionError("no_turn", "No turn is running");
+    const rpc = this.rpc;
+    if (!turnId || !rpc) throw new ProviderSessionError("no_turn", "No turn is running");
     const clientUserMessageId = this.mapper.clientMessageId(input);
-    await this.rpc.request("turn/steer", {
-      threadId: this.threadId(),
-      input: toCodexInput(input),
-      expectedTurnId: turnId,
-      ...(clientUserMessageId ? { clientUserMessageId } : {}),
-    });
+    try {
+      await rpc.request("turn/steer", {
+        threadId: this.threadId(),
+        input: toCodexInput(input),
+        expectedTurnId: turnId,
+        ...(clientUserMessageId ? { clientUserMessageId } : {}),
+      });
+    } catch (error) {
+      if (!isThreadNotFound(error)) throw error;
+      const current = this.mapper.currentTurnId;
+      // A newer turn runs: the refusal was about the one before it.
+      if (current && current !== turnId) throw error;
+      // Still running, it never ends now; if it ended meanwhile (its thread archived), no turn either.
+      if (current) this.mapper.endTurn(LOST_THREAD, turnId);
+      throw new ProviderSessionError("no_turn", "No turn is running");
+    }
   }
 
   /**

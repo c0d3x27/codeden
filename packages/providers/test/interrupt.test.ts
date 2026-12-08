@@ -59,6 +59,7 @@ const sessions: Array<{ close(): Promise<void> }> = [];
 afterEach(async () => {
   await Promise.all(sessions.splice(0).map((s) => s.close()));
   delete process.env.FAKE_CODEX_TURN;
+  delete process.env.FAKE_CODEX_STEER;
   delete process.env.FAKE_CODEX_REQUESTS;
   delete process.env.FAKE_CODEX_LOG;
 });
@@ -148,6 +149,34 @@ describe("Codex interrupt", { timeout: 30_000 }, () => {
     expect(Date.now() - started).toBeLessThan(2000);
     await settle();
     expect(events.filter((e) => e.type === "turn.interrupted")).toHaveLength(1);
+  });
+
+  it("ends the turn when a steer finds Codex lost the thread, and the next send starts one", async () => {
+    process.env.FAKE_CODEX_TURN = "hang";
+    process.env.FAKE_CODEX_STEER = "lost";
+    const session = new CodexSession(base, { executable: fakeCodex, interruptTimeoutMs: 50 });
+    sessions.push(session);
+    const events = collect(session.events);
+    await session.start();
+    await session.send({ text: "go", attachments: [] });
+    await waitFor(() => events.some((e) => e.type === "turn.started"));
+
+    // Refused as no turn, so the server sends the message as the next turn instead.
+    await expect(session.steer({ text: "also this", attachments: [] })).rejects.toMatchObject({
+      code: "no_turn",
+    });
+    await waitFor(() => events.some((e) => e.type === "turn.failed"));
+    expect(events.filter((e) => e.type === "turn.failed")).toEqual([
+      expect.objectContaining({
+        threadId: "s1:thread-root",
+        turnId: "turn-1",
+        error: expect.objectContaining({ code: "thread_not_found", kind: "transient" }),
+      }),
+    ]);
+
+    // The session is free again: the message starts a turn (on the reopened thread).
+    await session.send({ text: "also this", attachments: [] });
+    await waitFor(() => events.some((e) => e.type === "turn.started" && e.turnId === "turn-2"));
   });
 
   const notify = (method: string, params: object, afterInterrupt = false) => ({

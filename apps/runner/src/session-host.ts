@@ -179,7 +179,15 @@ export class SessionHost {
     if (hosted.compactPending || hosted.compactTurnId) {
       throw new CommandError("compacting", COMPACTING);
     }
-    await session.steer(cmd.input);
+    try {
+      await session.steer(cmd.input);
+    } catch (error) {
+      // The turn is over (or the provider ended it): the server sends the message as the next one.
+      if (error instanceof ProviderSessionError && error.code === "no_turn") {
+        throw new CommandError("no_turn", error.message);
+      }
+      throw error;
+    }
   }
 
   async interrupt(sessionId: string): Promise<void> {
