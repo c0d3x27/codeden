@@ -509,15 +509,17 @@ Settings are **enforced by the server**, never left to agent judgement. Open the
 | `discoveryIntervalMin` | The scout: Every (hours) | `360` (minutes) |
 | `discoveryPerRound` | The scout: Review areas per round | `2` |
 | `maxIssuesPerRound` | The scout: Issues per round | `3` |
-| `builderProvider` / `builderModel` | Agents: Builder provider / Builder model (feature and bug builds, and docs builds unless a docs builder is chosen) | `auto` (**Automatic**: the project's provider, else the agent role's) / `null` (the provider's default) |
-| `docsBuilderProvider` / `docsBuilderModel` | Agents: Docs builder provider / Docs builder model (builds of docs items) | `null` (**Same as builders**) / `null` (the provider's default) |
+| `builderProvider` / `builderModel` / `builderEffort` | Agents: Builder provider / Builder model / Builder effort (feature and bug builds, and docs builds unless a docs builder is chosen) | `auto` (**Automatic**: the project's provider, else the agent role's) / `null` (the provider's default) / `null` (the model's default) |
+| `docsBuilderProvider` / `docsBuilderModel` / `docsBuilderEffort` | Agents: Docs builder provider / Docs builder model / Docs builder effort (builds of docs items) | `null` (**Same as builders**) / `null` (the provider's default) / `null` (the model's default) |
 | `scoutProvider` / `scoutModel` | The scout: Scout provider / Scout model (the scout and its area reviewers) | `auto` (**Automatic**: the project's provider, else the agent role's) / `null` (the provider's default) |
-| `reviewerProvider` / `reviewerModel` | Agents: Reviewer provider / Reviewer model | `auto` (**Automatic**: a different provider from the builder's) / `null` (the provider's default) |
+| `reviewerProvider` / `reviewerModel` / `reviewerEffort` | Agents: Reviewer provider / Reviewer model / Reviewer effort | `auto` (**Automatic**: a different provider from the builder's) / `null` (the provider's default) / `null` (the model's default) |
 | `reviewerFallback` | Agents: When the reviewer's provider is unavailable | `builder` |
 | `areas` (dark factory: the review areas the scout may use) | API only | all eight |
 | `idleGraceMin` (minutes a builder or reviewer may stay idle after its last turn, once reminded of its step, before the item or review fails) | API only | `10` |
 
 **Agents.** This section picks who builds and who reviews. A reviewer on a different provider from the builder gives the most independent review, which is what **Automatic** does. A model applies only to a provider you chose; with **Automatic**, each provider uses its default model. Changing a provider resets its model to **Provider default**.
+
+**Effort** sets how hard the builder, docs builder or reviewer's model thinks: **Model default** (the default), or one of the levels the chosen model offers (Low, Medium, High and so on). It is off under **Automatic** and for a model without effort levels, and changing the provider or the model sets it back to **Model default**. Like the model, it applies only on the provider you chose: work that falls back to another provider runs at that model's default, and a level the model no longer offers is left out when the session starts.
 
 **Route work to the model it needs.** Sending simple, well-scoped work to a cheaper model and hard work to a stronger one is the main lever on agent cost. The [scorecard](#the-scorecard) shows whether the cheaper model causes rework.
 

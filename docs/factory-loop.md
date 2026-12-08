@@ -184,7 +184,7 @@ Within each, what waited longest goes first. **Reviews, fixes and rebases come b
 
 ## Reviewers and providers
 
-**Who reviews.** With the reviewer provider on **Automatic** (the default), the review runs on a different provider from the builder's: Codex reviews Claude Code's work and Claude Code reviews Codex's, or any other available provider. With only one provider installed, the review runs on it and the item notes that. You can pick a provider and model in the factory **Settings**, under **Agents**.
+**Who reviews.** With the reviewer provider on **Automatic** (the default), the review runs on a different provider from the builder's: Codex reviews Claude Code's work and Claude Code reviews Codex's, or any other available provider. With only one provider installed, the review runs on it and the item notes that. You can pick a provider, model and effort in the factory **Settings**, under **Agents**.
 
 **Available** means a provider can take new work now. It isn't when:
 

@@ -321,6 +321,35 @@ describe("factory API contracts (§10.1)", () => {
     expect(event.type).toBe("factory.item.updated");
   });
 
+  it("round-trips the reasoning effort of chosen builders and reviewers (#693)", () => {
+    // Tuning saved before efforts existed runs every model at its default.
+    const saved = FactoryTuning.parse({
+      builderProvider: "claude",
+      builderModel: "claude-opus-5-5",
+    });
+    expect(saved).toMatchObject({
+      builderEffort: null,
+      docsBuilderEffort: null,
+      reviewerEffort: null,
+    });
+    const tuned = FactoryTuning.parse({
+      builderEffort: "high",
+      docsBuilderEffort: "low",
+      reviewerEffort: "xhigh",
+    });
+    expect(FactoryTuning.parse(JSON.parse(JSON.stringify(tuned)))).toEqual(tuned);
+    // A patch carries only the effort it sets, so saving it never resets the other knobs.
+    expect(FactoryTuningPatch.parse({ builderEffort: "max" })).toEqual({ builderEffort: "max" });
+    expect(FactoryTuningPatch.parse({ reviewerEffort: null })).toEqual({ reviewerEffort: null });
+    expect(
+      SetAutonomyModeRequest.parse({ mode: "software_factory", tuning: { builderEffort: "high" } })
+        .tuning,
+    ).toEqual({ builderEffort: "high" });
+    // An effort level that doesn't exist is refused.
+    expect(FactoryTuning.safeParse({ builderEffort: "extreme" }).success).toBe(false);
+    expect(FactoryTuningPatch.safeParse({ reviewerEffort: "turbo" }).success).toBe(false);
+  });
+
   it("round-trips how the merge queue merged an item and the fast-merge hold (#301)", () => {
     for (const mergePath of ["current", "fast", "retested"] as const) {
       const merged = { ...item, stage: "watching" as const, mergeSha: "abc1234", mergePath };

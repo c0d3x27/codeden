@@ -1,12 +1,21 @@
-import type { FactoryItem, FactoryTuning, ModelInfo, Project, Session } from "@codeden/contracts";
+import type {
+  FactoryItem,
+  FactoryTuning,
+  ModelInfo,
+  Project,
+  ProviderInfo,
+  ReasoningEffort,
+  Session,
+} from "@codeden/contracts";
 import { earliestUntil, untilText } from "./availability";
 import type { FactoryContext } from "./context";
 
 /**
- * Model routing (§10.1, Provider availability): which provider and model start a builder or the
- * scout. Feature and bug builds use `builderProvider`/`builderModel`; docs builds use
- * `docsBuilderProvider`/`docsBuilderModel` when one is chosen; the scout and its area reviewers
- * use `scoutProvider`/`scoutModel`. Reviewers have their own choice (`reviewer-choice.ts`).
+ * Model routing (§10.1, Provider availability): which provider, model and reasoning effort start
+ * a builder or the scout. Feature and bug builds use `builderProvider`/`builderModel`/
+ * `builderEffort`; docs builds use the `docsBuilder*` ones when a docs builder is chosen; the scout
+ * and its area reviewers use `scoutProvider`/`scoutModel`. Reviewers have their own choice
+ * (`reviewer-choice.ts`).
  */
 
 /** The provider and model asked for; `auto`: the project's provider, else the agent role's. */
@@ -14,12 +23,20 @@ export interface AgentWanted {
   provider: string;
   /** Null: the provider's default. Applies only to a chosen provider, never to `auto`. */
   model: string | null;
+  /** Null or absent: the model's default. Like the model, only with a chosen provider. */
+  effort?: ReasoningEffort | null;
 }
 
 /** Where a session starts: `auto` lets the session service pick, as it always has. */
 export interface AgentChoice {
   provider: string;
   model: string | null;
+  /**
+   * The reasoning effort asked for on the chosen provider and model; null: the model's default
+   * (always on a fallback provider, and under `auto`). `supportedEffort` drops one the model
+   * doesn't offer when the session starts.
+   */
+  effort: ReasoningEffort | null;
 }
 
 /** No provider can take new work: the note to show while it waits. */
@@ -32,13 +49,26 @@ export function builderWanted(
   item: Pick<FactoryItem, "type">,
   tuning: Pick<
     FactoryTuning,
-    "builderProvider" | "builderModel" | "docsBuilderProvider" | "docsBuilderModel"
+    | "builderProvider"
+    | "builderModel"
+    | "builderEffort"
+    | "docsBuilderProvider"
+    | "docsBuilderModel"
+    | "docsBuilderEffort"
   >,
 ): AgentWanted {
   if (item.type === "docs" && tuning.docsBuilderProvider) {
-    return { provider: tuning.docsBuilderProvider, model: tuning.docsBuilderModel };
+    return {
+      provider: tuning.docsBuilderProvider,
+      model: tuning.docsBuilderModel,
+      effort: tuning.docsBuilderEffort,
+    };
   }
-  return { provider: tuning.builderProvider, model: tuning.builderModel };
+  return {
+    provider: tuning.builderProvider,
+    model: tuning.builderModel,
+    effort: tuning.builderEffort,
+  };
 }
 
 /** Where the scout and its area reviewers run: what the settings ask, and where new ones start. */
@@ -58,10 +88,11 @@ export function scoutAgent(
 }
 
 /**
- * The provider and model to start on: the wanted ones when that provider is available;
- * otherwise another available provider (the project's, then the agent default, then any), with
- * its default model. `auto` stays `auto` while every provider is available. Nothing available:
- * it waits ("Waiting: no build provider available until …", `what` naming the work).
+ * The provider and model to start on: the wanted ones (with the wanted effort) when that provider
+ * is available; otherwise another available provider (the project's, then the agent default, then
+ * any), with its default model and effort. `auto` stays `auto` while every provider is available.
+ * Nothing available: it waits ("Waiting: no build provider available until …", `what` naming
+ * the work).
  */
 export function chooseAgent(
   ctx: FactoryContext,
@@ -71,10 +102,12 @@ export function chooseAgent(
 ): AgentChoice | AgentWait {
   const available = ctx.sessions.providers();
   const blocked = ctx.sessions.unavailable();
+  const chosen = wanted.provider !== "auto";
   if (blocked.length === 0) {
     return {
       provider: wanted.provider,
-      model: wanted.provider === "auto" ? null : wanted.model,
+      model: chosen ? wanted.model : null,
+      effort: chosen ? (wanted.effort ?? null) : null,
     };
   }
   if (available.length === 0) {
@@ -82,13 +115,37 @@ export function chooseAgent(
       waiting: `Waiting: no ${what} provider available${untilText(earliestUntil(blocked))}`,
     };
   }
-  if (wanted.provider !== "auto" && available.includes(wanted.provider)) {
-    return { provider: wanted.provider, model: wanted.model };
+  if (chosen && available.includes(wanted.provider)) {
+    return { provider: wanted.provider, model: wanted.model, effort: wanted.effort ?? null };
   }
   const roleDefault = ctx.settings.get().providers.agent.provider;
   const order = [wanted.provider, project.defaultProvider, roleDefault, ...available];
   const provider = order.find((p): p is string => Boolean(p) && available.includes(p as string));
-  return { provider: provider ?? (available[0] as string), model: null };
+  return { provider: provider ?? (available[0] as string), model: null, effort: null };
+}
+
+/**
+ * The effort a session starts with: the one asked for when its provider has reasoning effort
+ * and the model (as the model picker resolves it: by id, by the full id an alias runs, else the
+ * provider's default model) lists that level; otherwise null, the model's own default. A
+ * provider the runner hasn't reported yet, or one that lists no models, lets it through: the
+ * provider decides, as for a person's own start.
+ */
+export function supportedEffort(
+  provider: Pick<ProviderInfo, "capabilities" | "models"> | undefined,
+  model: string | null,
+  effort: ReasoningEffort | null | undefined,
+): ReasoningEffort | null {
+  if (!effort || !provider) return effort ?? null;
+  if (!provider.capabilities.reasoningEffort) return null;
+  const { models } = provider;
+  const entry =
+    models.find((m) => m.id === (model ?? DEFAULT_MODEL_ID)) ??
+    (model ? models.find((m) => m.resolvedId === model) : undefined) ??
+    models.find((m) => m.isDefault) ??
+    models[0];
+  if (!entry) return effort;
+  return entry.efforts.includes(effort) ? effort : null;
 }
 
 /**

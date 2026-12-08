@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { GitHubIssueRef, GitHubPrRef, Id, ProviderId, Timestamp } from "./common";
+import { GitHubIssueRef, GitHubPrRef, Id, ProviderId, ReasoningEffort, Timestamp } from "./common";
 import { AutonomyMode, FactoryLimits, FactoryLoopState, MergePath } from "./factory";
 import { FactoryItemCost } from "./factory-cost";
 import { DigestFollowUps, FactoryFollowUp, ReviewFollowUps } from "./factory-follow-ups";
@@ -421,6 +421,12 @@ const FactoryTuningFields = z.object({
   /** Model for builders on `builderProvider`; `null` (the default): that provider's default. */
   builderModel: z.string().min(1).nullable().default(null),
   /**
+   * Reasoning effort for builders on `builderModel`; `null` (the default): the model's default.
+   * Used only with a chosen `builderProvider` (not `auto`), and dropped when a build falls back
+   * to another provider or the model doesn't offer that level.
+   */
+  builderEffort: ReasoningEffort.nullable().default(null),
+  /**
    * Provider for builders of docs items, so simple, well-scoped work can run on a cheaper model.
    * `null` (the default): the same as builders (`builderProvider` and `builderModel`). An
    * unavailable one is skipped for another available provider, as for builders.
@@ -431,6 +437,12 @@ const FactoryTuningFields = z.object({
    * default. Ignored while `docsBuilderProvider` is null.
    */
   docsBuilderModel: z.string().min(1).nullable().default(null),
+  /**
+   * Reasoning effort for docs builders on `docsBuilderModel`; `null` (the default): the model's
+   * default. Ignored while `docsBuilderProvider` is null; dropped when a docs build falls back to
+   * another provider or the model doesn't offer that level.
+   */
+  docsBuilderEffort: ReasoningEffort.nullable().default(null),
   /**
    * Dark factory: provider for the scout and its area reviewers, long-lived sessions that read a
    * lot of code each round. `auto` (the default): the project's provider, else the agent role's.
@@ -448,6 +460,12 @@ const FactoryTuningFields = z.object({
   reviewerProvider: z.union([z.literal("auto"), ProviderId]).default("auto"),
   /** Model for reviewers on `reviewerProvider`; `null` (the default): that provider's default. */
   reviewerModel: z.string().min(1).nullable().default(null),
+  /**
+   * Reasoning effort for reviewers on `reviewerModel`; `null` (the default): the model's default.
+   * Used only with a chosen `reviewerProvider` (not `auto`), and dropped when the review falls
+   * back to another provider (`reviewerFallback`) or the model doesn't offer that level.
+   */
+  reviewerEffort: ReasoningEffort.nullable().default(null),
   /** What a review does when its chosen provider isn't available (see `ReviewerFallback`). */
   reviewerFallback: ReviewerFallback.default("builder"),
   /** Minutes to wait for main CI after a merge before calling it done. */

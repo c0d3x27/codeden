@@ -55,10 +55,13 @@ export function tuningDraft(t: FactoryTuning): TuningDraft {
     scoutModel: t.scoutModel,
     builderProvider: t.builderProvider,
     builderModel: t.builderModel,
+    builderEffort: t.builderEffort,
     docsBuilderProvider: t.docsBuilderProvider,
     docsBuilderModel: t.docsBuilderModel,
+    docsBuilderEffort: t.docsBuilderEffort,
     reviewerProvider: t.reviewerProvider,
     reviewerModel: t.reviewerModel,
+    reviewerEffort: t.reviewerEffort,
     reviewerFallback: t.reviewerFallback,
   };
 }

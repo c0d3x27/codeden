@@ -1,23 +1,35 @@
-import type { FactoryTuning, ProviderInfo, ReviewerFallback, SetupCheck } from "@codeden/contracts";
+import type {
+  FactoryTuning,
+  ProviderInfo,
+  ReasoningEffort,
+  ReviewerFallback,
+  SetupCheck,
+} from "@codeden/contracts";
 import { type ReactNode, useId } from "react";
 import { Field } from "@/components/automations/form-bits";
 import {
+  EFFORT_NAME,
   lowerFirst,
   providerAvailability,
   providerOptionLabel,
+  resolvedEfforts,
+  resolveModel,
   TOO_OLD,
 } from "@/components/composer/model-picker/logic";
 import { useSetupStatus, useSnapshotData } from "@/lib/queries";
 
-/** The agent knobs of the factory's tuning: who builds and who reviews, on which model. */
+/** The factory's agent knobs: who builds and who reviews, on which model and effort. */
 export type AgentsDraft = Pick<
   FactoryTuning,
   | "builderProvider"
   | "builderModel"
+  | "builderEffort"
   | "docsBuilderProvider"
   | "docsBuilderModel"
+  | "docsBuilderEffort"
   | "reviewerProvider"
   | "reviewerModel"
+  | "reviewerEffort"
   | "reviewerFallback"
 >;
 
@@ -37,12 +49,16 @@ const REVIEWS_MEANWHILE: Record<ReviewerFallback, string> = {
 const SELECT =
   "h-9 w-full rounded-md border border-border bg-background px-2.5 text-[13px] disabled:opacity-60";
 
+/** What an effort picker explains (`EffortSelect`). */
+const EFFORT_HINT =
+  "How hard the model thinks. Model default: the model's own. It applies only on the provider and model chosen here: work that falls back to another provider runs at that model's default.";
+
 /**
- * Builder, docs builder and reviewer provider and model (§10.1), from the runner's provider
- * list. `Automatic` keeps the defaults: builders on the project's provider, reviewers on a
- * different provider from the builder's; docs build like everything else until a docs builder is
- * chosen. A model applies only to a chosen provider. Providers that can't run (from the setup
- * checks) say why, and choosing one says what happens until it can.
+ * Builder, docs builder and reviewer provider, model and reasoning effort (§10.1), from the
+ * runner's provider list. `Automatic` keeps the defaults: builders on the project's provider,
+ * reviewers on a different provider from the builder's; docs build like everything else until a
+ * docs builder is chosen. A model and an effort apply only to a chosen provider. Providers that
+ * can't run (from the setup checks) say why, and choosing one says what happens until it can.
  */
 export function AgentsTuning({
   value,
@@ -62,15 +78,16 @@ export function AgentsTuning({
           run or are at their usage limit are skipped.
         </p>
       </div>
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3 sm:grid-cols-3">
         <AgentPicker
           id={`${id}-b`}
           label="Builder"
           provider={value.builderProvider}
           model={value.builderModel}
+          effort={value.builderEffort}
           meanwhile="builders start on another available provider"
-          onChange={(builderProvider, builderModel) =>
-            onChange({ ...value, builderProvider, builderModel })
+          onChange={(builderProvider, builderModel, builderEffort) =>
+            onChange({ ...value, builderProvider, builderModel, builderEffort })
           }
         />
         <AgentPicker
@@ -78,12 +95,18 @@ export function AgentsTuning({
           label="Docs builder"
           provider={value.docsBuilderProvider ?? ""}
           model={value.docsBuilderModel}
+          effort={value.docsBuilderEffort}
           autoValue=""
           autoLabel="Same as builders"
-          hint="Builds of docs items (READMEs, guides, comments). Same as builders: they build on the builder's provider and model. Feature and bug builds always use the builder's."
+          hint="Builds of docs items (READMEs, guides, comments). Same as builders: they build on the builder's provider, model and effort. Feature and bug builds always use the builder's."
           meanwhile="docs builds start on another available provider"
-          onChange={(provider, docsBuilderModel) =>
-            onChange({ ...value, docsBuilderProvider: provider || null, docsBuilderModel })
+          onChange={(provider, docsBuilderModel, docsBuilderEffort) =>
+            onChange({
+              ...value,
+              docsBuilderProvider: provider || null,
+              docsBuilderModel,
+              docsBuilderEffort,
+            })
           }
         />
         <AgentPicker
@@ -91,10 +114,11 @@ export function AgentsTuning({
           label="Reviewer"
           provider={value.reviewerProvider}
           model={value.reviewerModel}
+          effort={value.reviewerEffort}
           autoLabel="Automatic (a different provider from the builder)"
           meanwhile={REVIEWS_MEANWHILE[value.reviewerFallback]}
-          onChange={(reviewerProvider, reviewerModel) =>
-            onChange({ ...value, reviewerProvider, reviewerModel })
+          onChange={(reviewerProvider, reviewerModel, reviewerEffort) =>
+            onChange({ ...value, reviewerProvider, reviewerModel, reviewerEffort })
           }
         />
       </div>
@@ -123,14 +147,16 @@ export function AgentsTuning({
 }
 
 /**
- * A "<label> provider" picker and its "<label> model" picker, side by side in the settings grid.
- * Changing the provider resets the model to the provider's default.
+ * A "<label> provider" picker and its "<label> model" picker, side by side in the settings grid,
+ * and, with `effort`, a "<label> effort" picker after them. Changing the provider resets the
+ * model to the provider's default, and changing either resets the effort to the model's default.
  */
 export function AgentPicker({
   id,
   label,
   provider,
   model,
+  effort,
   autoValue = "auto",
   autoLabel,
   hint,
@@ -138,20 +164,23 @@ export function AgentPicker({
   onChange,
 }: {
   id: string;
-  /** "Builder": the pickers read "Builder provider" and "Builder model". */
+  /** "Builder": the pickers read "Builder provider", "Builder model" and "Builder effort". */
   label: string;
   provider: string;
   model: string | null;
+  /** The reasoning effort (null: the model's default); left out, no effort picker. */
+  effort?: ReasoningEffort | null;
   /** The value of the first option, which keeps the default ("auto"). */
   autoValue?: string;
   autoLabel?: string;
   hint?: string;
   /** What happens while the chosen provider can't run, e.g. "reviews wait". */
   meanwhile: string;
-  onChange: (provider: string, model: string | null) => void;
+  onChange: (provider: string, model: string | null, effort: ReasoningEffort | null) => void;
 }) {
   const providers = useSnapshotData((s) => s.runner.providers, []);
   const checks = useSetupStatus({ staleTime: 60_000 }).data?.checks;
+  const chosen = providers.find((p) => p.id === provider);
   return (
     <>
       <ProviderSelect
@@ -164,15 +193,25 @@ export function AgentPicker({
         autoLabel={autoLabel}
         hint={hint}
         meanwhile={meanwhile}
-        onChange={(next) => onChange(next, null)}
+        onChange={(next) => onChange(next, null, null)}
       />
       <ModelSelect
         id={`${id}m`}
         label={`${label} model`}
-        provider={providers.find((p) => p.id === provider)}
+        provider={chosen}
         value={model}
-        onChange={(next) => onChange(provider, next)}
+        onChange={(next) => onChange(provider, next, null)}
       />
+      {effort !== undefined && (
+        <EffortSelect
+          id={`${id}e`}
+          label={`${label} effort`}
+          provider={chosen}
+          model={model}
+          value={effort}
+          onChange={(next) => onChange(provider, model, next)}
+        />
+      )}
     </>
   );
 }
@@ -269,6 +308,55 @@ function ModelSelect({
           </option>
         ))}
         {!known && value && <option value={value}>{value}</option>}
+      </select>
+    </Field>
+  );
+}
+
+/**
+ * The reasoning effort on the chosen provider and model: "Model default" first, then the levels
+ * the model offers (as the model picker resolves it). Disabled under Automatic and for a model
+ * without effort levels. A saved level the model no longer offers stays listed, so it shows.
+ */
+function EffortSelect({
+  id,
+  label,
+  provider,
+  model,
+  value,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  provider: ProviderInfo | undefined;
+  model: string | null;
+  value: ReasoningEffort | null;
+  onChange: (effort: ReasoningEffort | null) => void;
+}) {
+  const { levels, defaultEffort } = provider
+    ? resolvedEfforts(provider, resolveModel(provider, model))
+    : { levels: [], defaultEffort: undefined };
+  const known = value === null || levels.includes(value);
+  return (
+    <Field label={label} htmlFor={id} hint={EFFORT_HINT}>
+      <select
+        id={id}
+        className={SELECT}
+        value={value ?? ""}
+        disabled={levels.length === 0}
+        onChange={(e) => onChange((e.target.value || null) as ReasoningEffort | null)}
+      >
+        <option value="">
+          {defaultEffort && levels.length > 0
+            ? `Model default (${EFFORT_NAME[defaultEffort]})`
+            : "Model default"}
+        </option>
+        {levels.map((level) => (
+          <option key={level} value={level}>
+            {EFFORT_NAME[level]}
+          </option>
+        ))}
+        {!known && value && <option value={value}>{EFFORT_NAME[value]} (not offered)</option>}
       </select>
     </Field>
   );

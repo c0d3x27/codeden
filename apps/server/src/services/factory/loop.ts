@@ -315,8 +315,9 @@ async function assignAgents(
 
 /**
  * Start a builder for a queued item; true when the item is building. Docs items build on the
- * docs builder's provider and model when one is chosen, the rest on the builder's
- * (`agent-choice.ts`); an unavailable provider is skipped, and with none available it waits.
+ * docs builder's provider, model and effort when one is chosen, the rest on the builder's
+ * (`agent-choice.ts`); an unavailable provider is skipped (and its model and effort with it), and
+ * with none available it waits.
  */
 async function startBuilder(
   ctx: FactoryContext,
@@ -330,10 +331,10 @@ async function startBuilder(
     ctx.store.updateItem(item.id, (i) => ({ ...i, note: choice.waiting }));
     return false;
   }
-  const { provider, model } = choice;
+  const { provider } = choice;
   try {
     const lessons = await briefLessons(ctx, item);
-    const res = await ctx.sessions.startBuilder(item, vision, provider, model, lessons);
+    const res = await ctx.sessions.startBuilder(item, vision, choice, lessons);
     if (res.status === "conflict") {
       const other = res.existing.map((w) => w.workKey).join(", ");
       ctx.store.updateItem(item.id, (i) => ({
