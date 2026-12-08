@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   ACTIVE_SESSION_STATUSES,
   type DiscoveryArea,
@@ -329,9 +330,12 @@ export class FactorySessions {
     let workspace: StartSessionRequest["workspace"] = { mode: "worktree" };
     let localBase: string | null = null;
     if (pr) {
+      // A branch of its own each time (#650): an earlier reviewer's worktree may still have the
+      // last one checked out, and every review starts fresh from the PR's current head.
+      const label = item.pr?.number ?? item.id.slice(0, 8);
       workspace = {
         mode: "worktree",
-        branch: `codeden/review-${item.pr?.number ?? item.id.slice(0, 8)}-${item.id.slice(0, 4)}`,
+        branch: `codeden/review-${label}-${item.id.slice(0, 4)}-${randomUUID().slice(0, 6)}`,
         baseRef: `origin/${pr.headBranch}`,
         fetch: true,
       };
