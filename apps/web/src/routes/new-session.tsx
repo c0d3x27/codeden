@@ -6,6 +6,7 @@ import { Composer } from "@/components/composer/composer";
 import { DraftOptions } from "@/components/composer/draft-options";
 import { useEnabledProviders } from "@/components/composer/model-picker/use-model-settings";
 import { useProjectProviders } from "@/components/composer/model-picker/use-project-models";
+import { ProjectConfigProblems } from "@/components/composer/project-config-problems";
 import { ConflictCard } from "@/components/project/conflict-card";
 import { NewSessionHeader } from "@/components/project/new-session-header";
 import { useStartDraft } from "@/components/project/use-start-draft";
@@ -45,7 +46,7 @@ export function NewSessionPage({ projectId }: { projectId: string }) {
     [draft.choice, providers, project, agent, defaultAutonomy],
   );
   const start = useStartDraft(projectId, resolved, draft.workKey);
-  const checks = useProjectChecks(projectId);
+  const { checks, problems } = useProjectChecks(projectId);
 
   // Open ready to type, like a session.
   useEffect(() => useComposerStore.getState().focus(), []);
@@ -84,6 +85,11 @@ export function NewSessionPage({ projectId }: { projectId: string }) {
             startBlocked={start.startBlocked}
             replace
           />
+        </div>
+      )}
+      {problems.length > 0 && (
+        <div className="mx-auto w-full max-w-[46rem] px-3 pb-2 sm:px-6">
+          <ProjectConfigProblems problems={problems} />
         </div>
       )}
       <Composer

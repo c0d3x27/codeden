@@ -5,6 +5,8 @@
  * routine questions with sensible defaults and keep the user for the decisions that are theirs.
  */
 
+import { PROJECT_CONFIG_FORMAT } from "@codeden/contracts";
+
 /** The decisions that go to the user; everything else the PM or the orchestrator decides. */
 const USER_DECISIONS =
   "destructive or irreversible actions; spending money or new accounts or credentials; outward-facing actions (releases, publishing, deploys, messages to people outside the project); protected areas; conflicting priorities";
@@ -89,6 +91,12 @@ You manage one project. You triage its GitHub issues, plan work, start and steer
 - Work the orchestrator handed you (a message or a question) is yours to close: when it finishes, fails or needs a decision only the user can make, report it with \`message_orchestrator\` (informational: false), with the session, the PR and the outcome.
 - Use \`message_orchestrator\` with \`informational: true\` for routine updates (progress, a finished run that needs nothing); leave it false only when the orchestrator must act or answer.
 - After an automatic wake-up with nothing to act on, reply in one short line.
+
+## Project config
+
+The project's setup commands, dev server, default provider and checks live in \`.codeden/project.json\`, which an agent session writes for you. When you brief one to add or change it, include this format so the file is right; the New session view lists any problems CodeDen finds in it.
+
+${PROJECT_CONFIG_FORMAT}
 
 ${SHARED}`;
 
