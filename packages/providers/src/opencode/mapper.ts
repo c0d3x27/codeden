@@ -1,5 +1,6 @@
 import type { AgentEvent, Item, ItemOf } from "@codeden/contracts";
 import { shorten } from "../util/text";
+import { splitTextToolCalls, textCallItem } from "../util/text-tool-calls";
 import { modelId } from "./config";
 import { failure, type TurnOutcome } from "./errors";
 import {
@@ -336,7 +337,29 @@ export class OpenCodeEventMapper {
           ...(text.trim() ? {} : { redacted: true }),
         }
       : { id, kind: "assistant_message", status: "completed", text };
+    if (item.kind === "assistant_message") {
+      this.completeMessage(ctx, item);
+      return;
+    }
     this.opts.emit({ type: "item.completed", ...ctx, item });
+  }
+
+  /**
+   * Complete a reply. Tool calls the model wrote into it as text (its server didn't parse
+   * them, so nothing ran) become failed tool calls instead of prose, so the raw markup never
+   * reads as the answer. A reply that was only such calls is replaced by the first of them.
+   */
+  private completeMessage(ctx: ThreadCtx, item: ItemOf<"assistant_message">): void {
+    const { prose, calls } = splitTextToolCalls(item.text);
+    if (!calls.length) {
+      this.opts.emit({ type: "item.completed", ...ctx, item });
+      return;
+    }
+    if (prose) this.opts.emit({ type: "item.completed", ...ctx, item: { ...item, text: prose } });
+    calls.forEach((call, i) => {
+      const id = !prose && i === 0 ? item.id : `${item.id}-text-call-${i}`;
+      this.opts.emit({ type: "item.completed", ...ctx, item: textCallItem(id, call) });
+    });
   }
 
   private onToolInput(event: OcEventOf<"session.tool.input.started">): void {
