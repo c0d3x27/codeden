@@ -729,8 +729,18 @@ describe("factory API contracts (§10.1)", () => {
       checks: null,
       ownedPr: null,
       recovering: false,
+      stoppedOnPurpose: false,
     });
     expect(before.viewRecent).toEqual([]);
+    // Work stopped on purpose (#656) round-trips with the flag.
+    const stopped = FactoryStatus.parse({
+      ...status,
+      viewRecent: [
+        { ...work, reason: "Stopped by the PM: waiting on #412", stoppedOnPurpose: true },
+      ],
+    });
+    expect(FactoryStatus.parse(JSON.parse(JSON.stringify(stopped)))).toEqual(stopped);
+    expect(stopped.viewRecent[0]?.stoppedOnPurpose).toBe(true);
     const owning = FactoryStatus.parse({
       ...status,
       viewRecent: [{ ...work, pr: null, ownedPr: item.pr }],

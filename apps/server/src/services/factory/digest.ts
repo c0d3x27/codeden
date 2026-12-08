@@ -28,6 +28,7 @@ import { recoverable } from "./recover";
 import { specInboxId, specPending } from "./spec-approval";
 import { digestSpotChecks, spotCheckInboxId } from "./spot-checks";
 import { lastMergeReverted } from "./stats";
+import { endedByStop } from "./stops";
 import { OWNED_STAGES } from "./store";
 import { DECISION_INBOX_PREFIX } from "./unattended";
 
@@ -84,7 +85,8 @@ export async function writeDigest(
 /**
  * Work that waits on a person, whenever it happened, by the definition the Factory view's "Needs
  * you" uses (`factoryNeed`): escalations, failures with an open PR or from the last day that the
- * factory doesn't recover by itself, and specs waiting for approval.
+ * factory doesn't recover by itself (and that weren't stopped on purpose), and specs waiting for
+ * approval.
  */
 export function needsYouItems(ctx: FactoryContext, projectId: string): DigestNeed[] {
   const now = ctx.now().getTime();
@@ -95,6 +97,7 @@ export function needsYouItems(ctx: FactoryContext, projectId: string): DigestNee
       now,
       ownsOpenPr: open !== null,
       recovering: recoverable(item),
+      stoppedOnPurpose: endedByStop(item),
       specPending: specPending(item),
     });
     if (!kind) return [];

@@ -853,6 +853,12 @@ export const FactoryWorkItem = z.object({
    */
   recovering: z.boolean().default(false),
   /**
+   * It failed as a stop made on purpose (`stop_session` with a reason, by the PM or you, e.g.
+   * waiting on other work or superseded): that call, not a failure, so it needs a person only
+   * while it still owns an open pull request (`factoryNeed`).
+   */
+  stoppedOnPurpose: z.boolean().default(false),
+  /**
    * Its merge checks so far: passed (passed or skipped), failed and all recorded; null before
    * any ran.
    */

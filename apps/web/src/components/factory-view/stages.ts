@@ -195,6 +195,7 @@ export function needOf(
     now,
     ownsOpenPr: ownsOpenPr(w, pr),
     recovering: w.recovering,
+    stoppedOnPurpose: w.stoppedOnPurpose,
     prWaitsForYou: pr?.state === "waiting_for_you",
     agentWaiting: session?.status === "waiting",
     specPending: w.specApproval === "pending",
