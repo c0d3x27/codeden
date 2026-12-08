@@ -17,6 +17,7 @@ import {
   codexConfigOverrides,
   codexEffort,
   codexPolicy,
+  codexSandboxMismatch,
   codexSandboxPolicy,
   toCodexInput,
 } from "./config";
@@ -24,7 +25,7 @@ import { archiveThread, archiveThreadOnce, isThreadNotFound } from "./history";
 import { CodexEventMapper, type TurnOutcome } from "./mapper";
 import { startAppServer } from "./process";
 import type { ServerNotification } from "./protocol";
-import type { Model, TurnStartParams } from "./protocol/v2";
+import type { Model, SandboxPolicy, TurnStartParams } from "./protocol/v2";
 import type { CodexRpc } from "./rpc";
 import { openCodexThread, startTurn } from "./thread-open";
 import { TurnStartWatch } from "./turn-start-watch";
@@ -74,9 +75,10 @@ export class CodexSession implements ProviderSession {
   private turnPending = false;
   /** Model/effort changes from `configure`, applied on every following turn. */
   private nextTurn: SessionConfigChange = {};
-  /** Current autonomy; after `setAutonomy`, every following `turn/start` carries it. */
+  /** Current autonomy; every `turn/start` carries it (`policyOverride`). */
   private autonomy: AutonomyLevel;
-  private autonomyChanged = false;
+  /** The sandbox mismatch last reported (`checkSandbox`), so a resume each turn says it once. */
+  private sandboxMismatch: string | undefined;
   private closed = false;
   /** The model the thread started with (the user's Codex config when none was chosen). */
   private threadModel: string | undefined;
@@ -132,7 +134,6 @@ export class CodexSession implements ProviderSession {
    */
   async setAutonomy(level: AutonomyLevel): Promise<void> {
     this.autonomy = level;
-    this.autonomyChanged = true;
   }
 
   async send(input: UserInput): Promise<void> {
@@ -157,7 +158,8 @@ export class CodexSession implements ProviderSession {
         ...(clientUserMessageId ? { clientUserMessageId } : {}),
         ...(effort ? { effort } : {}),
         ...(model !== undefined ? { model } : {}),
-        ...(this.autonomyChanged ? this.policyOverride() : {}),
+        // Every turn: Codex may have opened the thread with another sandbox than asked (#654).
+        ...this.policyOverride(),
       };
       const res = await startTurn(rpc, params, async () => {
         await this.openThread(rpc);
@@ -306,7 +308,10 @@ export class CodexSession implements ProviderSession {
     return { ...this.opts, autonomy: this.autonomy };
   }
 
-  /** `turn/start` overrides that carry the current autonomy (§11.2). */
+  /**
+   * `turn/start` overrides that carry the current autonomy (§11.2), on every turn: what the
+   * thread opened with isn't trusted to hold (Codex can report another sandbox, `checkSandbox`).
+   */
   private policyOverride(): Pick<TurnStartParams, "approvalPolicy" | "sandboxPolicy"> {
     const opts = this.currentOptions();
     return {
@@ -415,8 +420,9 @@ export class CodexSession implements ProviderSession {
         ...(explicitModel(this.opts.model) ? { model: explicitModel(this.opts.model) } : {}),
         ...(this.opts.systemPrompt ? { developerInstructions: this.opts.systemPrompt } : {}),
       },
-      (message) => this.noticeOutsideTurn(message),
+      (message) => this.noticeOutsideTurn("resume_failed", message),
     );
+    this.checkSandbox(res.sandbox);
     this.openedOn = rpc;
     this.mapper.codexThreadId = res.thread.id;
     this.threadModel = res.model || undefined;
@@ -442,12 +448,25 @@ export class CodexSession implements ProviderSession {
     }
   }
 
-  private noticeOutsideTurn(message: string): void {
-    // Notices need a turn; surface resume problems at the start of the next turn instead.
-    this.pendingNotice = message;
+  /**
+   * A thread Codex opened with another sandbox than this session's permission asks for: warn in
+   * the next turn, once per mismatch (the thread is resumed before every turn). The turns run in
+   * the right sandbox all the same, since each `turn/start` sets it.
+   */
+  private checkSandbox(reported: SandboxPolicy | undefined): void {
+    const message = codexSandboxMismatch(reported, codexSandboxPolicy(this.currentOptions()));
+    if (message && message !== this.sandboxMismatch) {
+      this.noticeOutsideTurn("sandbox_mismatch", message);
+    }
+    this.sandboxMismatch = message;
   }
 
-  private pendingNotice: string | undefined;
+  private noticeOutsideTurn(code: string, message: string): void {
+    // Notices need a turn; surface them at the start of the next turn instead.
+    this.pendingNotices.push({ code, message });
+  }
+
+  private readonly pendingNotices: { code: string; message: string }[] = [];
 
   private onNotification(n: ServerNotification): void {
     if (n.method === "item/started" && n.params.item.type === "fileChange") {
@@ -456,23 +475,24 @@ export class CodexSession implements ProviderSession {
         n.params.item.changes.map((c) => c.path),
       );
     }
-    if (n.method === "turn/started" && this.pendingNotice) {
+    const rootTurn = n.method === "turn/started" && n.params.threadId === this.mapper.codexThreadId;
+    if (rootTurn && this.pendingNotices.length > 0) {
       this.mapper.beginTurn(n.params.turn.id);
-      const message = this.pendingNotice;
-      this.pendingNotice = undefined;
-      this.events.push({
-        type: "item.completed",
-        threadId: this.mapper.rootThreadId,
-        turnId: n.params.turn.id,
-        item: {
-          id: `resume-${n.params.turn.id}`,
-          kind: "notice",
-          status: "completed",
-          level: "warning",
-          code: "resume_failed",
-          message,
-        },
-      });
+      for (const { code, message } of this.pendingNotices.splice(0)) {
+        this.events.push({
+          type: "item.completed",
+          threadId: this.mapper.rootThreadId,
+          turnId: n.params.turn.id,
+          item: {
+            id: `${code}-${n.params.turn.id}`,
+            kind: "notice",
+            status: "completed",
+            level: "warning",
+            code,
+            message,
+          },
+        });
+      }
     }
     this.mapper.handle(n);
     if (n.method === "turn/started" && n.params.threadId === this.mapper.codexThreadId) {

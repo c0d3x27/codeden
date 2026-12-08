@@ -39,28 +39,83 @@ afterEach(async () => {
   delete process.env.FAKE_CODEX_LOG;
 });
 
+/** A started Codex session on the fake app-server, its request log and a way to run a turn. */
+async function loggedSession(opts: Partial<SessionOptions> = {}) {
+  const log = join(mkdtempSync(join(tmpdir(), "codeden-codex-autonomy-")), "requests.log");
+  process.env.FAKE_CODEX_LOG = log;
+  const session = new CodexSession({ ...base, ...opts }, { executable: fakeCodex });
+  sessions.push(session);
+  let completed = 0;
+  void (async () => {
+    for await (const e of session.events as AsyncIterable<AgentEvent>) {
+      if (e.type === "turn.completed") completed++;
+    }
+  })();
+  const turn = async (text: string) => {
+    const target = completed + 1;
+    await session.send({ text, attachments: [] });
+    const deadline = Date.now() + 5000;
+    while (completed < target) {
+      if (Date.now() > deadline) throw new Error(`turn "${text}" did not complete`);
+      await new Promise((r) => setTimeout(r, 10));
+    }
+  };
+  await session.start();
+  const turnStarts = () => requests(log).filter((r) => r.method === "turn/start");
+  return { session, log, turn, turnStarts };
+}
+
+const workspaceWrite = (networkAccess: boolean) => ({
+  type: "workspaceWrite",
+  writableRoots: [...osTempRoots()],
+  networkAccess,
+  excludeTmpdirEnvVar: false,
+  excludeSlashTmp: false,
+});
+
+describe("Codex turn policy", () => {
+  // Codex can open a thread with another sandbox than asked (#654): each turn sets it again.
+  const cases: {
+    level: string;
+    opts: Partial<SessionOptions>;
+    approvalPolicy: string;
+    sandboxPolicy: object;
+  }[] = [
+    {
+      level: "auto",
+      opts: { autonomy: "auto" },
+      approvalPolicy: "on-request",
+      sandboxPolicy: workspaceWrite(false),
+    },
+    {
+      level: "full",
+      opts: { autonomy: "full" },
+      approvalPolicy: "on-request",
+      sandboxPolicy: workspaceWrite(true),
+    },
+    {
+      level: "full on a read-only session",
+      opts: { autonomy: "full", readOnly: true },
+      approvalPolicy: "never",
+      sandboxPolicy: { type: "readOnly", networkAccess: false },
+    },
+  ];
+  it.each(cases)(
+    "sets the policy for $level on every turn/start, not only after a change",
+    async ({ opts, approvalPolicy, sandboxPolicy }) => {
+      const { turn, turnStarts } = await loggedSession(opts);
+      await turn("first");
+      await turn("second");
+      const turns = turnStarts();
+      expect(turns).toHaveLength(2);
+      for (const t of turns) expect(t.params).toMatchObject({ approvalPolicy, sandboxPolicy });
+    },
+  );
+});
+
 describe("Codex autonomy changes", () => {
   it("carries the new approval and sandbox policy on the next turn/start", async () => {
-    const log = join(mkdtempSync(join(tmpdir(), "codeden-codex-autonomy-")), "requests.log");
-    process.env.FAKE_CODEX_LOG = log;
-    const session = new CodexSession(base, { executable: fakeCodex });
-    sessions.push(session);
-    let completed = 0;
-    void (async () => {
-      for await (const e of session.events as AsyncIterable<AgentEvent>) {
-        if (e.type === "turn.completed") completed++;
-      }
-    })();
-    const turn = async (text: string) => {
-      const target = completed + 1;
-      await session.send({ text, attachments: [] });
-      const deadline = Date.now() + 5000;
-      while (completed < target) {
-        if (Date.now() > deadline) throw new Error(`turn "${text}" did not complete`);
-        await new Promise((r) => setTimeout(r, 10));
-      }
-    };
-    await session.start();
+    const { log, session, turn, turnStarts } = await loggedSession();
     const start = requests(log).find((r) => r.method === "thread/start");
     expect(start?.params).toMatchObject({
       approvalPolicy: "on-request",
@@ -76,20 +131,15 @@ describe("Codex autonomy changes", () => {
     await session.setAutonomy("supervised");
     await turn("fourth");
 
-    const turns = requests(log).filter((r) => r.method === "turn/start");
+    const turns = turnStarts();
     expect(turns.map((t) => t.params.approvalPolicy)).toEqual([
-      undefined,
+      "on-request",
       "on-request",
       "on-request",
       "untrusted",
     ]);
-    expect(turns[1]?.params.sandboxPolicy).toEqual({
-      type: "workspaceWrite",
-      writableRoots: [...osTempRoots()],
-      networkAccess: true,
-      excludeTmpdirEnvVar: false,
-      excludeSlashTmp: false,
-    });
+    expect(turns[0]?.params.sandboxPolicy).toEqual(workspaceWrite(false));
+    expect(turns[1]?.params.sandboxPolicy).toEqual(workspaceWrite(true));
     expect(turns[3]?.params.sandboxPolicy).toMatchObject({
       type: "workspaceWrite",
       writableRoots: [],
