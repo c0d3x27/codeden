@@ -244,6 +244,52 @@ describe("the per-item spend cap (#325)", () => {
     expect(item(id).reviewerSessionId).toBeTruthy();
   });
 
+  it("keeps the PR a builder opened before the cap stopped it, and Retry re-reviews it (#686)", async () => {
+    env = capped({ usd: 5 });
+    await enable();
+    const created = backlogItem();
+    await tick();
+    const builder = item(created.id).builderSessionId as string;
+    // The builder opens its PR and goes over the cap while still at work.
+    const pr = env.gh.openPr({ sessionId: builder, title: created.title, files: ["src/a.ts"] });
+    expect(env.repo.get(builder).status).toBe("running");
+    env.spendOn(builder, 6);
+    await tick();
+    expect(env.stopped).toContain(builder);
+    expect(item(created.id)).toMatchObject({
+      stage: "failed",
+      failureKind: "stuck",
+      pr: { number: pr.ref.number },
+    });
+
+    // Retry sends that PR to a fresh review: no second build.
+    env.factory.retry(env.project.id, created.id);
+    const starts = env.starts.length;
+    await tick();
+    expect(item(created.id)).toMatchObject({ stage: "verifying", builderSessionId: builder });
+    expect(item(created.id).reviewerSessionId).toBeTruthy();
+    expect(env.starts.length).toBe(starts + 1);
+  });
+
+  it("finds the builder's PR on Retry for an item stopped without it (#686)", async () => {
+    env = capped({ usd: 5 });
+    await enable();
+    const created = backlogItem();
+    await tick();
+    const builder = item(created.id).builderSessionId as string;
+    const pr = env.gh.openPr({ sessionId: builder, title: created.title, files: ["src/a.ts"] });
+    env.spendOn(builder, 6);
+    await tick();
+    // As an earlier version left it: stuck without the PR.
+    env.factory.data.updateItem(created.id, (i) => ({ ...i, pr: null }));
+
+    env.factory.retry(env.project.id, created.id);
+    expect(item(created.id)).toMatchObject({ stage: "verifying", pr: { number: pr.ref.number } });
+    await tick();
+    expect(item(created.id).builderSessionId).toBe(builder);
+    expect(item(created.id).reviewerSessionId).toBeTruthy();
+  });
+
   /** Verification whose review turn takes the item over its $5.00 cap ($4.70 + $0.40). */
   async function reviewedOverCap(checks: "success" | "pending", verdict = APPROVE) {
     env = capped({ usd: 5 });
