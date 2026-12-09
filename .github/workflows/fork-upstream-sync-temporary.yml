@@ -17,7 +17,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: true
-      - name: Merge upstream only if conflict-free
+      - name: Review known merge conflicts; preserve fork additions
         shell: bash
         run: |
           set -euo pipefail
@@ -30,15 +30,49 @@ jobs:
           result=$?
           set -e
           if [ "$result" -ne 0 ]; then
-            echo "::error::Manual conflict resolution required; no changes have been pushed."
-            echo "Conflicted paths:"
-            git diff --name-only --diff-filter=U
-            echo "Conflict summary:"
-            git status --short | grep '^UU\|^AA\|^DU\|^UD' || true
-            git merge --abort || true
-            exit 1
+            cat > "$RUNNER_TEMP/expected.txt" <<'EXPECTED'
+          README.md
+          apps/runner/test/workspace-base.test.ts
+          apps/server/test/factory-hold.test.ts
+          packages/providers/src/util/text-tool-calls.ts
+          packages/providers/test/opencode-mapper.test.ts
+          packages/providers/test/text-tool-calls.test.ts
+          EXPECTED
+            git diff --name-only --diff-filter=U | sort > "$RUNNER_TEMP/actual.txt"
+            if ! diff -u "$RUNNER_TEMP/expected.txt" "$RUNNER_TEMP/actual.txt"; then
+              echo "::error::New or unexpected conflict: refusing automated resolution."
+              git merge --abort || true
+              exit 1
+            fi
+            # The upstream tool-call implementation and tests retain all fork behaviors,
+            # adding context-aware quote/inline protection and original-call output.
+            git checkout --theirs -- README.md packages/providers/src/util/text-tool-calls.ts packages/providers/test/text-tool-calls.test.ts
+            git add -- README.md packages/providers/src/util/text-tool-calls.ts packages/providers/test/text-tool-calls.test.ts
+            # The fork's three changed tests were deleted by upstream. Keep the tests intact
+            # pending CI review rather than silently discarding user-added coverage.
+            git add -- apps/runner/test/workspace-base.test.ts apps/server/test/factory-hold.test.ts packages/providers/test/opencode-mapper.test.ts
           fi
-          # Never commit the temporary workflow into fork main.
+          # Keep the fork's public contribution provenance visible even after upstream's
+          # major README rewrite. Do not retain obsolete version or CI claims.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("README.md")
+          s = p.read_text(encoding="utf-8")
+          note = (
+              "\n> **Community-enhanced fork:** [c0d3x27/codeden](https://github.com/c0d3x27/codeden)"
+              " preserves its portable improvements and contributions to upstream,"
+              " including [#672](https://github.com/leonvanzyl/codeden/pull/672),"
+              " [#705](https://github.com/leonvanzyl/codeden/pull/705), and"
+              " [#706](https://github.com/leonvanzyl/codeden/pull/706)."
+              " This fork is built from source; `npx codeden` installs the official upstream release.\n"
+          )
+          anchor = "</div>\n"
+          if anchor not in s: raise SystemExit("Unexpected upstream README: no change")
+          p.write_text(s.replace(anchor, anchor + note, 1), encoding="utf-8")
+          PY
+          git add -- README.md
+          git diff --check --cached
+          # Temporary diagnostic workflow must not be added to public main.
           git rm -f .github/workflows/fork-upstream-sync-temporary.yml
           git commit -m "merge: sync upstream main while preserving public fork work"
           git push origin HEAD:refs/heads/sync/merge-upstream-preserve-20261209
