@@ -33,6 +33,11 @@ const HEAVY: { name: string; matches: (dep: string) => boolean }[] = [
       d.startsWith("src/components/factory-view/floor/"),
   },
   { name: "the 3D factory floor (three)", matches: (d) => isPackage(d, "three") },
+  {
+    name: "the markdown renderer (streamdown, shiki)",
+    matches: (d) =>
+      isPackage(d, "streamdown") || d.startsWith("@streamdown/") || isPackage(d, "shiki"),
+  },
 ];
 
 function isPackage(dep: string, pkg: string): boolean {

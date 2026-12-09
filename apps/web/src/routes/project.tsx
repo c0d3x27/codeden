@@ -8,12 +8,13 @@ import {
   FolderGit2,
   GitBranch,
   MessageSquarePlus,
+  MonitorPlay,
 } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { AutomationsPanel } from "@/components/automations/automations-panel";
 import { SectionLabel } from "@/components/common/bits";
+import { IconAction } from "@/components/common/icon-action";
 import { AutonomyModeButton } from "@/components/factory/autonomy-dialog";
-import { OpenFactoryViewButton } from "@/components/factory/factory-actions";
 import { FactoryPanel } from "@/components/factory/factory-panel";
 import { ProjectGithub } from "@/components/github/project-github";
 import { ArchivedSessionsList, SessionsList } from "@/components/project/lists";
@@ -103,22 +104,32 @@ export function ProjectPage({
         }
         actions={
           <>
-            {factory && <OpenFactoryViewButton projectId={projectId} />}
-            <Button size="sm" variant="ghost" asChild>
+            {factory && (
+              <IconAction label="Factory view" hint="Factory view: watch the factory live" asChild>
+                <Link to="/projects/$projectId/factory/view" params={{ projectId }}>
+                  <MonitorPlay />
+                </Link>
+              </IconAction>
+            )}
+            <IconAction
+              label="Memory"
+              hint="Memory: the instruction files agents read here"
+              asChild
+            >
               <Link to="/projects/$projectId/memory" params={{ projectId }}>
-                <Brain /> Memory
+                <Brain />
               </Link>
-            </Button>
-            <Button size="sm" variant="ghost" asChild>
+            </IconAction>
+            <IconAction label="Vision" hint="Vision: where this project is headed" asChild>
               <Link to="/projects/$projectId/vision" params={{ projectId }}>
-                <FileText /> Vision
+                <FileText />
               </Link>
-            </Button>
-            <Button size="sm" variant="outline" asChild>
+            </IconAction>
+            <IconAction label="Talk to the PM" asChild>
               <Link to="/projects/$projectId/pm" params={{ projectId }}>
-                <Bot /> Talk to the PM
+                <Bot />
               </Link>
-            </Button>
+            </IconAction>
             <Button size="sm" asChild>
               <Link to="/projects/$projectId/new" params={{ projectId }}>
                 <MessageSquarePlus /> New session

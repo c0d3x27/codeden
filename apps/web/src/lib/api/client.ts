@@ -56,6 +56,7 @@ import type {
   SpeechSummaryResponse,
   StartSessionRequestInit,
   StartSessionResponse,
+  SystemUsage,
   ToolOutputResponse,
   TranscriptMessage,
   TranscriptSearchResponse,
@@ -274,6 +275,8 @@ export interface CodeDenClient {
   getSetupStatus(opts?: { refresh?: boolean }): Promise<SetupStatus>;
   /** The npm registry version check and self-update state (`settings.updates.mode`). */
   getUpdates(opts?: { refresh?: boolean }): Promise<UpdateStatus>;
+  /** This computer's CPU, memory and GPU load, for the System panel. */
+  getSystemUsage(): Promise<SystemUsage>;
   /** One-click self-update: install, restart, roll back, release notes (§16). */
   readonly updates: UpdatesApi;
   loginCommand(tool: LoginToolId): Promise<LoginCommandResponse>;

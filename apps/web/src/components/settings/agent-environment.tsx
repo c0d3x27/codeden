@@ -15,7 +15,8 @@ export function AgentEnvironmentSettings() {
   return (
     <SettingsSection
       title="Agent environment"
-      description="Agent sessions run with CI=true, so installs and other commands never stop at a prompt nobody can answer. Your project's tools then act as they do in CI: Playwright won't reuse a running dev server, fails on test.only and retries failing tests; Yarn won't update the lockfile; Create React App fails the build on warnings. Turn it off for a project whose tools get in the way. Applies to agent sessions opened after the change; your terminals never get it."
+      description="Agents run with CI=true, so commands never wait at a prompt."
+      hint="Agent sessions run with CI=true, so installs and other commands never stop at a prompt nobody can answer. Your project's tools then act as they do in CI: Playwright won't reuse a running dev server, fails on test.only and retries failing tests; Yarn won't update the lockfile; Create React App fails the build on warnings. Turn it off for a project whose tools get in the way. Applies to agent sessions opened after the change; your terminals never get it."
     >
       {projects === undefined ? (
         <div className="px-4 py-3.5" role="status" aria-label="Loading projects">

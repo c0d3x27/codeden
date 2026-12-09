@@ -1,5 +1,6 @@
 import type { Project } from "@codeden/contracts";
-import { Archive, ArrowDown, ArrowUp, Pin, PinOff } from "lucide-react";
+import { useNavigate } from "@tanstack/react-router";
+import { Archive, ArrowDown, ArrowUp, Brain, Pin, PinOff } from "lucide-react";
 import { useProjectActions } from "@/lib/project-actions";
 import type { RowMenuEntry } from "./row-menu";
 
@@ -10,8 +11,8 @@ export interface GroupPosition {
 }
 
 /**
- * A project row's menu: pin or unpin, keyboard-friendly moves within its group, and archive,
- * which `onArchive` confirms first (`ArchiveProjectDialog`).
+ * A project row's menu: its memory files, pin or unpin, keyboard-friendly moves within its
+ * group, and archive, which `onArchive` confirms first (`ArchiveProjectDialog`).
  */
 export function useProjectMenu(
   project: Project,
@@ -19,7 +20,15 @@ export function useProjectMenu(
   onArchive: () => void,
 ): RowMenuEntry[] {
   const actions = useProjectActions();
+  const navigate = useNavigate();
   return [
+    {
+      label: "Memory",
+      icon: <Brain />,
+      onSelect: () =>
+        void navigate({ to: "/projects/$projectId/memory", params: { projectId: project.id } }),
+    },
+    "separator",
     {
       label: project.pinned ? "Unpin" : "Pin",
       icon: project.pinned ? <PinOff /> : <Pin />,

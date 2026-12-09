@@ -28,6 +28,9 @@ interface LayoutState {
   drawerOpen: boolean;
   drawerHeight: number;
   expandedProjects: Record<string, boolean>;
+  /** The System usage strip at the foot of the right panel. */
+  systemUsageVisible: boolean;
+  setSystemUsageVisible: (visible: boolean) => void;
   setSidebarWidth: (w: number) => void;
   toggleSidebar: () => void;
   setRightWidth: (w: number) => void;
@@ -53,6 +56,8 @@ export const useLayoutStore = create<LayoutState>()(
       drawerOpen: false,
       drawerHeight: DRAWER.default,
       expandedProjects: { "p-storefront": true, "p-billing": true },
+      systemUsageVisible: true,
+      setSystemUsageVisible: (visible) => set({ systemUsageVisible: visible }),
       setSidebarWidth: (w) => set({ sidebarWidth: clamp(w, SIDEBAR.min, SIDEBAR.max) }),
       toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
       setRightWidth: (w) => set({ rightWidth: clamp(w, RIGHT.min, RIGHT.max) }),

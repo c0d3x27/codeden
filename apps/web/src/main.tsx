@@ -4,6 +4,7 @@ import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { AppErrorBoundary } from "@/components/common/app-error-boundary";
+import { preloadMarkdown } from "@/components/thread/markdown";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ApiRequestError, ClientProvider, createClient } from "@/lib/api";
 import { installClipboardFallback } from "@/lib/clipboard";
@@ -50,3 +51,7 @@ createRoot(document.getElementById("root") as HTMLElement).render(
     </AppErrorBoundary>
   </StrictMode>,
 );
+
+// The markdown renderer (Streamdown, its parsers and Shiki) stays out of the entry: fetch it
+// as soon as the first render is under way, so transcripts rarely wait for it.
+setTimeout(() => void preloadMarkdown(), 0);

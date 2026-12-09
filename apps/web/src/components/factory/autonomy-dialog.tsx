@@ -115,49 +115,46 @@ export function AutonomyDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="flex max-h-[90vh] flex-col sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Autonomy mode</DialogTitle>
+          <DialogTitle>Autonomy</DialogTitle>
           <DialogDescription>
-            How much {project.name} runs on its own. Climb one step at a time; protected areas
-            always come back to you.
+            How much {project.name} runs on its own. Protected areas always come back to you.
           </DialogDescription>
         </DialogHeader>
-        <div className="grid gap-2 sm:grid-cols-2" data-testid="autonomy-modes">
-          {MODES.map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              aria-pressed={mode === m.id}
-              onClick={() => setMode(m.id)}
-              className={cn(
-                "flex flex-col gap-1 rounded-xl border border-border bg-card p-3 text-left transition-colors hover:border-primary/40",
-                mode === m.id && "border-primary/60 bg-primary/[0.05] ring-1 ring-primary/30",
-              )}
-            >
-              <span className="flex items-center gap-2 text-[13px] font-medium">
-                {m.label}
-                {m.experimental && <ExperimentalBadge />}
-                {project.autonomyMode === m.id && (
-                  <span className="ml-auto text-3xs font-normal text-muted-foreground">
-                    Current
-                  </span>
+        <div className="-mx-4 min-h-0 flex-1 space-y-5 overflow-y-auto px-4 pb-1">
+          <div className="grid gap-2 sm:grid-cols-2" data-testid="autonomy-modes">
+            {MODES.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                aria-pressed={mode === m.id}
+                onClick={() => setMode(m.id)}
+                className={cn(
+                  "flex flex-col gap-1 rounded-lg border border-border bg-card px-3 py-2.5 text-left transition-colors hover:border-primary/40",
+                  mode === m.id && "border-primary/60 bg-primary/[0.05] ring-1 ring-primary/30",
                 )}
-              </span>
-              <span className="text-2xs leading-relaxed text-muted-foreground">{m.summary}</span>
-              <span className="mt-1 text-3xs text-muted-foreground/80">
-                Finds work: {m.finds} · Merges: {m.merges}
-              </span>
-            </button>
-          ))}
-        </div>
-        {factory && (
-          <div className="space-y-4 rounded-xl border border-border bg-surface p-4">
-            <div>
-              <p className="text-[13px] font-medium">
-                Before {MODE_LABEL[mode].toLowerCase()} can run
-              </p>
-              <ul className="mt-2 space-y-1.5" data-testid="mode-requirements">
+              >
+                <span className="flex items-center gap-2 text-[13px] font-medium">
+                  {m.label}
+                  {m.experimental && <ExperimentalBadge />}
+                  {project.autonomyMode === m.id && (
+                    <span className="ml-auto text-3xs font-normal text-muted-foreground">
+                      Current
+                    </span>
+                  )}
+                </span>
+                <span className="text-2xs leading-snug text-muted-foreground">{m.summary}</span>
+              </button>
+            ))}
+          </div>
+          {factory && (
+            <section>
+              <h3 className="text-[13px] font-semibold">Before it can run</h3>
+              <ul
+                className="mt-2 grid gap-1.5 rounded-lg border border-border bg-card px-3 py-2.5"
+                data-testid="mode-requirements"
+              >
                 <Requirement ok={github}>
                   A GitHub project{" "}
                   <span className="text-muted-foreground">
@@ -173,32 +170,31 @@ export function AutonomyDialog({
                   A vision file{" "}
                   <code className="font-mono text-3xs text-muted-foreground">
                     {project.visionPath}
-                  </code>{" "}
-                  <span className="text-muted-foreground">
-                    (or <code className="font-mono text-3xs">{ROOT_VISION_FILE}</code> at the
-                    project root)
-                  </span>{" "}
+                  </code>
                   {!visionOk && (
-                    <Link
-                      to="/projects/$projectId/vision"
-                      params={{ projectId: project.id }}
-                      className="text-primary hover:underline"
-                    >
-                      Write the vision →
-                    </Link>
+                    <>
+                      {" "}
+                      <span className="text-muted-foreground">
+                        (or <code className="font-mono text-3xs">{ROOT_VISION_FILE}</code> at the
+                        root)
+                      </span>{" "}
+                      <Link
+                        to="/projects/$projectId/vision"
+                        params={{ projectId: project.id }}
+                        className="text-primary hover:underline"
+                      >
+                        Write the vision →
+                      </Link>
+                    </>
                   )}
                 </Requirement>
                 <Requirement ok={budgetOk}>
-                  A daily budget <span className="text-muted-foreground">(set below)</span>
+                  A daily budget <span className="text-muted-foreground">(below)</span>
                 </Requirement>
               </ul>
-              <p className="mt-3 text-3xs leading-relaxed text-muted-foreground">
-                Issues are classified as a bug, a feature or a docs change and each runs its own
-                pipeline: reproduce, fix and review a bug; analyze, implement and review a feature;
-                change the docs. Every pull request carries its test results, and screenshots for UI
-                changes.
-              </p>
-            </div>
+            </section>
+          )}
+          {factory && (
             <LimitsEditor
               limits={limits}
               onChange={setLimits}
@@ -207,14 +203,14 @@ export function AutonomyDialog({
               githubLogin={status.data?.githubLogin ?? null}
               dark={mode === "dark_factory"}
             />
-          </div>
-        )}
-        {!factory && isFactoryMode(project.autonomyMode) && (
-          <p className="text-2xs text-muted-foreground">
-            Leaving the {MODE_LABEL[project.autonomyMode].toLowerCase()} stops the factory loop; its
-            open pull requests stay open for you.
-          </p>
-        )}
+          )}
+          {!factory && isFactoryMode(project.autonomyMode) && (
+            <p className="text-2xs text-muted-foreground">
+              Leaving the {MODE_LABEL[project.autonomyMode].toLowerCase()} stops the factory loop;
+              its open pull requests stay open for you.
+            </p>
+          )}
+        </div>
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
             Cancel

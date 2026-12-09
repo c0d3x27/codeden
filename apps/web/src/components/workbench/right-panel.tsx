@@ -18,6 +18,7 @@ import { BrowserPanel } from "./browser-panel";
 import { ChildThreadPanel } from "./child-thread-panel";
 import { DetailsPanel } from "./details-panel";
 import { GitHubPanel } from "./github-panel";
+import { SystemUsageStrip } from "./system-usage";
 
 const TABS: { id: RightTab; label: string; icon: LucideIcon }[] = [
   { id: "diff", label: "Diff", icon: FileDiff },
@@ -37,6 +38,7 @@ export function RightPanel({ sessionId, width }: { sessionId: string; width: num
   const session = useSession(sessionId);
   const showChild = child && child.sessionId === sessionId;
   const active = tab === "thread" && !showChild ? "diff" : tab;
+  const systemUsage = useLayoutStore((s) => s.systemUsageVisible);
 
   return (
     <aside style={{ width }} className="flex h-full shrink-0 flex-col bg-panel">
@@ -91,6 +93,7 @@ export function RightPanel({ sessionId, width }: { sessionId: string; width: num
           />
         )}
       </div>
+      {systemUsage && <SystemUsageStrip />}
     </aside>
   );
 }

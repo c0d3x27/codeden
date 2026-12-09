@@ -194,6 +194,10 @@ The runner launches one Chromium (your installed **Edge** or **Chrome**; Edge fi
 
 ![The browser panel filling the right side, with the page laid out at the panel's size](images/browser-panel.png)
 
+## System usage
+
+A thin strip at the foot of the side panel shows how busy your computer is: **CPU**, **RAM** and, with an NVIDIA graphics card, **GPU**. Hover a meter for the details (cores, gigabytes in use, the card's name and video memory). The bars stay grey while things are normal and turn amber above 85% and red above 95%, a hint to run fewer agents at once. It only asks for new numbers while it's on screen. Hide it with the **×** that shows on hover, and bring it back in **Settings › General › System usage**.
+
 ## Command palette and shortcuts
 
 **Ctrl/Cmd+K** opens the command palette: jump to any project, session or page, or run a command. **Shift+?** lists every shortcut.

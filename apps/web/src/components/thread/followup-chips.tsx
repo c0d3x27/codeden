@@ -1,6 +1,7 @@
 import type { FollowupSuggestion, Session } from "@codeden/contracts";
 import { useMutation } from "@tanstack/react-query";
 import { ChevronDown, CircleDot, ListPlus, Sparkles, X } from "lucide-react";
+import { memo } from "react";
 import { toast } from "sonner";
 import {
   DropdownMenu,
@@ -29,7 +30,7 @@ function issueOf(s: FollowupSuggestion) {
  * its menu queues it after the current turn, opens it as an issue on a GitHub project (where the
  * factory or the PM takes it on as backlog), or dismisses it.
  */
-export function FollowupChips({
+export const FollowupChips = memo(function FollowupChips({
   session,
   followups,
 }: {
@@ -136,5 +137,19 @@ export function FollowupChips({
         </div>
       ))}
     </div>
+  );
+}, sameChips);
+
+/** The same session and the same suggestions on offer: a new transcript delta changes neither. */
+function sameChips(
+  a: { session: Session; followups: OpenFollowup[] },
+  b: { session: Session; followups: OpenFollowup[] },
+): boolean {
+  return (
+    a.session === b.session &&
+    a.followups.length === b.followups.length &&
+    a.followups.every(
+      (f, i) => f.key === b.followups[i]?.key && f.suggestion === b.followups[i]?.suggestion,
+    )
   );
 }

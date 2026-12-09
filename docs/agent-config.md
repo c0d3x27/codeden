@@ -2,7 +2,7 @@
 
 CodeDen has first-class editors for each provider's **own** configuration: memory files, skills, subagents, MCP servers and hooks. It never keeps a private copy of what your agents load. Edits are written to the native files in place, so they show up in the terminal CLI too, and changes you make in the terminal show up in CodeDen.
 
-**Memory** belongs to a project: open it from **Memory** under the project in the sidebar, the **Memory** button on the project's home, or **Memory** in the command palette. Skills, subagents, MCP servers and hooks are on the **Agents** page (sidebar footer or command palette), with tabs **Skills**, **Subagents**, **MCP servers** and **Hooks**; pick a project at the top to see its files next to your user-level ones.
+**Memory** belongs to a project: open it from **Memory** in the project's menu in the sidebar, the **Memory** button on the project's home, or **Memory** in the command palette. Skills, subagents, MCP servers and hooks are on the **Agents** page (sidebar footer or command palette), with tabs **Skills**, **Subagents**, **MCP servers** and **Hooks**; pick a project at the top to see its files next to your user-level ones.
 
 ![Reviewing a CLAUDE.md change before saving](images/agent-memory.png)
 

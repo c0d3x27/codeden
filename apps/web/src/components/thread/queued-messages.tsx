@@ -1,7 +1,7 @@
 import type { Attachment, QueuedMessage, Session } from "@codeden/contracts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { FileText, ListOrdered, Pencil, SendHorizontal, Trash2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { ImageGallery, ImageThumbnail } from "@/components/common/image-viewer";
 import { useNow } from "@/components/factory-view/hooks";
@@ -212,7 +212,13 @@ function QueuedRow({
  * A delivered message leaves the tray and shows in the transcript. The header says how long
  * the next message has waited, in the waiting colour once that is long.
  */
-export function QueuedMessages({ session, running }: { session: Session; running: boolean }) {
+export const QueuedMessages = memo(function QueuedMessages({
+  session,
+  running,
+}: {
+  session: Session;
+  running: boolean;
+}) {
   const { data: messages = [] } = useQueuedMessages(session.id);
   const providerCanSteer = useSnapshotData(
     (s) => s.runner.providers.find((p) => p.id === session.provider)?.capabilities.steer ?? false,
@@ -254,4 +260,4 @@ export function QueuedMessages({ session, running }: { session: Session; running
       </div>
     </section>
   );
-}
+});

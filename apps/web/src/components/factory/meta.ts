@@ -28,7 +28,7 @@ export const MODES: {
   {
     id: "manual",
     label: "Manual",
-    summary: "You drive every session. Automations only run when you start them.",
+    summary: "You start every session. Automations run only when you start them.",
     finds: "You",
     merges: "You",
     experimental: false,
@@ -36,7 +36,7 @@ export const MODES: {
   {
     id: "assisted",
     label: "Assisted",
-    summary: "You, the PM and automations find work; you review and merge every PR.",
+    summary: "The project manager and automations find work too. You merge every PR.",
     finds: "You, the PM, automations",
     merges: "You",
     experimental: false,
@@ -45,7 +45,7 @@ export const MODES: {
     id: "software_factory",
     label: "Software factory",
     summary:
-      "Issues filed on GitHub by you or trusted people are classified as a bug, feature or docs change and built by a pool of agents. Each ends in a PR with test results and screenshots.",
+      "Issues from you and people you trust become reviewed pull requests, with tests and screenshots.",
     finds: "You and trusted authors, on GitHub",
     merges: "You (or CodeDen, with auto-merge)",
     experimental: true,
@@ -54,7 +54,7 @@ export const MODES: {
     id: "dark_factory",
     label: "Dark factory",
     summary:
-      "The software factory, plus a scheduled scout that reviews the app against the vision and files the issues itself. You can step away.",
+      "The software factory, plus a scout that finds the work from your vision. You can step away.",
     finds: "The scout, you and trusted authors",
     merges: "You (or CodeDen, with auto-merge)",
     experimental: true,

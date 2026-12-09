@@ -2,45 +2,12 @@ import type { FactoryStatus } from "@codeden/contracts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { MonitorPlay, Radar, RefreshCw } from "lucide-react";
-import type { ReactNode } from "react";
 import { toast } from "sonner";
+import { IconAction } from "@/components/common/icon-action";
 import { Button } from "@/components/ui/button";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useClient } from "@/lib/api";
 import { factoryKeys } from "@/lib/factory";
 import { checkNowHelp, LOOP_LABEL } from "./meta";
-
-/**
- * A header button with a tooltip. The tooltip sits on a wrapper, so it still explains the
- * button while it is disabled (a disabled button gets no pointer or focus events itself).
- */
-function HintButton({
-  hint,
-  disabled,
-  onClick,
-  testId,
-  children,
-}: {
-  hint: ReactNode;
-  disabled: boolean;
-  onClick: () => void;
-  testId: string;
-  children: ReactNode;
-}) {
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        {/* Focusable only while disabled, so the reason is reachable by keyboard too. */}
-        <span className="inline-flex" tabIndex={disabled ? 0 : undefined} data-testid={testId}>
-          <Button size="sm" variant="ghost" onClick={onClick} disabled={disabled}>
-            {children}
-          </Button>
-        </span>
-      </TooltipTrigger>
-      <TooltipContent className="max-w-64 text-left leading-snug">{hint}</TooltipContent>
-    </Tooltip>
-  );
-}
 
 /**
  * "Check now" and, in a dark factory, "Run scout now" on the factory panel (§10.1). Both return
@@ -74,30 +41,40 @@ export function FactoryRunButtons({ f, stopped }: { f: FactoryStatus; stopped: b
   const blocked = f.scout?.runNowBlockedBy ?? null;
   return (
     <>
-      <HintButton
+      <IconAction
+        label="Check now"
         hint={
-          stopped
-            ? "The kill switch is on: the factory doesn't run."
-            : checkNowHelp(f.mode === "dark_factory")
+          stopped ? (
+            "The kill switch is on: the factory doesn't run."
+          ) : (
+            <>
+              <span className="font-medium">Check now.</span>{" "}
+              {checkNowHelp(f.mode === "dark_factory")}
+            </>
+          )
         }
         disabled={check.isPending || stopped}
         onClick={() => check.mutate()}
         testId="factory-check-now"
       >
-        <RefreshCw /> Check now
-      </HintButton>
+        <RefreshCw />
+      </IconAction>
       {f.mode === "dark_factory" && f.scout && (
-        <HintButton
+        <IconAction
+          label="Run scout now"
           hint={
-            blocked ??
-            "Start a scout round now, without waiting for the schedule or for the queue to run low."
+            <>
+              <span className="font-medium">Run scout now.</span>{" "}
+              {blocked ??
+                "Start a scout round without waiting for the schedule or for the queue to run low."}
+            </>
           }
           disabled={scout.isPending || blocked !== null}
           onClick={() => scout.mutate()}
           testId="factory-run-scout"
         >
-          <Radar /> Run scout now
-        </HintButton>
+          <Radar />
+        </IconAction>
       )}
     </>
   );

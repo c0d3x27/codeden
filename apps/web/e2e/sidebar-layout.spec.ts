@@ -87,11 +87,10 @@ test("the sidebar truncates long titles and keeps trailing details at its narrow
     expect(await endsBefore(age, right)).toBe(true);
   });
 
-  await test.step("the PM badge and the automations count stay inside the sidebar", async () => {
+  await test.step("the PM row and the automations count stay inside the sidebar", async () => {
     const pm = group.getByRole("link", { name: /Project manager/ });
-    const badge = pm.getByText("PM", { exact: true });
-    await expect(badge).toBeVisible();
-    expect(await endsBefore(badge, right)).toBe(true);
+    await expect(pm).toBeVisible();
+    expect(await endsBefore(pm, right)).toBe(true);
     const on = group.getByTestId("sidebar-automations-on");
     await expect(on).toBeVisible();
     expect(await endsBefore(on, right)).toBe(true);

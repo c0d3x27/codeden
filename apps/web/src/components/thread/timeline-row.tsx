@@ -1,9 +1,9 @@
 import { CircleSlash, OctagonX } from "lucide-react";
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { useTurnCostText } from "@/components/usage/session-cost";
 import { clockTime, duration, plural } from "@/lib/format";
 import { checkRunOf } from "@/lib/transcript/checks";
-import type { TimelineRow as Row } from "@/lib/transcript/timeline";
+import { type TimelineRow as Row, sameRow } from "@/lib/transcript/timeline";
 import { ApprovalCard } from "./cards/approval-card";
 import { CheckRunCard } from "./cards/check-run-card";
 import { NoticeBatchCard, noticeBatchOf } from "./cards/notice-cards";
@@ -80,8 +80,12 @@ function TurnFooter({
   );
 }
 
-/** Render one timeline row; `focusItemId` is the search hit it was opened for, if any. */
-export function TimelineRowView({
+/**
+ * Render one timeline row; `focusItemId` is the search hit it was opened for, if any. Memoised on
+ * the row's content (`sameRow`), so a streaming reply re-renders its own row, not every row on
+ * screen.
+ */
+export const TimelineRowView = memo(function TimelineRowView({
   row,
   sessionId,
   focusItemId,
@@ -139,4 +143,11 @@ export function TimelineRowView({
       }
     }
   }
+}, sameProps);
+
+function sameProps(
+  a: { row: Row; sessionId: string; focusItemId?: string },
+  b: { row: Row; sessionId: string; focusItemId?: string },
+): boolean {
+  return a.sessionId === b.sessionId && a.focusItemId === b.focusItemId && sameRow(a.row, b.row);
 }

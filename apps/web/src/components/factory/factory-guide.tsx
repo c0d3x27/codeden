@@ -1,8 +1,8 @@
 import { BookOpen, CircleHelp, ExternalLink, ListTree } from "lucide-react";
 import { type ComponentProps, type ReactNode, useEffect } from "react";
 import type { ExtraProps } from "streamdown";
+import { IconAction } from "@/components/common/icon-action";
 import { Markdown, type MarkdownOptions } from "@/components/thread/markdown";
-import { Button } from "@/components/ui/button";
 import {
   Sheet,
   SheetContent,
@@ -223,18 +223,15 @@ export function FactoryGuideButton({
 }) {
   const show = useFactoryGuideStore((s) => s.show);
   return (
-    <Button
-      size="sm"
-      variant="ghost"
+    <IconAction
+      label="How it works"
+      hint="How the factory loop works"
       onClick={() => show(section)}
-      title="How the factory loop works"
-      aria-label="How it works"
       className={className}
-      data-testid="factory-guide-open"
+      testId="factory-guide-open"
     >
       <CircleHelp />
-      <span className="hidden sm:inline">How it works</span>
-    </Button>
+    </IconAction>
   );
 }
 

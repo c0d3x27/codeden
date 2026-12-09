@@ -145,6 +145,47 @@ export function buildTimeline(state: TranscriptState, threadId: string): Timelin
   return rows;
 }
 
+/**
+ * True when two rows render the same: the same items (the reducer keeps an unchanged item's
+ * object), streaming state and turn facts. `buildTimeline` makes new row objects on every
+ * transcript change, so the transcript compares rows with this to re-render only the rows that
+ * changed while an agent streams.
+ */
+export function sameRow(a: TimelineRow, b: TimelineRow): boolean {
+  if (a === b) return true;
+  if (a.type !== b.type || a.key !== b.key) return false;
+  switch (a.type) {
+    case "user":
+    case "hook":
+    case "card":
+      return a.item === (b as typeof a).item;
+    case "assistant": {
+      const o = b as typeof a;
+      return a.item === o.item && a.streaming === o.streaming;
+    }
+    case "work": {
+      const o = b as typeof a;
+      return (
+        a.live === o.live &&
+        a.turnId === o.turnId &&
+        a.entries.length === o.entries.length &&
+        a.entries.every((e, i) => e === o.entries[i])
+      );
+    }
+    case "working":
+      return a.turn.startedAt === (b as typeof a).turn.startedAt;
+    case "turn-end": {
+      const o = b as typeof a;
+      return (
+        a.turn === o.turn &&
+        a.filesChanged === o.filesChanged &&
+        a.durationMs === o.durationMs &&
+        a.latest === o.latest
+      );
+    }
+  }
+}
+
 /** Index of the row showing `itemId` (a work group shows several items), or -1. */
 export function rowIndexOfItem(rows: TimelineRow[], itemId: string): number {
   return rows.findIndex((row) => {

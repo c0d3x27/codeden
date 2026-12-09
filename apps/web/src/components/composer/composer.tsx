@@ -1,9 +1,10 @@
 import type { Session, UserInputInit } from "@codeden/contracts";
 import { useMutation } from "@tanstack/react-query";
 import { Archive, ArrowUp, ListPlus, Square, Zap } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useId, useRef, useState } from "react";
+import { type KeyboardEvent, memo, type ReactNode, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { type SendMode, useClient } from "@/lib/api";
 import { useProjectArchived, useSnapshotData } from "@/lib/queries";
 import { sendToSession } from "@/lib/send-to-session";
@@ -160,24 +161,33 @@ export function Composer({
       actions={
         running &&
         canSteer && (
-          <div
-            className="mr-1 flex h-7 items-center rounded-lg border border-border p-0.5 text-2xs pointer-coarse:h-10"
-            title="While a turn runs"
-          >
+          <div className="mr-1 flex h-7 items-center rounded-lg border border-border p-0.5 pointer-coarse:h-10">
             {(["queue", "steer"] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                aria-pressed={mode === m}
-                onClick={() => setMode(m)}
-                className={cn(
-                  "flex h-full items-center gap-1 rounded-md px-2 capitalize text-muted-foreground transition-colors",
-                  mode === m && "bg-accent text-foreground",
-                )}
-              >
-                {m === "queue" ? <ListPlus className="size-3" /> : <Zap className="size-3" />}
-                {m}
-              </button>
+              <Tooltip key={m}>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    aria-pressed={mode === m}
+                    aria-label={m === "queue" ? "Queue" : "Steer"}
+                    onClick={() => setMode(m)}
+                    className={cn(
+                      "flex h-full items-center rounded-md px-1.5 text-muted-foreground transition-colors hover:text-foreground pointer-coarse:px-3",
+                      mode === m && "bg-accent text-foreground",
+                    )}
+                  >
+                    {m === "queue" ? (
+                      <ListPlus className="size-3.5" />
+                    ) : (
+                      <Zap className="size-3.5" />
+                    )}
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent className="max-w-56">
+                  {m === "queue"
+                    ? "Queue: send your message after the running turn ends"
+                    : "Steer: send it into the running turn now (Ctrl Enter)"}
+                </TooltipContent>
+              </Tooltip>
             ))}
           </div>
         )
@@ -209,7 +219,7 @@ export function Composer({
 }
 
 /** The composer of a session: sends, queues or steers, stops a turn, and edits its options. */
-export function SessionComposer({
+export const SessionComposer = memo(function SessionComposer({
   session,
   running,
   checking = false,
@@ -277,4 +287,4 @@ export function SessionComposer({
       onStop={() => stop.mutate()}
     />
   );
-}
+});

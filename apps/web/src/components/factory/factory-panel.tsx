@@ -4,6 +4,7 @@ import { Link, useLocation } from "@tanstack/react-router";
 import { AlertTriangle, Factory, FileText, Newspaper, Play, SlidersHorizontal } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
+import { IconAction } from "@/components/common/icon-action";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useClient } from "@/lib/api";
@@ -156,22 +157,22 @@ export function FactoryPanel({ project }: { project: Project }) {
             </Button>
           )}
           <FactoryRunButtons f={f} stopped={stopped} />
-          <Button
-            size="sm"
-            variant="ghost"
+          <IconAction
+            label="Digest"
+            hint="Write today's digest to your inbox: what shipped, what was rejected, what waits on you."
             onClick={() => digest.mutate()}
             disabled={digest.isPending}
           >
-            <Newspaper /> Digest
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => setLimitsOpen(true)}>
-            <SlidersHorizontal /> Settings
-          </Button>
-          <Button size="sm" variant="ghost" asChild>
+            <Newspaper />
+          </IconAction>
+          <IconAction label="Factory settings" onClick={() => setLimitsOpen(true)}>
+            <SlidersHorizontal />
+          </IconAction>
+          <IconAction label="Vision" hint="The vision the factory builds toward" asChild>
             <Link to="/projects/$projectId/vision" params={{ projectId }}>
-              <FileText /> Vision
+              <FileText />
             </Link>
-          </Button>
+          </IconAction>
           <FactoryGuideButton />
           <KillSwitchButton
             scope={{ projectId }}

@@ -55,7 +55,7 @@ CodeDen looks for Claude Code, Codex, OpenCode, the Cursor CLI, Gemini CLI and t
 
 ![The first-run setup checklist](images/setup.png)
 
-You can re-open the checklist any time with **Run first-time setup again** at the bottom of the sidebar, or check from the terminal:
+You can re-open the checklist any time from **Settings › First-run setup**, or check from the terminal:
 
 ```sh
 npx codeden doctor

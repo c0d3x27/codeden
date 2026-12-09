@@ -4,6 +4,7 @@ import {
   type DiffResult,
   READ_ALOUD_SUMMARY_MAX_CHARS,
   type SetupStatus,
+  type SystemUsage,
   speechExcerpt,
 } from "@codeden/contracts";
 import type { CodeDenClient } from "../client";
@@ -45,6 +46,7 @@ type WorkbenchApi = Pick<
   CodeDenClient,
   | "getSetupStatus"
   | "getUpdates"
+  | "getSystemUsage"
   | "updates"
   | "network"
   | "auth"
@@ -132,6 +134,7 @@ export function workbenchApi(world: MockWorld): WorkbenchApi {
 
   return {
     getSetupStatus: (opts) => delay(setupStatus(), opts?.refresh ? 900 : 400),
+    getSystemUsage: () => delay(mockSystemUsage(), 120),
     getUpdates: () =>
       delay({
         current: CODEDEN_VERSION,
@@ -288,5 +291,24 @@ export function workbenchApi(world: MockWorld): WorkbenchApi {
     artifactUrl: (id) => artifacts[id]?.() ?? generatedIllustration(id.length),
     // No server to fetch through in mock mode (dev only): the image loads directly.
     remoteImageUrl: (url) => delay(url),
+  };
+}
+
+/** A busy-looking machine whose load drifts a little between samples. */
+function mockSystemUsage(): SystemUsage {
+  const t = Date.now() / 7000;
+  const gib = 1024 ** 3;
+  return {
+    sampledAt: new Date().toISOString(),
+    cpu: { percent: Math.round(38 + 22 * Math.sin(t)), cores: 16 },
+    memory: { usedBytes: Math.round((19.4 + 1.2 * Math.sin(t / 3)) * gib), totalBytes: 32 * gib },
+    gpus: [
+      {
+        name: "NVIDIA GeForce RTX 4070",
+        percent: Math.round(12 + 9 * Math.cos(t * 1.7)),
+        memoryUsedBytes: Math.round(3.1 * gib),
+        memoryTotalBytes: 12 * gib,
+      },
+    ],
   };
 }

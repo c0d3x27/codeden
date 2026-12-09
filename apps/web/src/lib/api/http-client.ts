@@ -42,6 +42,7 @@ import {
   Snapshot,
   SpeechSummaryResponse,
   StartSessionResponse,
+  SystemUsage,
   ToolOutputResponse,
   TranscriptSearchResponse,
   UpdateStatus,
@@ -232,6 +233,7 @@ export function createHttpClient(origin: string, opts: HttpClientOptions = {}): 
     getUpdates: (o) =>
       get(`/updates${o?.refresh ? "?refresh=1" : ""}`, (v) => UpdateStatus.parse(v)),
     updates: httpUpdatesApi(http, origin),
+    getSystemUsage: () => get("/system/usage", (v) => SystemUsage.parse(v)),
     async completeSetup() {
       await post("/setup/complete");
     },
