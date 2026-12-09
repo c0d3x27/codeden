@@ -3,6 +3,7 @@ import { Readable } from "node:stream";
 import {
   FileReadQuery,
   FileWriteRequest,
+  FsCreateDirectoryRequest,
   HideProviderHistoryRequest,
   type HideProviderHistoryResponse,
   LoginToolId,
@@ -18,7 +19,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AppServices } from "../services/container";
 import { badRequest } from "../services/errors";
-import { listDirectories } from "../services/files/fs-browser";
+import { createDirectory, listDirectories } from "../services/files/fs-browser";
 import { projectProviderModels } from "../services/providers/project-models";
 import { refreshProviderModels } from "../services/runner-port";
 import { contentDisposition } from "./content-disposition";
@@ -95,6 +96,9 @@ export function fileRoutes(s: AppServices) {
           listDirectories(q.path, { showHidden: q.showHidden !== undefined, home: s.userHome }),
         );
       },
+    )
+    .post("/fs/mkdir", jsonBody(FsCreateDirectoryRequest), (c) =>
+      c.json(createDirectory(c.req.valid("json"), s.paths.home)),
     )
     .get("/files", queryOf(FileReadQuery), (c) => c.json(s.configFiles.read(c.req.valid("query"))))
     .put("/files", jsonBody(FileWriteRequest), (c) =>

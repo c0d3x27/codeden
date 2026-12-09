@@ -14,6 +14,8 @@ import type {
   ExecutionBackendsResponse,
   ForkSessionRequest,
   ForkSessionResponse,
+  FsCreateDirectoryRequest,
+  FsCreateDirectoryResponse,
   FsListResponse,
   GitCommitRequest,
   GitCommitResponse,
@@ -306,6 +308,7 @@ export interface CodeDenClient {
   installClaudeSdk(): Promise<ClaudeSdkStatus>;
   completeSetup(): Promise<void>;
   listDirectory(path: string | null, opts?: { showHidden?: boolean }): Promise<FsListResponse>;
+  createDirectory(input: FsCreateDirectoryRequest): Promise<FsCreateDirectoryResponse>;
 
   // Workbench (§12).
   getDiff(sessionId: string, scope: DiffScope): Promise<DiffResult>;

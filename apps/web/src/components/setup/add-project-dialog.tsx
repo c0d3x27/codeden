@@ -71,7 +71,7 @@ export function ProjectSourcePicker({
               "folder",
               FolderOpen,
               "Local folder",
-              "Any folder; GitHub features turn on when it has a GitHub remote.",
+              "Choose or create a folder; GitHub features turn on when it has a GitHub remote.",
             ],
             [
               "clone",
