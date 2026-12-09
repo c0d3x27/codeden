@@ -1,7 +1,7 @@
 {
   "name": "codeden",
   "version": "0.7.17",
-  "description": "The agentic coding tool that grows with you: from one agent session to many, to a software factory and a dark factory where agents do the work. Runs Claude Code, Codex, OpenCode, Cursor and Gemini CLI on your own computer.",
+  "description": "The agentic coding tool that grows with you, from a single agent session to software factories and dark factories where the agents do the work. Runs locally with the coding agent of your choice, and support for more providers keeps growing.",
   "license": "MIT",
   "author": "Leon van Zyl",
   "repository": {

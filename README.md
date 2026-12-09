@@ -22,7 +22,7 @@ Start with one agent session. Run many at once, across agents and projects. When
 npx codeden
 ```
 
-CodeDen runs on your computer and uses the coding agents you already have: Claude Code, Codex, OpenCode, Cursor and Gemini CLI, with the logins you already have. No account, no API keys, no cloud service, no tracking.
+CodeDen runs on your computer with the coding agent of your choice, using the logins you already have. No account, no API keys, no cloud service, no tracking.
 
 Prefer a regular app? **[Download the desktop app](https://github.com/leonvanzyl/codeden/releases/latest)** for Windows, macOS or Linux. It's the same CodeDen in its own window, it updates itself, and it doesn't need Node.js.
 
@@ -64,9 +64,9 @@ Both factory levels are **experimental**: try them on a test repository first, a
 
 ![The factory panel: live pipelines, the agent pool and today's budget](docs/images/factory-panel.png)
 
-## Works with the agents you already use
+## Bring the agent you prefer
 
-CodeDen runs your agents with the logins you already have, subscriptions included. Mix and match: each session picks its own agent and model, and the factory can build with one and review with another.
+Use whichever coding agent and provider you like, with the logins you already have, subscriptions included. Mix and match: each session picks its own agent and model, and the factory can build with one and review with another. Support for more providers keeps growing; today CodeDen works with:
 
 | Agent | What you need |
 |---|---|
