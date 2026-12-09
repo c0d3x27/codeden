@@ -18,8 +18,10 @@ import type {
   BrowserTabResponse,
   BrowserTabsResponse,
   BrowserViewportSize,
+  CreateGithubIssueRequest,
   DevServersResponse,
   GithubConnection,
+  GithubIssue,
   GithubIssueDetails,
   GithubIssuesResponse,
   GithubListQuery,
@@ -240,6 +242,11 @@ export interface GithubApi {
   /** One issue, fresh from GitHub, with its latest comments. */
   issue(projectId: string, number: number): Promise<GithubIssueDetails>;
   sync(projectId: string): Promise<GithubSyncStatus>;
+  /** Open an issue in the project's repository, as the user (§9). */
+  createIssue(
+    projectId: string,
+    req: Pick<CreateGithubIssueRequest, "title"> & Partial<CreateGithubIssueRequest>,
+  ): Promise<GithubIssue>;
   /** `prId` is `<projectId>:<number>` (`githubPrId`). */
   pr(prId: string): Promise<GithubPrDetails>;
   /** Every changed file of a PR with its patch, at the PR's current head. */

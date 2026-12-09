@@ -12,6 +12,7 @@ import { capSpendOf, itemTurns } from "./item-cost";
 import { markStuck } from "./outcomes";
 import { recoverable } from "./recover";
 import { isBusy } from "./sessions";
+import { unlinkedBuilderPr } from "./spec-early-pr";
 import { BUILDER_FAILED_REASON } from "./turn-race";
 
 /**
@@ -51,7 +52,8 @@ export function itemBudgetReason(over: string): string {
  * Items in the queue, building or verifying (or failed, when the loop would put them back by
  * itself) that reached the per-item cap have their running sessions stopped. Those in the queue,
  * building or failed then fail as `stuck`, which reaches the inbox (a recorded decision in a
- * dark factory) and never counts toward the failure streak. Those verifying move on through the
+ * dark factory) and never counts toward the failure streak; a PR the builder opened mid-turn
+ * stays theirs (`unlinkedBuilderPr`). Those verifying move on through the
  * steps that start no agent turn (CI, the merge queue, update-branch, the merge) and stop as
  * stuck only before one that would (`stopBeforeAgentTurn`). Runs while paused or draining too:
  * work in flight moves on then. Nothing happens without a cap.
@@ -128,6 +130,9 @@ async function stopOverBudget(
 ): Promise<FactoryLoop> {
   await stopBusySessions(ctx, item, over);
   ctx.log?.(`factory: ${item.id}: stopped at its spend cap (${over})`);
+  // A PR its builder opened before it was stopped stays the item's: Retry re-reviews it (#686).
+  const pr = unlinkedBuilderPr(ctx, item);
+  if (pr) item = ctx.store.updateItem(item.id, (i) => ({ ...i, pr }));
   return markStuck(
     ctx,
     loop,

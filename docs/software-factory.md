@@ -83,7 +83,7 @@ The project page shows the factory panel with the pipelines drawn as a live diag
 
 ![The factory panel with the live pipeline diagram](images/factory-panel.png)
 
-Under the diagram: spend against the daily budget, agents working out of the limit, pull requests ready for you (or merges today with auto-merge), the failure streak, merge checks per PR, recent results, and the issues ignored because of their author.
+Under the diagram: spend against the daily budget (with **Reset** to [count today's budget again from now](factory-loop.md#resetting-todays-budget)), agents working out of the limit, pull requests ready for you (or merges today with auto-merge), the failure streak, merge checks per PR, recent results, and the issues ignored because of their author.
 
 The loop runs its regular check every 30 seconds: it moves work in progress, picks up new issues, starts free agents and, in a dark factory, starts the scout if it's due. **Check now** on the panel runs that check immediately, and tries again providers it skipped because they [weren't signed in](factory-loop.md#reviewers-and-providers). In a dark factory, **Run scout now** starts a [scout round](#the-dark-factory) right away.
 
@@ -482,7 +482,7 @@ Settings are **enforced by the server**, never left to agent judgement. Open the
 | Merge automatically (`autoMerge`) | off | Off: every PR waits for you. On: trusted work merges once every check passes. Work let in from an untrusted author always waits |
 | Merge policy (`mergePolicy`) | `fast` | With auto-merge on, what happens to a queued PR that is behind the default branch. `fast`: it merges on its own CI unless GitHub reports a conflict, and is re-tested first only when it and the new commits both changed dependency files or both changed migrations, or while the default branch is red. `strict`: it is always brought up to date and re-tested, one PR at a time. See [the merge queue](#the-factory-looks-after-its-pull-requests) |
 | Trusted authors (`trustedAuthors`) | none | GitHub logins whose issues are taken on, besides the account CodeDen uses |
-| Daily budget (USD and/or tokens) | required | The loop pauses until the next day when today's spend reaches it |
+| Daily budget (USD and/or tokens) | required | The loop pauses until the next day when today's spend reaches it, unless you [reset today's budget](factory-loop.md#resetting-todays-budget) |
 | Per-item cap (`itemBudget`, USD and/or tokens) | off | An item that spends it (every session that worked on it, since it was last retried) has its sessions stopped and waits for you as stuck; Retry gives it the same again. See [Spend per item](factory-loop.md#spend-per-item) |
 | Agents at once (`maxConcurrentSessions`) | 2 | The swarm: builders, reviewers, the scout and its area reviewers share it; reviews, fixes and rebases get a free agent first |
 | Auto-merges per day (`maxMergesPerDay`) | 5 | With auto-merge on, also caps the builds in flight |
@@ -509,15 +509,17 @@ Settings are **enforced by the server**, never left to agent judgement. Open the
 | `discoveryIntervalMin` | The scout: Every (hours) | `360` (minutes) |
 | `discoveryPerRound` | The scout: Review areas per round | `2` |
 | `maxIssuesPerRound` | The scout: Issues per round | `3` |
-| `builderProvider` / `builderModel` | Agents: Builder provider / Builder model (feature and bug builds, and docs builds unless a docs builder is chosen) | `auto` (**Automatic**: the project's provider, else the agent role's) / `null` (the provider's default) |
-| `docsBuilderProvider` / `docsBuilderModel` | Agents: Docs builder provider / Docs builder model (builds of docs items) | `null` (**Same as builders**) / `null` (the provider's default) |
+| `builderProvider` / `builderModel` / `builderEffort` | Agents: Builder provider / Builder model / Builder effort (feature and bug builds, and docs builds unless a docs builder is chosen) | `auto` (**Automatic**: the project's provider, else the agent role's) / `null` (the provider's default) / `null` (the model's default) |
+| `docsBuilderProvider` / `docsBuilderModel` / `docsBuilderEffort` | Agents: Docs builder provider / Docs builder model / Docs builder effort (builds of docs items) | `null` (**Same as builders**) / `null` (the provider's default) / `null` (the model's default) |
 | `scoutProvider` / `scoutModel` | The scout: Scout provider / Scout model (the scout and its area reviewers) | `auto` (**Automatic**: the project's provider, else the agent role's) / `null` (the provider's default) |
-| `reviewerProvider` / `reviewerModel` | Agents: Reviewer provider / Reviewer model | `auto` (**Automatic**: a different provider from the builder's) / `null` (the provider's default) |
+| `reviewerProvider` / `reviewerModel` / `reviewerEffort` | Agents: Reviewer provider / Reviewer model / Reviewer effort | `auto` (**Automatic**: a different provider from the builder's) / `null` (the provider's default) / `null` (the model's default) |
 | `reviewerFallback` | Agents: When the reviewer's provider is unavailable | `builder` |
 | `areas` (dark factory: the review areas the scout may use) | API only | all eight |
 | `idleGraceMin` (minutes a builder or reviewer may stay idle after its last turn, once reminded of its step, before the item or review fails) | API only | `10` |
 
 **Agents.** This section picks who builds and who reviews. A reviewer on a different provider from the builder gives the most independent review, which is what **Automatic** does. A model applies only to a provider you chose; with **Automatic**, each provider uses its default model. Changing a provider resets its model to **Provider default**.
+
+**Effort** sets how hard the builder, docs builder or reviewer's model thinks: **Model default** (the default), or one of the levels the chosen model offers (Low, Medium, High and so on). It is off under **Automatic** and for a model without effort levels, and changing the provider or the model sets it back to **Model default**. Like the model, it applies only on the provider you chose: work that falls back to another provider runs at that model's default, and a level the model no longer offers is left out when the session starts.
 
 **Route work to the model it needs.** Sending simple, well-scoped work to a cheaper model and hard work to a stronger one is the main lever on agent cost. The [scorecard](#the-scorecard) shows whether the cheaper model causes rework.
 
@@ -596,6 +598,7 @@ Everything in the UI is also available over the local API (with the install toke
 | `DELETE /api/projects/:id/factory/lessons/:lessonId` | Forget a lesson: it leaves the briefs and is never learned again (404 `lesson_not_found`). The panel status lists the lessons in force in `lessons` |
 | `POST /api/projects/:id/kill-switch`, `POST /api/factory/kill-switch` | `{ on: true }` |
 | `POST /api/projects/:id/factory/resume` | Clear a pause |
+| `POST /api/projects/:id/factory/reset-budget` | **Reset budget**: today's spend so far stops counting toward the daily budget and a pause for the budget ends; returns the panel status (`budgetResetAt`). Usage and the digest still report the whole day |
 | `POST /api/projects/:id/factory/tick` | Run the regular check now (**Check now**); providers skipped after a sign-in failure are tried again |
 | `POST /api/projects/:id/factory/scout` | Dark factory: start a scout round now (**Run scout now**); `409 scout_unavailable` with the reason when it can't |
 | `POST /api/projects/:id/factory/digest` | Today's digest now |

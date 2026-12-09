@@ -27,7 +27,7 @@ import type {
   LoginCommandResponse,
   LoginToolId,
   Project,
-  ProjectCheck,
+  ProjectChecksResponse,
   ProjectModelsResponse,
   ProviderHistoryResponse,
   RefreshModelsResponse,
@@ -56,6 +56,7 @@ import type {
   SpeechSummaryResponse,
   StartSessionRequestInit,
   StartSessionResponse,
+  SystemUsage,
   ToolOutputResponse,
   TranscriptMessage,
   TranscriptSearchResponse,
@@ -274,6 +275,8 @@ export interface CodeDenClient {
   getSetupStatus(opts?: { refresh?: boolean }): Promise<SetupStatus>;
   /** The npm registry version check and self-update state (`settings.updates.mode`). */
   getUpdates(opts?: { refresh?: boolean }): Promise<UpdateStatus>;
+  /** This computer's CPU, memory and GPU load, for the System panel. */
+  getSystemUsage(): Promise<SystemUsage>;
   /** One-click self-update: install, restart, roll back, release notes (§16). */
   readonly updates: UpdatesApi;
   loginCommand(tool: LoginToolId): Promise<LoginCommandResponse>;
@@ -317,8 +320,11 @@ export interface CodeDenClient {
   searchProjectMentions(projectId: string, query: string): Promise<MentionCandidate[]>;
   /** The `/` commands and skills `provider` would load in the project (the New session draft). */
   listProjectSlashCommands(projectId: string, provider: string): Promise<SlashCommand[]>;
-  /** The project's checks a new session would freeze (§9 Project checks), for the draft. */
-  listProjectChecks(projectId: string): Promise<ProjectCheck[]>;
+  /**
+   * The project's checks a new session would freeze (§9 Project checks), for the draft, and
+   * what is wrong with its `.codeden/project.json`.
+   */
+  listProjectChecks(projectId: string): Promise<ProjectChecksResponse>;
   openTerminal(opts: OpenTerminalOptions): TerminalChannel;
   /** The session browser: live viewer socket, tabs, navigation, dev servers (§12.2). */
   readonly browser: BrowserApi;

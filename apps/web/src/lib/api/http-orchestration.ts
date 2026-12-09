@@ -2,6 +2,7 @@ import {
   ArchiveSessionResponse,
   ConflictRecord,
   GithubConnection,
+  GithubIssue,
   GithubIssueDetails,
   GithubIssuesResponse,
   GithubPrDetails,
@@ -66,6 +67,7 @@ export function httpGithubApi(http: Fetcher): GithubApi {
     issue: (id, number) =>
       get(`${project(id)}/issues/${number}`, (v) => GithubIssueDetails.parse(v)),
     sync: (id) => post(`${project(id)}/sync`, {}, (v) => GithubSyncStatus.parse(v)),
+    createIssue: (id, req) => post(`${project(id)}/issues`, req, (v) => GithubIssue.parse(v)),
     pr: (prId) => get(`/prs/${enc(prId)}`, (v) => GithubPrDetails.parse(v)),
     prDiff: (prId) => get(`/prs/${enc(prId)}/diff`, (v) => GithubPrDiff.parse(v)),
     merge: (prId, req = {}) =>

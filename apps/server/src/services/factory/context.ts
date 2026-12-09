@@ -1,5 +1,6 @@
 import type {
   BillingMode,
+  FactoryBudgetReset,
   FactoryItem,
   FactoryLimits,
   FactoryLoop,
@@ -240,9 +241,27 @@ export function pauseLoop(
 
 /**
  * Spend since `day` that counts against the project's daily factory budget: the factory's own
- * sessions (`budgetScope: "factory"`, the default) or the whole project (`"project"`).
+ * sessions (`budgetScope: "factory"`, the default) or the whole project (`"project"`). With the
+ * user's `reset` of that day's budget (`FactoryLoop.budgetReset`), what was spent before it no
+ * longer counts; a reset of another day is ignored. The digest reads `daySpend`, the whole day.
  */
 export function budgetSpend(
+  ctx: Pick<FactoryContext, "usage" | "sessions">,
+  projectId: string,
+  day: string,
+  limits: FactoryLimits,
+  reset: FactoryBudgetReset | null = null,
+): { usd: number; tokens: number } {
+  const spend = daySpend(ctx, projectId, day, limits);
+  if (reset?.day !== day) return spend;
+  return {
+    usd: Math.max(0, spend.usd - reset.usd),
+    tokens: Math.max(0, spend.tokens - reset.tokens),
+  };
+}
+
+/** The whole day's spend against the budget (no reset subtracted). */
+export function daySpend(
   ctx: Pick<FactoryContext, "usage" | "sessions">,
   projectId: string,
   day: string,

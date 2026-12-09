@@ -161,6 +161,49 @@ describe("factory loop state machine (§10.1)", () => {
     expect(env.factory.data.digests(env.project.id).map((d) => d.day)).toEqual(["2026-01-15"]);
   });
 
+  it("lets the user reset today's budget, until the next day (#702)", async () => {
+    env = createFactoryEnv({ startAt: new Date(2026, 0, 15, 23, 0) });
+    enable();
+    // Spend per day: each day's own, so the day that ended and the new one differ.
+    const spent: Record<string, { usd: number; tokens: number }> = {
+      "2026-01-15": { usd: 10, tokens: 0 },
+    };
+    env.factory.ctx.usage.spendSince = (day) => spent[day] ?? { usd: 0, tokens: 0 };
+    const loop = () => env.factory.data.loopOrNew(env.project.id);
+    const status = () => env.factory.status(env.project.id);
+    const first = backlogItem("First");
+    await tick();
+    expect(loop()).toMatchObject({ state: "paused", pausedReason: expect.stringMatching(/daily/) });
+
+    // Today's spend so far stops counting: the loop runs again.
+    await env.factory.resetBudget(env.project.id);
+    expect(loop()).toMatchObject({ state: "idle", pausedReason: null });
+    expect(await status()).toMatchObject({ spendToday: { usd: 0, tokens: 0 } });
+    expect((await status()).budgetResetAt).not.toBeNull();
+    await tick();
+    expect(item(first.id).stage).toBe("building");
+
+    // New spend up to the budget pauses it again.
+    spent["2026-01-15"] = { usd: 20, tokens: 0 };
+    const second = backlogItem("Second");
+    await tick();
+    expect(loop().pausedReason).toBe("daily budget reached ($10.00 of $10.00)");
+    expect(item(second.id).stage).toBe("backlog");
+    expect((await status()).spendToday.usd).toBe(10);
+
+    // The next local day ignores the reset; the digest reports the whole day that ended.
+    env.clock.offsetMs = 2 * 60 * 60_000;
+    spent["2026-01-16"] = { usd: 4, tokens: 0 };
+    expect(await status()).toMatchObject({ spendToday: { usd: 4 }, budgetResetAt: null });
+    await tick();
+    expect(loop()).toMatchObject({ day: "2026-01-16", budgetReset: null });
+    expect(loop().state).not.toBe("paused");
+    expect(env.factory.data.digests(env.project.id)[0]).toMatchObject({
+      day: "2026-01-15",
+      spend: { usd: 20, budgetUsd: 10 },
+    });
+  });
+
   it("counts factory sessions against the budget by default, or the whole project", async () => {
     env = createFactoryEnv();
     enable();

@@ -1,6 +1,7 @@
 import type { McpServerState, Session } from "@codeden/contracts";
 import { Link } from "@tanstack/react-router";
 import { PlugZap, X } from "lucide-react";
+import { memo } from "react";
 import { dismissMcpProblems, useUndismissedMcpProblems } from "@/lib/mcp-dismissals";
 import {
   CODEDEN_MCP_SERVER,
@@ -27,7 +28,7 @@ function ServerName({ server }: { server: McpServerState }) {
  * remembered in this browser for the project (for CodeDen's own server, the session): only a
  * server newly in trouble brings the notice back.
  */
-export function McpNotice({ session }: { session: Session }) {
+export const McpNotice = memo(function McpNotice({ session }: { session: Session }) {
   const provider = useSnapshotData(
     (s) => s.runner.providers.find((p) => p.id === session.provider),
     undefined,
@@ -101,4 +102,4 @@ export function McpNotice({ session }: { session: Session }) {
       </button>
     </div>
   );
-}
+});

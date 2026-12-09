@@ -62,7 +62,12 @@ export type DisconnectGithubResponse = z.infer<typeof DisconnectGithubResponse>;
  * `GET /api/projects/:id/checks` response: the project's checks (§9 Project checks) as a new
  * session would freeze them now, read from `.codeden/project.json` in the project's own folder.
  * Empty when the file is missing, invalid or has none, so the UI offers "Keep going until
- * checks pass" only when there is something to run.
+ * checks pass" only when there is something to run. `problems` says what is wrong with the file
+ * (`parseProjectConfig`): invalid JSON, schema errors, unknown keys. Empty when it is fine or
+ * missing.
  */
-export const ProjectChecksResponse = z.object({ checks: z.array(ProjectCheck) });
+export const ProjectChecksResponse = z.object({
+  checks: z.array(ProjectCheck),
+  problems: z.array(z.string()).default([]),
+});
 export type ProjectChecksResponse = z.infer<typeof ProjectChecksResponse>;

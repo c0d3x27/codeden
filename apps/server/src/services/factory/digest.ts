@@ -17,7 +17,7 @@ import {
   spotCheckProblemPercent,
 } from "@codeden/contracts";
 import type { InboxService } from "../inbox-service";
-import { budgetSpend, type FactoryContext, factoryNotice, raiseInbox } from "./context";
+import { daySpend, type FactoryContext, factoryNotice, raiseInbox } from "./context";
 import { drainLine } from "./drain";
 import { digestFollowUps } from "./follow-ups-held";
 import { digestLessons } from "./lessons";
@@ -28,6 +28,7 @@ import { recoverable } from "./recover";
 import { specInboxId, specPending } from "./spec-approval";
 import { digestSpotChecks, spotCheckInboxId } from "./spot-checks";
 import { lastMergeReverted } from "./stats";
+import { endedByStop } from "./stops";
 import { OWNED_STAGES } from "./store";
 import { DECISION_INBOX_PREFIX } from "./unattended";
 
@@ -49,7 +50,8 @@ export async function writeDigest(
     needsYou: needsYouItems(ctx, project.id),
     inbox: inbox.list({ projectId: project.id }),
     settled: inbox.list({ projectId: project.id, status: "resolved" }),
-    spend: budgetSpend(ctx, project.id, day, project.factoryLimits),
+    // The whole day, a reset of its budget (`budgetReset`) or not.
+    spend: daySpend(ctx, project.id, day, project.factoryLimits),
     limits: project.factoryLimits,
     pausedReason: loop.state === "paused" ? loop.pausedReason : null,
     draining: drainLine(ctx, project.id, loop),
@@ -84,7 +86,8 @@ export async function writeDigest(
 /**
  * Work that waits on a person, whenever it happened, by the definition the Factory view's "Needs
  * you" uses (`factoryNeed`): escalations, failures with an open PR or from the last day that the
- * factory doesn't recover by itself, and specs waiting for approval.
+ * factory doesn't recover by itself (and that weren't stopped on purpose), and specs waiting for
+ * approval.
  */
 export function needsYouItems(ctx: FactoryContext, projectId: string): DigestNeed[] {
   const now = ctx.now().getTime();
@@ -95,6 +98,7 @@ export function needsYouItems(ctx: FactoryContext, projectId: string): DigestNee
       now,
       ownsOpenPr: open !== null,
       recovering: recoverable(item),
+      stoppedOnPurpose: endedByStop(item),
       specPending: specPending(item),
     });
     if (!kind) return [];

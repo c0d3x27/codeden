@@ -38,7 +38,7 @@ One pass, in order:
 4. **Per-item cap.** With a per-item cap set, work that has spent it stops: its running sessions are stopped and it waits for you (see [Spend per item](#spend-per-item)).
 5. **Move every item one step:** CI watched on the default branch after a merge, builds, reviews and merge checks, then **the merge queue**: every pull request that is ready merges.
 6. **Clean up.** Pull requests replaced by newer ones are closed, and finished work's sessions are archived.
-7. **Budget.** If today's spend reached the daily budget, the loop pauses.
+7. **Budget.** If today's spend reached the daily budget (counted from your last **Reset budget** today, if any), the loop pauses.
 8. **Intake.** New issues become work items, and up to 3 per pass are sorted into a pipeline.
 9. **Free agents** get work (see [Agent slots and priority](#agent-slots-and-priority)).
 10. **The scout** (dark factory only) starts a round if one is due.
@@ -58,7 +58,7 @@ The chip in the factory panel and the Factory view shows the loop's state as **L
 
 The loop **pauses itself** for one of these reasons:
 
-- **The daily budget is spent** ("daily budget reached ($10.00 of $10.00)"). It resumes by itself the next day.
+- **The daily budget is spent** ("daily budget reached ($10.00 of $10.00)"). It resumes by itself the next day. **Resume** doesn't lift it (the next pass pauses again); **Reset budget** does (see [Resetting today's budget](#resetting-todays-budget)).
 - **Failures in a row**: 3 failed items or reverts in a row ("3 failed merge checks or reverts in a row").
 - **A regression**: CI on the default branch failed after an automatic merge, and a revert pull request is open. The loop resumes by itself once the revert merged and CI on the default branch is green again, or, when no revert is on its way any more (you closed it and fixed the branch yourself, or merged it on GitHub), once CI on the default branch is green again (see [Watching main after a merge](#watching-main-after-a-merge)).
 
@@ -184,7 +184,7 @@ Within each, what waited longest goes first. **Reviews, fixes and rebases come b
 
 ## Reviewers and providers
 
-**Who reviews.** With the reviewer provider on **Automatic** (the default), the review runs on a different provider from the builder's: Codex reviews Claude Code's work and Claude Code reviews Codex's, or any other available provider. With only one provider installed, the review runs on it and the item notes that. You can pick a provider and model in the factory **Settings**, under **Agents**.
+**Who reviews.** With the reviewer provider on **Automatic** (the default), the review runs on a different provider from the builder's: Codex reviews Claude Code's work and Claude Code reviews Codex's, or any other available provider. With only one provider installed, the review runs on it and the item notes that. You can pick a provider, model and effort in the factory **Settings**, under **Agents**.
 
 **Available** means a provider can take new work now. It isn't when:
 
@@ -247,6 +247,14 @@ The daily budget only stops new work: work in flight carries on even while the l
 
 **Retry** gives it a fresh allowance: the cap counts again from the retry, while its cost still shows everything it spent. The cap is checked each pass, so an item can go over it by what its sessions spend in one pass. The cards turn amber from 80% of the cap.
 
+### Resetting today's budget
+
+When the daily budget is spent and you want the factory to keep going today, click **Reset budget**: on the pause banner, in the Factory view's header, or **Reset** beside **Spend today** in the factory panel (shown once something was spent). After you confirm, what the factory spent so far today stops counting toward today's limit, so it can spend up to the daily budget again before the day ends, and a loop paused for the budget runs again (any other pause stays). The meter then counts from the reset and says "since 14:05".
+
+- **Usage and the daily digest still report the whole day**, the spend before the reset included.
+- **It lasts until midnight.** The next day counts from zero as usual. You can reset again later the same day; each reset counts from then.
+- **Only you can reset it.** No agent, the PM included, has a tool for it.
+
 ### What needs you
 
 The **Needs you** lane in the Factory view, and the header's **need you** count, list only what a person has to move:
@@ -303,6 +311,7 @@ A round that runs over 3 hours is closed. No round starts at the open pull reque
 | **Kill switch** (factory panel or Factory view) | Stops the project's loop and every factory session: builders, reviewers, the scout and its area reviewers. Builds without a pull request go back to the queue; work with one keeps its place. Nothing moves or merges until you turn it off. |
 | **Global factory kill switch** (Settings → General) | The same for every project. |
 | **Resume** | Shown while the loop is paused. Clears the pause and the failure count. There is no manual pause: use the kill switch. |
+| **Reset budget** | Today's spend so far stops counting toward the daily budget, and a pause for the budget ends. Usage and the digest still report the whole day (see [Resetting today's budget](#resetting-todays-budget)). |
 | **Check now** | Runs a pass right away instead of waiting up to 30 seconds. Providers skipped because they [weren't signed in](#reviewers-and-providers) are tried again, and checked again in the background. |
 | **Run scout now** | Dark factory: starts a scout round now, skipping the interval and the backlog threshold. Not while a round runs, the loop is paused or over budget, at the open pull request limit, without a free agent, or with a kill switch on. |
 | **Digest** | Today's digest, now, in your inbox. |
@@ -312,7 +321,7 @@ The limits that shape the loop:
 
 | Setting | Default |
 |---|---|
-| Daily budget (USD and/or tokens) | Required. The loop pauses until the next day when it's spent |
+| Daily budget (USD and/or tokens) | Required. The loop pauses until the next day, or until you reset it, when it's spent |
 | Per-item cap (USD and/or tokens) | Off. An item that spends it stops and waits for you |
 | Agents at once | 2 |
 | PRs open at most | Same as Agents at once |

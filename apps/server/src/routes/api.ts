@@ -33,6 +33,7 @@ import { searchRoutes } from "./search";
 import { sessionFileRoutes } from "./session-files";
 import { sessionRoutes } from "./sessions";
 import { artifactRoutes, fileRoutes, providerRoutes, secretRoutes, setupRoutes } from "./system";
+import { systemUsageRoutes } from "./system-usage";
 import { updateRoutes } from "./updates";
 import { usageRoutes } from "./usage";
 import { errorResponse, queryOf } from "./validate";
@@ -104,6 +105,7 @@ export function createApi(ctx: ApiContext) {
       .route("/search", searchRoutes(s))
       .route("/setup", setupRoutes(s))
       .route("/providers", providerRoutes(s))
+      .route("/system", systemUsageRoutes())
       .route("/updates", updateRoutes(s))
       .route("/artifacts", artifactRoutes(s))
       .route("/remote-image", remoteImageRoutes())

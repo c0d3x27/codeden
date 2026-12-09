@@ -82,18 +82,18 @@ export function SessionCostChip({
         <span
           data-testid="session-cost"
           className={cn(
-            "inline-flex h-6 items-center gap-1.5 rounded-md border border-border/80 px-2 text-2xs whitespace-nowrap text-muted-foreground tabular-nums",
+            "inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-2xs whitespace-nowrap text-muted-foreground tabular-nums hover:bg-accent/60",
             className,
           )}
         >
           <Coins className="size-3" />
-          <span className="text-foreground/90">{costLabel(data)}</span>
-          <span className="text-muted-foreground/60">·</span>
-          {tokens(totalTokens(t))} tok
+          <span className="text-foreground/80">{costLabel(data)}</span>
         </span>
       </TooltipTrigger>
       <TooltipContent className="space-y-1 text-2xs">
-        <div className="font-medium">{costHeading(data)}</div>
+        <div className="font-medium">
+          {costHeading(data)} · {tokens(totalTokens(t))} tokens
+        </div>
         <div className="tabular-nums">
           {tokens(t.inputTokens)} input · {tokens(t.outputTokens)} output
         </div>

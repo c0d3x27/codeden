@@ -79,10 +79,24 @@ function codeRanges(text: string): Array<[number, number]> {
 }
 
 /**
+ * Whether the block at `[start, end)` stands on its own lines, as a model writes a call it meant
+ * to make: at most three spaces before it on its line and nothing after it. One mentioned in a
+ * sentence, quoted (`> `) or in an indented code block is an example, not a call.
+ */
+function ownLines(text: string, start: number, end: number): boolean {
+  const lineStart = text.lastIndexOf("\n", start - 1) + 1;
+  const lineEnd = text.indexOf("\n", end);
+  const before = text.slice(lineStart, start);
+  const after = text.slice(end, lineEnd === -1 ? text.length : lineEnd);
+  return /^ {0,3}$/.test(before) && after.trim() === "";
+}
+
+/**
  * Split a reply into its prose and the complete `<tool_call>` blocks written in it (the
  * `<function=…><parameter=…>` form and the `{"name", "arguments"}` form). A model whose tool
  * calls its server failed to parse writes them this way; they were never run. A block that
- * parses as neither form, is cut off, or sits in Markdown code (an example) stays in the prose.
+ * parses as neither form, is cut off, sits in Markdown code or a quote, or shares its line with
+ * other text (an example or a mention) stays in the prose.
  */
 export function splitTextToolCalls(text: string): { prose: string; calls: TextToolCall[] } {
   if (!text.includes("<tool_call>")) return { prose: text, calls: [] };
@@ -90,6 +104,7 @@ export function splitTextToolCalls(text: string): { prose: string; calls: TextTo
   const calls: TextToolCall[] = [];
   const prose = text.replace(BLOCK, (raw, body: string, offset: number) => {
     if (code.some(([start, end]) => offset >= start && offset < end)) return raw;
+    if (!ownLines(text, offset, offset + raw.length)) return raw;
     const call = parseBody(body);
     if (!call) return raw;
     calls.push({ ...call, raw });
@@ -98,7 +113,10 @@ export function splitTextToolCalls(text: string): { prose: string; calls: TextTo
   return calls.length ? { prose: prose.trim(), calls } : { prose: text, calls: [] };
 }
 
-/** A text tool call as a failed `tool_call` item: shown with its arguments, marked as not run. */
+/**
+ * A text tool call as a failed `tool_call` item: shown with its arguments, marked as not run,
+ * with the block exactly as the model wrote it as its output, so nothing of the reply is lost.
+ */
 export function textCallItem(id: string, call: TextToolCall): ToolCallItem {
   return {
     id,
@@ -108,6 +126,7 @@ export function textCallItem(id: string, call: TextToolCall): ToolCallItem {
     toolName: call.name,
     title: `${call.name} (written as text, not run)`,
     input: toJson(call.input),
+    output: { text: call.raw, truncated: false },
     error: {
       code: "tool_call_as_text",
       message: `The model wrote this ${call.name} call into its reply as text, so it never ran.`,

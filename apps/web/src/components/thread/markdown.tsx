@@ -1,84 +1,55 @@
-import { createCodePlugin } from "@streamdown/code";
-import { memo, useMemo } from "react";
-import {
-  type Components,
-  defaultRehypePlugins,
-  type LinkSafetyConfig,
-  Streamdown,
-  type StreamdownProps,
-} from "streamdown";
+import { memo, useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
-import { LinkConfirmDialog } from "./link-confirm-dialog";
-import { MarkdownImage, MarkdownSource } from "./markdown-image";
+import type { MarkdownOptions, MarkdownRenderer } from "./markdown-renderer";
 
-const code = createCodePlugin({ themes: ["github-light-default", "github-dark-default"] });
-const plugins = { code };
+export type { MarkdownOptions } from "./markdown-renderer";
 
-/** Remote images wait for a click; `<source>` can't route around that (#317). */
-const imageComponents: Components = { img: MarkdownImage, source: MarkdownSource };
+type Renderer = typeof MarkdownRenderer;
 
-/**
- * Links show their real target and open after a confirmation (#317); Streamdown's harden step
- * already refuses `javascript:` and `data:` links.
- */
-const linkSafety: LinkSafetyConfig = {
-  enabled: true,
-  renderModal: (props) => <LinkConfirmDialog {...props} />,
-};
-
-type SanitizeSchema = { protocols?: Record<string, string[] | undefined> };
+let renderer: Renderer | null = null;
+let loading: Promise<Renderer> | null = null;
 
 /**
- * Streamdown's own HTML, sanitize and harden steps, with inline images (`data:`, `blob:`) let
- * through the sanitizer: they never leave this machine. Which images load is decided by
- * `MarkdownImage`.
+ * Load the markdown renderer (Streamdown, its parsers and Shiki). The app starts this right
+ * after its first paint, so transcripts usually find it ready; a `Markdown` that renders first
+ * shows its text plainly for that moment.
  */
-function rehypePlugins() {
-  const { raw, sanitize, harden } = defaultRehypePlugins;
-  if (!Array.isArray(sanitize)) return Object.values(defaultRehypePlugins);
-  const [plugin, schema = {}] = sanitize as [unknown, SanitizeSchema?];
-  const src = [...(schema.protocols?.src ?? []), "data", "blob"];
-  return [raw, [plugin, { ...schema, protocols: { ...schema.protocols, src } }], harden];
+export function preloadMarkdown(): Promise<Renderer> {
+  loading ??= import("./markdown-renderer").then((m) => {
+    renderer = m.MarkdownRenderer;
+    return renderer;
+  });
+  return loading;
 }
 
-const rehype = rehypePlugins() as NonNullable<StreamdownProps["rehypePlugins"]>;
-
-/** Renderer options a page of docs needs: its own links and headings, nothing clipped. */
-export type MarkdownOptions = Pick<
-  StreamdownProps,
-  "components" | "controls" | "tableMaxHeight" | "codeBlockMaxHeight" | "lineNumbers"
->;
-
-/** Streaming-safe markdown with Shiki-highlighted code blocks (§13). */
-export const Markdown = memo(function Markdown({
-  children,
-  streaming = false,
-  className,
-  options,
-}: {
+/**
+ * Streaming-safe markdown with highlighted code blocks (§13). The renderer is about a megabyte
+ * of parsers and highlighters, so it loads on demand (`preloadMarkdown`) rather than with the
+ * app's entry. Until it's there the text shows as it was written, never as HTML: nothing in it
+ * (an image, a link) can load or run before the renderer's guards are in place.
+ */
+export const Markdown = memo(function Markdown(props: {
   children: string;
   streaming?: boolean;
   className?: string;
   /** Keep it stable (a module constant), or the memo re-renders every time. */
   options?: MarkdownOptions;
 }) {
-  const own = options?.components;
-  // A page's own components never replace the image guard.
-  const components = useMemo(() => (own ? { ...own, ...imageComponents } : imageComponents), [own]);
+  const [Loaded, setLoaded] = useState<Renderer | null>(() => renderer);
+  useEffect(() => {
+    if (Loaded) return;
+    let live = true;
+    void preloadMarkdown().then((r) => {
+      if (live) setLoaded(() => r);
+    });
+    return () => {
+      live = false;
+    };
+  }, [Loaded]);
+  if (Loaded) return <Loaded {...props} />;
   return (
-    <Streamdown
-      {...options}
-      className={cn("markdown", className)}
-      plugins={plugins}
-      shikiTheme={["github-light-default", "github-dark-default"]}
-      isAnimating={streaming}
-      mode={streaming ? "streaming" : "static"}
-      components={components}
-      rehypePlugins={rehype}
-      linkSafety={linkSafety}
-      caret={streaming ? "block" : undefined}
-    >
-      {children}
-    </Streamdown>
+    <div className={cn("markdown whitespace-pre-wrap wrap-break-word", props.className)}>
+      {props.children}
+    </div>
   );
 });

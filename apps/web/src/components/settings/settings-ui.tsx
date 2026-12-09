@@ -2,6 +2,7 @@ import { defaultSettings, type Settings, type SettingsPatch } from "@codeden/con
 import { useMutation } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
+import { InfoHint } from "@/components/common/info-hint";
 import { useClient } from "@/lib/api";
 import { useSnapshotData } from "@/lib/queries";
 import { cn } from "@/lib/utils";
@@ -19,47 +20,58 @@ export function useSettings(): { settings: Settings; update: (patch: SettingsPat
   return { settings, update: (patch) => m.mutate(patch) };
 }
 
+/**
+ * A titled group of settings rows. `description` is one short line; `hint` holds the longer
+ * story behind a "?" next to the title, so the page stays quiet.
+ */
 export function SettingsSection({
   title,
   description,
+  hint,
   children,
 }: {
   title: string;
   description?: string;
+  hint?: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <section className="mb-10">
-      <h2 className="text-[15px] font-semibold tracking-tight">{title}</h2>
-      {description && <p className="mt-1 text-[13px] text-muted-foreground">{description}</p>}
-      <div className="mt-4 divide-y divide-border rounded-xl border border-border bg-card">
+    <section className="mb-8">
+      <h2 className="flex items-center gap-1.5 text-[15px] font-semibold tracking-tight">
+        {title}
+        {hint && <InfoHint label={title}>{hint}</InfoHint>}
+      </h2>
+      {description && <p className="mt-0.5 text-[13px] text-muted-foreground">{description}</p>}
+      <div className="mt-3 divide-y divide-border rounded-xl border border-border bg-card">
         {children}
       </div>
     </section>
   );
 }
 
-/** Label + help on the left, control on the right. */
+/** Label + help on the left, control on the right; `hint` adds a "?" with the details. */
 export function SettingRow({
   label,
   help,
+  hint,
   children,
   stacked = false,
 }: {
   label: string;
   help?: ReactNode;
+  hint?: ReactNode;
   children: ReactNode;
   stacked?: boolean;
 }) {
   return (
     <div
-      className={cn(
-        "gap-4 px-4 py-3.5",
-        stacked ? "space-y-3" : "flex items-center justify-between",
-      )}
+      className={cn("gap-4 px-4 py-3", stacked ? "space-y-3" : "flex items-center justify-between")}
     >
       <div className="min-w-0">
-        <div className="text-[13.5px] font-medium">{label}</div>
+        <div className="flex items-center gap-1 text-[13.5px] font-medium">
+          {label}
+          {hint && <InfoHint label={label}>{hint}</InfoHint>}
+        </div>
         {help && (
           <div className="mt-0.5 text-2xs leading-relaxed text-muted-foreground">{help}</div>
         )}

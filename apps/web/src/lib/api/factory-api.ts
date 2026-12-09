@@ -67,6 +67,12 @@ export interface FactoryApi {
   ): Promise<KillSwitchResponse>;
   /** Clear a pause and the failure count, and cancel a drain. */
   resume(projectId: string): Promise<FactoryLoop>;
+  /**
+   * **Reset budget**: today's spend so far stops counting toward today's daily budget (Usage and
+   * the digest still report the whole day); a loop paused for the budget runs again. Returns the
+   * fresh status (`budgetResetAt` says since when `spendToday` counts).
+   */
+  resetBudget(projectId: string): Promise<FactoryStatus>;
   /** Run one loop step now ("Check now"); returns the fresh status. */
   tick(projectId: string): Promise<FactoryStatus>;
   /**
@@ -162,6 +168,7 @@ export function httpFactoryApi(http: Fetcher): FactoryApi {
         (v) => KillSwitchResponse.parse(v),
       ),
     resume: (id) => post(`${p(id)}/factory/resume`, {}, (v) => FactoryLoop.parse(v)),
+    resetBudget: (id) => post(`${p(id)}/factory/reset-budget`, {}, (v) => FactoryStatus.parse(v)),
     tick: (id) => post(`${p(id)}/factory/tick`, {}, (v) => FactoryStatus.parse(v)),
     runScout: (id) => post(`${p(id)}/factory/scout`, {}, (v) => FactoryStatus.parse(v)),
     digest: (id) => post(`${p(id)}/factory/digest`, {}, (v) => FactoryDigest.parse(v)),

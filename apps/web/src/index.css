@@ -192,6 +192,10 @@
   ::selection {
     background: oklch(0.8 0.15 70 / 30%);
   }
+  /* A lighter icon stroke reads calmer next to 13px text. */
+  svg.lucide {
+    stroke-width: 1.75;
+  }
 }
 
 /* Unlayered so it wins over Streamdown's utility classes. */

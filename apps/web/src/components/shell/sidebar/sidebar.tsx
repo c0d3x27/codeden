@@ -1,5 +1,4 @@
 import type { Session } from "@codeden/contracts";
-import { Link } from "@tanstack/react-router";
 import {
   Bot,
   ChartColumnBig,
@@ -26,7 +25,10 @@ import { NavRow, rowBase } from "./nav-row";
 import { SortableProjectGroup } from "./project-list";
 import { SidebarFooter } from "./sidebar-footer";
 
-/** Waiting sessions in a soft amber box; hidden when nothing waits (§11.1). */
+/**
+ * Sessions waiting on you, as plain rows under a small heading with their count; hidden when
+ * nothing waits (§11.1). The project is in each row's tooltip.
+ */
 function WaitingOnYou({
   sessions,
   projectName,
@@ -36,11 +38,9 @@ function WaitingOnYou({
 }) {
   if (sessions.length === 0) return null;
   return (
-    <div className="mx-3 mt-2 rounded-lg border border-status-waiting/15 bg-status-waiting/[0.04] p-1">
-      <div className="flex items-center gap-2 px-2 pt-1 pb-0.5">
-        <span className="text-3xs font-semibold tracking-[0.08em] text-status-waiting/90 uppercase">
-          Waiting on you
-        </span>
+    <section aria-label="Waiting on you" className="mt-3 flex flex-col gap-px px-3">
+      <div className="flex h-6 items-center pr-2 pl-2">
+        <SectionLabel className="text-status-waiting/90">Waiting on you</SectionLabel>
         <span className="ml-auto text-3xs font-semibold text-status-waiting tabular-nums">
           {sessions.length}
         </span>
@@ -50,18 +50,13 @@ function WaitingOnYou({
           key={s.id}
           href={`/sessions/${s.id}`}
           link={{ to: "/sessions/$sessionId", params: { sessionId: s.id } }}
-          className="h-auto py-1"
+          title={`${s.title ?? s.purpose} · ${projectName(s.projectId)}`}
         >
-          <StatusDot status={s.status} className="mt-0.5 self-start" />
-          <span className="min-w-0 flex-1">
-            <span className="block truncate">{s.title ?? s.purpose}</span>
-            <span className="block truncate text-3xs text-muted-foreground">
-              {projectName(s.projectId)}
-            </span>
-          </span>
+          <StatusDot status={s.status} />
+          <span className="min-w-0 flex-1 truncate">{s.title ?? s.purpose}</span>
         </NavRow>
       ))}
-    </div>
+    </section>
   );
 }
 
@@ -217,14 +212,6 @@ export function Sidebar({ width, onClose }: { width: number | string; onClose?: 
             >
               <FolderPlus className="size-4" /> Add your first project
             </button>
-          )}
-          {data && (
-            <Link
-              to="/setup"
-              className="mt-2 px-2 text-3xs text-muted-foreground/60 hover:text-muted-foreground"
-            >
-              Run first-time setup again
-            </Link>
           )}
         </div>
       </ScrollArea>
