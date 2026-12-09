@@ -4,7 +4,7 @@
 
 ## 1. What CodeDen is
 
-CodeDen is a local-first harness for coding agents (Claude Code, Codex, OpenCode, Cursor and Gemini CLI, more later). Lead with this: a beautiful, streamlined coding harness that can also run a software factory, and a dark factory that finds its own work. Every piece of work stays visible and traceable in GitHub.
+CodeDen is a local-first agentic coding tool that grows with its user (Claude Code, Codex, OpenCode, Cursor and Gemini CLI, more later). Lead with this: from one agent session, to many sessions across agents and projects, to a software factory, and a dark factory where the agents find and do the work themselves. Every piece of work stays visible. Git hosting is an integration, not the identity: the factories use GitHub today, and other hosts may follow.
 
 - **Orchestrator.** One high-level agent you talk to. It creates projects and hands work to project managers.
 - **Project Managers (PMs).** One long-lived agent per project. It triages GitHub issues, starts agent sessions, follows their progress, and escalates to you when unsure.
