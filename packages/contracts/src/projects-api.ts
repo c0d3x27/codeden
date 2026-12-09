@@ -79,4 +79,3 @@ export type ProjectChecksResponse = z.infer<typeof ProjectChecksResponse>;
  */
 export const DeleteProjectFolderRequest = z.object({ confirmation: z.string().min(1) });
 export type DeleteProjectFolderRequest = z.infer<typeof DeleteProjectFolderRequest>;
-
