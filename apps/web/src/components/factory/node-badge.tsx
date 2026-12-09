@@ -29,7 +29,8 @@ export function Badge({ kind, hint }: { kind: Kind; hint?: ReactNode }) {
   return (
     <span
       className={cn(
-        "absolute -top-2 left-1/2 -translate-x-1/2 rounded-full border bg-card px-1.5 font-mono text-[9.5px] leading-4 whitespace-nowrap",
+        // On a phone the steps are rows with their name on the left, so the badge sits left too.
+        "absolute -top-2 left-2.5 rounded-full border bg-card px-1.5 font-mono text-[9.5px] leading-4 whitespace-nowrap @[36rem]:left-1/2 @[36rem]:-translate-x-1/2",
         kind === "human" || kind === "scout" || kind === "humanOrScout"
           ? "border-foreground/40 text-foreground"
           : kind === "auto"

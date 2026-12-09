@@ -201,12 +201,13 @@ export function FactoryPanel({ project }: { project: Project }) {
           </div>
         )}
         <div>
-          <div className="mb-1 flex items-center gap-2">
+          <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="text-2xs font-medium text-muted-foreground">Pipelines</span>
-            <span className="text-3xs text-muted-foreground/80">
+            {/* On a phone the chips need the row; the hint is in each chip's tooltip too. */}
+            <span className="hidden text-3xs text-muted-foreground/80 sm:inline">
               Click an issue to open the agent working on it
             </span>
-            <span className="ml-auto flex min-w-0 items-center gap-1.5">
+            <span className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
               <WipChip f={f} />
               {f.drain && !stopped ? (
                 <DrainChip f={f} />
