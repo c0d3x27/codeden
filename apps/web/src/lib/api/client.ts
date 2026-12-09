@@ -257,6 +257,8 @@ export interface CodeDenClient {
    * while a session of the project is working or about to (`ACTIVE_SESSION_STATUSES`).
    */
   archiveProject(projectId: string): Promise<void>;
+  /** Permanently remove a registered folder and its contents, then archive the project record. */
+  deleteProjectFolder(projectId: string, confirmation: string): Promise<void>;
   readonly automations: AutomationsApi;
   /** Autonomy modes, the vision, the factory panel and kill switches (§10.1, experimental). */
   readonly factory: FactoryApi;

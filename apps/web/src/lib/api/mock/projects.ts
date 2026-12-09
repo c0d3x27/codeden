@@ -14,6 +14,7 @@ type MockProjectApi = Pick<
   | "refreshProject"
   | "disconnectGithub"
   | "archiveProject"
+  | "deleteProjectFolder"
 >;
 
 const NOT_GITHUB =
@@ -180,6 +181,27 @@ export function mockProjectApi(world: MockWorld): MockProjectApi {
         );
       }
       world.emitDomain({ type: "project.archived", sessionId: null, payload: { projectId } });
+      return later(undefined, 80);
+    },
+
+    async deleteProjectFolder(id, confirmation) {
+      const project = find(id);
+      if (confirmation !== project.name) {
+        throw new ApiRequestError(
+          400,
+          "delete_confirmation_mismatch",
+          "Type the project name to confirm.",
+        );
+      }
+      if (world.snapshot.sessions.some((s) => s.projectId === id && isActiveSession(s))) {
+        throw new ApiRequestError(
+          409,
+          "project_has_active_sessions",
+          "Stop or archive every working or queued session before deleting project files.",
+        );
+      }
+      // Mock mode has no real directories. Production performs the guarded deletion.
+      world.emitDomain({ type: "project.archived", sessionId: null, payload: { projectId: id } });
       return later(undefined, 80);
     },
   };

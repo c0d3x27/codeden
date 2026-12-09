@@ -135,6 +135,22 @@ export function useProjectActions() {
         });
         return true;
       },
+      /** Permanently delete project files only after the user types the project name. */
+      deleteFolder: async (project: Project, confirmation: string) => {
+        try {
+          await client.deleteProjectFolder(project.id, confirmation);
+        } catch (error) {
+          toast.error(`Couldn't delete ${project.name}'s folder`, {
+            description: message(error),
+          });
+          return false;
+        }
+        setProjects((list) => list.filter((p) => p.id !== project.id));
+        toast.success(`${project.name} folder deleted`, {
+          description: "The on-disk files were removed. CodeDen session history was archived.",
+        });
+        return true;
+      },
       reorder,
       /** Move a project to position `to` within its group (pinned or not). */
       moveTo: async (projectId: string, to: number) => {

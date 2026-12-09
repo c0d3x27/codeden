@@ -23,6 +23,7 @@ import type { EventStore } from "../../events/store";
 import { badRequest, conflict, notFound, ServiceError } from "../errors";
 import type { Exec } from "../exec";
 import { cloneDestination } from "./clone-destination";
+import { deleteProjectFolder } from "./delete-project-folder";
 import {
   detectPlainFolder,
   detectProject,
@@ -211,6 +212,38 @@ export class ProjectService {
     this.deps.store.append([
       { type: "project.archived", sessionId: null, payload: { projectId: id } },
     ]);
+  }
+
+  /**
+   * Permanently remove a project's on-disk folder and contents, then archive its CodeDen
+   * record. Unlike ordinary archive, this is irreversible; history is retained in CodeDen.
+   * Guard checks and deletion are synchronous to prevent another session starting mid-delete.
+   */
+  deleteFolder(id: string, confirmation: string, dataHome: string): void {
+    const project = this.get(id);
+    if (project.archivedAt !== null) {
+      throw conflict("This project is already archived.", "project_archived");
+    }
+    if (confirmation !== project.name) {
+      throw badRequest(
+        "Type the project name exactly to confirm deletion.",
+        "delete_confirmation_mismatch",
+      );
+    }
+    if (this.activeSessionCount(id) > 0) {
+      throw conflict(
+        "Stop or archive every working or queued session before deleting project files.",
+        "project_has_active_sessions",
+      );
+    }
+    deleteProjectFolder(project.path, {
+      dataHome,
+      projectsDir: this.deps.projectsDir,
+      otherProjectPaths: this.list({ includeArchived: true })
+        .filter((other) => other.id !== id)
+        .map((other) => other.path),
+    });
+    this.archive(id);
   }
 
   /**

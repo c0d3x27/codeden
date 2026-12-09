@@ -9,6 +9,7 @@ import { useSnapshotData } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import { useLayoutStore } from "@/stores/layout";
 import { ArchiveProjectDialog } from "./archive-project-dialog";
+import { DeleteProjectDialog } from "./delete-project-dialog";
 import { childGroup, childRow, NavRow, rowBase, useIsActive } from "./nav-row";
 import { ProjectAutomations } from "./project-automations";
 import { type GroupPosition, useProjectMenu } from "./project-menu";
@@ -76,7 +77,13 @@ export function ProjectGroup({
   const homeActive = useIsActive(`/projects/${project.id}`, false);
   const menu = useRowMenu();
   const [archiving, setArchiving] = useState(false);
-  const entries = useProjectMenu(project, position, () => setArchiving(true));
+  const [deleting, setDeleting] = useState(false);
+  const entries = useProjectMenu(
+    project,
+    position,
+    () => setArchiving(true),
+    () => setDeleting(true),
+  );
   const pm = sessions
     .filter((s) => s.role === "pm" && !s.archivedAt)
     .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0];
@@ -166,6 +173,12 @@ export function ProjectGroup({
         sessions={sessions}
         open={archiving}
         onOpenChange={setArchiving}
+      />
+      <DeleteProjectDialog
+        project={project}
+        sessions={sessions}
+        open={deleting}
+        onOpenChange={setDeleting}
       />
 
       {open && (

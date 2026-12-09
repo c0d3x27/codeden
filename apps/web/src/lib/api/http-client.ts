@@ -197,6 +197,9 @@ export function createHttpClient(origin: string, opts: HttpClientOptions = {}): 
     async archiveProject(id) {
       await call("DELETE", `/projects/${enc(id)}`);
     },
+    async deleteProjectFolder(id, confirmation) {
+      await call("POST", `/projects/${enc(id)}/delete-folder`, { confirmation });
+    },
     automations: httpAutomationsApi(http),
     factory: httpFactoryApi(http),
 

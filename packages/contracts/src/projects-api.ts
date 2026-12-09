@@ -71,3 +71,11 @@ export const ProjectChecksResponse = z.object({
   problems: z.array(z.string()).default([]),
 });
 export type ProjectChecksResponse = z.infer<typeof ProjectChecksResponse>;
+
+/**
+ * Confirmation for permanently deleting a registered project\x27s on-disk folder.
+ * The server obtains the path from the registered project ID, never from this request.
+ * CodeDen event history is archived, not purged.
+ */
+export const DeleteProjectFolderRequest = z.object({ confirmation: z.string().min(1) });
+export type DeleteProjectFolderRequest = z.infer<typeof DeleteProjectFolderRequest>;
