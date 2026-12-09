@@ -202,6 +202,7 @@ export function AutonomyDialog({
               onTuningChange={setTuning}
               githubLogin={status.data?.githubLogin ?? null}
               dark={mode === "dark_factory"}
+              projectId={project.id}
             />
           )}
           {!factory && isFactoryMode(project.autonomyMode) && (

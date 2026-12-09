@@ -22,7 +22,14 @@ const MERGE_POLICY_HINT: Record<MergePolicy, string> = {
  * checks and reviews, the agents and, for a dark factory, the scout. Most projects never change
  * these; the defaults are chosen to work.
  */
-export function AdvancedSettings({ limits, onChange, tuning, onTuningChange, dark }: LimitsProps) {
+export function AdvancedSettings({
+  limits,
+  onChange,
+  tuning,
+  onTuningChange,
+  dark,
+  projectId,
+}: LimitsProps) {
   const id = useId();
   return (
     <>
@@ -156,8 +163,12 @@ export function AdvancedSettings({ limits, onChange, tuning, onTuningChange, dar
             </FactoryRow>
           </FactoryGroup>
 
-          <AgentsTuning value={tuning} onChange={(a) => onTuningChange({ ...tuning, ...a })} />
-          {dark && <ScoutTuning tuning={tuning} onChange={onTuningChange} />}
+          <AgentsTuning
+            value={tuning}
+            onChange={(a) => onTuningChange({ ...tuning, ...a })}
+            projectId={projectId}
+          />
+          {dark && <ScoutTuning tuning={tuning} onChange={onTuningChange} projectId={projectId} />}
         </>
       )}
     </>

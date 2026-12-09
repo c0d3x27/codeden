@@ -89,6 +89,8 @@ export interface LimitsProps {
   onTuningChange?: (t: TuningDraft) => void;
   /** Show the dark factory's scout limits. */
   dark?: boolean;
+  /** The project, so the agent pickers list its own models where a provider has them. */
+  projectId?: string;
 }
 
 /**
@@ -104,6 +106,7 @@ export function LimitsEditor({
   onTuningChange,
   githubLogin,
   dark = false,
+  projectId,
 }: LimitsProps & {
   /** The account CodeDen uses on GitHub (always trusted), when known. */
   githubLogin?: string | null;
@@ -252,6 +255,7 @@ export function LimitsEditor({
             tuning={tuning}
             onTuningChange={onTuningChange}
             dark={dark}
+            projectId={projectId}
           />
         )}
       </div>

@@ -32,9 +32,12 @@ function queueLow(minBacklog: number): string {
 export function ScoutTuning<T extends ScoutDraft>({
   tuning,
   onChange,
+  projectId,
 }: {
   tuning: T;
   onChange: (t: T) => void;
+  /** The project: providers with per-project models list its own. */
+  projectId?: string;
 }) {
   const id = useId();
   return (
@@ -105,10 +108,11 @@ export function ScoutTuning<T extends ScoutDraft>({
         />
       </FactoryRow>
       <AgentPicker
-        id={`${id}-agent`}
         label="Scout agent"
         help="Runs the scout and its area reviewers."
         hint="Runs the scout and its area reviewers, long-lived agents that read a lot of code each round. Automatic: the project's provider. A scout or area reviewer on another provider or model starts afresh at its next round."
+        projectId={projectId}
+        autoDescription="Automatic: the project's provider"
         provider={tuning.scoutProvider}
         model={tuning.scoutModel}
         meanwhile="the scout starts on another available provider"

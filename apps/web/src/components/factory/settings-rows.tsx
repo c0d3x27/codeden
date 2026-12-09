@@ -39,6 +39,7 @@ export function FactoryRow({
   hint,
   children,
   stacked = false,
+  fit = false,
   note,
 }: {
   label: string;
@@ -50,6 +51,8 @@ export function FactoryRow({
   children: ReactNode;
   /** Put the control under the label (text areas, groups of pickers). */
   stacked?: boolean;
+  /** Size the control to its content (a model picker) instead of the fixed column. */
+  fit?: boolean;
   /** A message under the row, such as a warning about the chosen value. */
   note?: ReactNode;
 }) {
@@ -65,7 +68,9 @@ export function FactoryRow({
           </div>
           {help && <p className="text-2xs leading-snug text-muted-foreground">{help}</p>}
         </div>
-        <div className={cn(!stacked && "w-40 shrink-0")}>{children}</div>
+        <div className={cn(!stacked && (fit ? "min-w-0 shrink-0" : "w-40 shrink-0"))}>
+          {children}
+        </div>
       </div>
       {note && <div className="mt-1.5 text-2xs leading-snug">{note}</div>}
     </div>

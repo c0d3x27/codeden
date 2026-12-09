@@ -6,15 +6,14 @@ import type {
   SetupCheck,
 } from "@codeden/contracts";
 import { type ReactNode, useId } from "react";
+import { DEFAULT_MODEL_ID } from "@/components/composer/model-picker/alias";
+import { PickerFooterChoice } from "@/components/composer/model-picker/footer";
 import {
-  EFFORT_NAME,
   lowerFirst,
   providerAvailability,
-  providerOptionLabel,
-  resolvedEfforts,
-  resolveModel,
   TOO_OLD,
 } from "@/components/composer/model-picker/logic";
+import { ModelPicker } from "@/components/composer/model-picker/model-picker";
 import { useSetupStatus, useSnapshotData } from "@/lib/queries";
 import { FactoryGroup, FactoryRow, SELECT } from "./settings-rows";
 
@@ -46,23 +45,26 @@ const REVIEWS_MEANWHILE: Record<ReviewerFallback, string> = {
   wait: "reviews wait",
 };
 
-/** What an effort picker explains (`EffortSelect`). */
-const EFFORT_HINT =
-  "How hard the model thinks. Model default: the model's own. It applies only on the provider and model chosen here: work that falls back to another provider runs at that model's default.";
+/** How a chosen effort behaves, for the roles that have one. */
+const EFFORT_NOTE =
+  "The effort applies only on the provider and model chosen here: work that falls back to another provider runs at that model's default.";
 
 /**
  * Builder, docs builder and reviewer provider, model and reasoning effort (§10.1), from the
- * runner's provider list. `Automatic` keeps the defaults: builders on the project's provider,
- * reviewers on a different provider from the builder's; docs build like everything else until a
- * docs builder is chosen. A model and an effort apply only to a chosen provider. Providers that
- * can't run (from the setup checks) say why, and choosing one says what happens until it can.
+ * runner's provider list, each in the same picker as a session's. `Automatic` keeps the defaults:
+ * builders on the project's provider, reviewers on a different provider from the builder's;
+ * docs build like everything else until a docs builder is chosen. Providers that can't run (from
+ * the setup checks) say why, and choosing one says what happens until it can.
  */
 export function AgentsTuning({
   value,
   onChange,
+  projectId,
 }: {
   value: AgentsDraft;
   onChange: (next: AgentsDraft) => void;
+  /** The project: providers with per-project models list its own. */
+  projectId?: string;
 }) {
   const id = useId();
   return (
@@ -72,27 +74,30 @@ export function AgentsTuning({
       testId="agents-tuning"
     >
       <AgentPicker
-        id={`${id}-b`}
         label="Builder"
         help="Fixes bugs and builds features."
+        hint={`Automatic: the project's provider and its default model. ${EFFORT_NOTE}`}
+        projectId={projectId}
         provider={value.builderProvider}
         model={value.builderModel}
         effort={value.builderEffort}
+        autoDescription="Automatic: the project's provider"
         meanwhile="builders start on another available provider"
         onChange={(builderProvider, builderModel, builderEffort) =>
           onChange({ ...value, builderProvider, builderModel, builderEffort })
         }
       />
       <AgentPicker
-        id={`${id}-d`}
         label="Docs builder"
         help="Writes docs changes. A cheaper model is often enough."
-        hint="Builds of docs items (READMEs, guides, comments). Same as builders: they build on the builder's provider, model and effort. Feature and bug builds always use the builder's."
+        hint={`Builds of docs items (READMEs, guides, comments). Same as builder: they build on the builder's provider, model and effort. Feature and bug builds always use the builder's. ${EFFORT_NOTE}`}
+        projectId={projectId}
         provider={value.docsBuilderProvider ?? ""}
         model={value.docsBuilderModel}
         effort={value.docsBuilderEffort}
         autoValue=""
         autoLabel="Same as builder"
+        autoDescription="Same as builder"
         meanwhile="docs builds start on another available provider"
         onChange={(provider, docsBuilderModel, docsBuilderEffort) =>
           onChange({
@@ -104,14 +109,14 @@ export function AgentsTuning({
         }
       />
       <AgentPicker
-        id={`${id}-r`}
         label="Reviewer"
         help="Checks each pull request. Best on a different provider."
-        hint="A reviewer on a different provider from the builder gives the most independent review. Automatic: a different provider from the builder's. Providers that aren't signed in, are too old to run or are at their usage limit are skipped."
+        hint={`A reviewer on a different provider from the builder gives the most independent review. Automatic: a different provider from the builder's. Providers that aren't signed in, are too old to run or are at their usage limit are skipped. ${EFFORT_NOTE}`}
+        projectId={projectId}
         provider={value.reviewerProvider}
         model={value.reviewerModel}
         effort={value.reviewerEffort}
-        autoLabel="Automatic"
+        autoDescription="Automatic: a different provider from the builder's"
         meanwhile={REVIEWS_MEANWHILE[value.reviewerFallback]}
         onChange={(reviewerProvider, reviewerModel, reviewerEffort) =>
           onChange({ ...value, reviewerProvider, reviewerModel, reviewerEffort })
@@ -143,36 +148,39 @@ export function AgentsTuning({
 }
 
 /**
- * One agent role as a settings row: its provider, model and, with `effort`, reasoning effort
- * pickers side by side. Changing the provider resets the model to the provider's default, and
- * changing either resets the effort to the model's default. A chosen provider that can't run
- * says why under the row, and what happens until it can.
+ * One agent role as a settings row with the session model picker: provider, model and, with
+ * `effort`, reasoning effort in one control. `autoValue` (the role's default, "auto" or "") shows
+ * as the picker's placeholder and is chosen again from its footer. A chosen provider that can't
+ * run says why under the row, and what happens until it can.
  */
 export function AgentPicker({
-  id,
   label,
   help,
   hint,
+  projectId,
   provider,
   model,
   effort,
   autoValue = "auto",
   autoLabel = "Automatic",
+  autoDescription,
   meanwhile,
   onChange,
 }: {
-  id: string;
-  /** "Builder": the pickers read "Builder provider", "Builder model" and "Builder effort". */
   label: string;
   help?: string;
   hint?: string;
+  projectId?: string;
   provider: string;
   model: string | null;
-  /** The reasoning effort (null: the model's default); left out, no effort picker. */
+  /** The reasoning effort (null: the model's default); left out, the picker offers none. */
   effort?: ReasoningEffort | null;
-  /** The value of the first option, which keeps the default ("auto"). */
+  /** The provider value that keeps the default ("auto"). */
   autoValue?: string;
+  /** The picker's text while the default is chosen. */
   autoLabel?: string;
+  /** The footer choice that goes back to the default. */
+  autoDescription: string;
   /** What happens while the chosen provider can't run, e.g. "reviews wait". */
   meanwhile: string;
   onChange: (provider: string, model: string | null, effort: ReasoningEffort | null) => void;
@@ -180,51 +188,41 @@ export function AgentPicker({
   const providers = useSnapshotData((s) => s.runner.providers, []);
   const checks = useSetupStatus({ staleTime: 60_000 }).data?.checks;
   const chosen = providers.find((p) => p.id === provider);
+  const auto = provider === autoValue;
   return (
     <FactoryRow
       label={label}
-      htmlFor={`${id}p`}
       help={help}
       hint={hint}
-      stacked
+      fit
       note={<ProviderNote provider={chosen} checks={checks} meanwhile={meanwhile} />}
     >
-      <div
-        className={effort !== undefined ? "grid gap-2 sm:grid-cols-3" : "grid gap-2 sm:grid-cols-2"}
-      >
-        <select
-          id={`${id}p`}
-          aria-label={`${label} provider`}
-          className={SELECT}
-          value={provider}
-          onChange={(e) => onChange(e.target.value, null, null)}
-        >
-          <option value={autoValue}>{autoLabel}</option>
-          {providers.map((p) => (
-            <option key={p.id} value={p.id}>
-              {providerOptionLabel(p.displayName, providerAvailability(p.id, checks))}
-            </option>
-          ))}
-          {!chosen && provider !== autoValue && (
-            <option value={provider}>{provider} (not connected)</option>
-          )}
-        </select>
-        <ModelSelect
-          label={`${label} model`}
-          provider={chosen}
-          value={model}
-          onChange={(next) => onChange(provider, next, null)}
-        />
-        {effort !== undefined && (
-          <EffortSelect
-            label={`${label} effort`}
-            provider={chosen}
-            model={model}
-            value={effort}
-            onChange={(next) => onChange(provider, model, next)}
-          />
+      <ModelPicker
+        providers={providers}
+        projectId={projectId}
+        align="end"
+        effort={effort !== undefined}
+        placeholder={autoLabel}
+        value={auto ? null : { provider, model, effort: effort ?? null }}
+        onChange={(next) =>
+          onChange(
+            next.provider,
+            next.model === DEFAULT_MODEL_ID ? null : next.model,
+            effort === undefined ? null : next.effort,
+          )
+        }
+        footer={(close) => (
+          <PickerFooterChoice
+            active={auto}
+            onClick={() => {
+              onChange(autoValue, null, null);
+              close();
+            }}
+          >
+            {autoDescription}
+          </PickerFooterChoice>
         )}
-      </div>
+      />
     </FactoryRow>
   );
 }
@@ -257,84 +255,5 @@ function ProviderNote({
       )}
       . Until it can run, {meanwhile}.
     </span>
-  );
-}
-
-function ModelSelect({
-  label,
-  provider,
-  value,
-  onChange,
-}: {
-  label: string;
-  provider: ProviderInfo | undefined;
-  value: string | null;
-  onChange: (model: string | null) => void;
-}) {
-  const models = provider?.models ?? [];
-  const known = value === null || models.some((m) => m.id === value);
-  return (
-    <select
-      aria-label={label}
-      title={provider ? undefined : "Choose a provider first"}
-      className={SELECT}
-      value={value ?? ""}
-      disabled={!provider}
-      onChange={(e) => onChange(e.target.value || null)}
-    >
-      <option value="">Default model</option>
-      {models.map((m) => (
-        <option key={m.id} value={m.id}>
-          {m.label}
-        </option>
-      ))}
-      {!known && value && <option value={value}>{value}</option>}
-    </select>
-  );
-}
-
-/**
- * The reasoning effort on the chosen provider and model: "Default effort" first, then the levels
- * the model offers (as the model picker resolves it). Disabled under Automatic and for a model
- * without effort levels. A saved level the model no longer offers stays listed, so it shows.
- */
-function EffortSelect({
-  label,
-  provider,
-  model,
-  value,
-  onChange,
-}: {
-  label: string;
-  provider: ProviderInfo | undefined;
-  model: string | null;
-  value: ReasoningEffort | null;
-  onChange: (effort: ReasoningEffort | null) => void;
-}) {
-  const { levels, defaultEffort } = provider
-    ? resolvedEfforts(provider, resolveModel(provider, model))
-    : { levels: [], defaultEffort: undefined };
-  const known = value === null || levels.includes(value);
-  return (
-    <select
-      aria-label={label}
-      title={EFFORT_HINT}
-      className={SELECT}
-      value={value ?? ""}
-      disabled={levels.length === 0}
-      onChange={(e) => onChange((e.target.value || null) as ReasoningEffort | null)}
-    >
-      <option value="">
-        {defaultEffort && levels.length > 0
-          ? `Default effort (${EFFORT_NAME[defaultEffort]})`
-          : "Default effort"}
-      </option>
-      {levels.map((level) => (
-        <option key={level} value={level}>
-          {EFFORT_NAME[level]}
-        </option>
-      ))}
-      {!known && value && <option value={value}>{EFFORT_NAME[value]} (not offered)</option>}
-    </select>
   );
 }
