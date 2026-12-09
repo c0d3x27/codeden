@@ -66,7 +66,8 @@ export function PlanToggle({
           onClick={() => onChange(!value)}
         >
           <ClipboardList className="size-3.5" />
-          Plan
+          {/* The word shows while it's on, so a planning session says so at a glance. */}
+          {value && "Plan"}
         </Button>
       </TooltipTrigger>
       <TooltipContent className="max-w-64">
@@ -105,7 +106,7 @@ function PlanUnavailableToggle(unavailable: PlanUnavailable) {
             {...tip.trigger}
           >
             <ClipboardList className="size-3.5" />
-            <span className={cn(unavailable.wasOn && "line-through")}>Plan</span>
+            {unavailable.wasOn && <span className="line-through">Plan</span>}
           </Button>
         </TooltipTrigger>
         <TooltipContent className="max-w-64">{reason}</TooltipContent>

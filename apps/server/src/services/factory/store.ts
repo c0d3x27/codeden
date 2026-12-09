@@ -113,6 +113,7 @@ export class FactoryStore {
         drain: null,
         failedSessionsSweptAt: null,
         holds: [],
+        budgetReset: null,
         lastTickAt: null,
         updatedAt: now.toISOString(),
       }

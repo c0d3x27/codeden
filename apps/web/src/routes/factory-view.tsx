@@ -6,6 +6,7 @@ import { EmptyState } from "@/components/common/bits";
 import type { SceneChat } from "@/components/factory-view/floor/floor-scene";
 import { useChatColumn, useNow, useRoomy, useWide } from "@/components/factory-view/hooks";
 import { ItemSheet } from "@/components/factory-view/item-sheet";
+import { OutsideWork, outsideSessions } from "@/components/factory-view/outside-work";
 import { PipelineBoard } from "@/components/factory-view/pipeline-board";
 import { QuickChat } from "@/components/factory-view/quick-chat";
 import { sceneAgents } from "@/components/factory-view/scene/agents";
@@ -73,7 +74,13 @@ export function FactoryViewPage({ projectId }: { projectId: string }) {
   const sessionList = useSnapshotData((s) => s.sessions, noSessions);
   // The items' sessions by id, in one request: finished work's are archived and may be out of
   // the snapshot (§6).
-  const itemSessions = useSessionLookups(useMemo(() => (f ? sessionIdsOf(f) : []), [f]));
+  const factorySessionIds = useMemo(() => (f ? sessionIdsOf(f) : []), [f]);
+  const itemSessions = useSessionLookups(factorySessionIds);
+  // The project's other running sessions (the PM's, yours), for the line above an empty board.
+  const outside = useMemo(
+    () => outsideSessions(sessionList, projectId, new Set(factorySessionIds)).length,
+    [sessionList, projectId, factorySessionIds],
+  );
   const providers = useSnapshotData((s) => s.runner.providers, noProviders);
   const sessions = useMemo(() => {
     const names = new Map(providers.map((p) => [p.id, p.displayName]));
@@ -238,6 +245,7 @@ export function FactoryViewPage({ projectId }: { projectId: string }) {
                 </p>
               )}
               <StatsStrip f={f} />
+              <OutsideWork f={f} pipeline={pipeline} count={outside} />
               <PipelineBoard f={f} pipeline={pipeline} now={now} onOpen={setSelected} />
             </main>
           )}

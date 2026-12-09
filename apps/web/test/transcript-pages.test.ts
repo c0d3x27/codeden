@@ -5,7 +5,7 @@ import { MockWorld } from "@/lib/api/mock/world";
 import { applyTranscriptMessage } from "@/lib/transcript/apply-transcript";
 import { mergeTranscripts } from "@/lib/transcript/merge";
 import { transcriptFromSnapshot } from "@/lib/transcript/reducer";
-import { buildTimeline, latestFollowups } from "@/lib/transcript/timeline";
+import { buildTimeline, openFollowups } from "@/lib/transcript/timeline";
 import { useTranscriptsStore } from "@/stores/transcripts";
 
 // A long session opens at its latest root turns and loads earlier pages as you scroll up
@@ -95,7 +95,7 @@ describe("merging pages of a transcript", () => {
       r.type === "turn-end" && r.latest ? [r.turn.id] : [],
     );
     expect(latestEnds).toEqual(["u9"]);
-    expect(latestFollowups(merged, T)).toBeNull();
+    expect(openFollowups(merged, T, new Set())).toEqual([]);
   });
 
   it("keeps what is newer where both hold the same item", () => {

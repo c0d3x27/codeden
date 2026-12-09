@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { splitTextToolCalls } from "../src/util/text-tool-calls";
+import { splitTextToolCalls, textCallItem } from "../src/util/text-tool-calls";
 
 // The shape a local model's reply took when its server didn't parse the call (a session's
 // `finish` written as text, with a JSON-array parameter).
@@ -73,5 +73,26 @@ describe("splitTextToolCalls", () => {
     // A fence of the other kind, or with text after it, doesn't close the block.
     const open = `\`\`\`\n~~~\n\`\`\` not a close\n${finishAsText}\n\`\`\``;
     expect(splitTextToolCalls(open)).toEqual({ prose: open, calls: [] });
+  });
+
+  it("leaves a block quoted, indented as code or mentioned in a sentence as text", () => {
+    const json = '<tool_call>{"name": "finish", "arguments": {}}</tool_call>';
+    for (const text of [
+      `> ${json}`,
+      `Example:\n\n    ${json}`,
+      `Example:\n\n\t${json}`,
+      `The model replied ${json} and stopped.`,
+      `${json} is how a call looks.`,
+    ]) {
+      expect(splitTextToolCalls(text)).toEqual({ prose: text, calls: [] });
+    }
+  });
+
+  it("keeps the block as written on the failed call", () => {
+    const [call] = splitTextToolCalls(finishAsText).calls;
+    if (!call) throw new Error("no call");
+    const item = textCallItem("i1", call);
+    expect(item).toMatchObject({ status: "failed", toolName: "finish" });
+    expect(item.output?.text).toBe(finishAsText);
   });
 });

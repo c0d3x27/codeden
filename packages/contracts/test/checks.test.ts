@@ -144,7 +144,9 @@ describe("project checks contracts", () => {
   });
 
   it("lists a project's checks for the new-session view", () => {
-    const body = { checks: [{ command: "pnpm lint" }] };
+    const body = { checks: [{ command: "pnpm lint" }], problems: ["check: unknown key, ignored"] };
     expect(roundTrip(ProjectChecksResponse, body)).toEqual(body);
+    // A server from before `problems` still parses.
+    expect(ProjectChecksResponse.parse({ checks: [] })).toEqual({ checks: [], problems: [] });
   });
 });

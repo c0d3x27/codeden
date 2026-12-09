@@ -2,10 +2,12 @@ import {
   FactoryLimits,
   FactoryTuning,
   type MergeCheck,
+  type ProviderInfo,
   type ReviewVerdict,
   SetAutonomyModeRequest,
 } from "@codeden/contracts";
 import { describe, expect, it } from "vitest";
+import { supportedEffort } from "../src/services/factory/agent-choice";
 import { CONFLICTS_DETAIL, evaluateChecks, notAuthorFixable } from "../src/services/factory/checks";
 import type { FactoryPr } from "../src/services/factory/github-port";
 import { matchesGlob } from "../src/services/factory/globs";
@@ -124,6 +126,7 @@ describe("factory policy (§10.1)", () => {
       wait: false,
       provider: "codex",
       model: null,
+      effort: null,
       crossProvider: true,
       note: null,
     });
@@ -157,15 +160,41 @@ describe("factory policy (§10.1)", () => {
     expect(
       pick({ reviewerProvider: "codex", reviewerFallback: "any" }, ["claude", "opencode"]),
     ).toMatchObject({ provider: "opencode", model: null, crossProvider: true });
-    // The configured provider and model, when available.
-    expect(
-      pick({ reviewerProvider: "opencode", reviewerModel: "big" }, ["claude", "opencode"]),
-    ).toMatchObject({ provider: "opencode", model: "big", note: null });
+    // The configured provider, model and effort, when available; a fallback drops the effort.
+    const chosen = { reviewerProvider: "opencode", reviewerModel: "big", reviewerEffort: "high" };
+    expect(pick(chosen, ["claude", "opencode"])).toMatchObject({
+      provider: "opencode",
+      model: "big",
+      effort: "high",
+      note: null,
+    });
+    expect(pick(chosen, ["claude"])).toMatchObject({ provider: "claude", effort: null });
     // Nothing available: wait until the earliest reset.
     expect(pick({}, [])).toMatchObject({
       wait: true,
       note: "Waiting: no review provider available",
     });
+  });
+
+  it("starts a chosen effort only on a model that offers it (#693)", () => {
+    const provider = {
+      capabilities: { reasoningEffort: true },
+      models: [
+        { id: "default", label: "Default", efforts: ["low", "medium", "high"] },
+        { id: "opus", resolvedId: "claude-opus-5-5", label: "Opus", efforts: ["high", "max"] },
+        { id: "haiku", label: "Haiku", efforts: [] },
+      ],
+    } as unknown as Pick<ProviderInfo, "capabilities" | "models">;
+    expect(supportedEffort(provider, "opus", "max")).toBe("max");
+    // A full id counts as the alias that runs it; the provider's default as its default model.
+    expect(supportedEffort(provider, "claude-opus-5-5", "max")).toBe("max");
+    expect(supportedEffort(provider, null, "medium")).toBe("medium");
+    expect(supportedEffort(provider, null, "max")).toBeNull();
+    expect(supportedEffort(provider, "haiku", "high")).toBeNull();
+    const none = { ...provider, capabilities: { reasoningEffort: false } } as typeof provider;
+    expect(supportedEffort(none, "opus", "max")).toBeNull();
+    // Before the runner reports the provider, the provider decides.
+    expect(supportedEffort(undefined, "opus", "max")).toBe("max");
   });
 
   it("matches protected globs and topics", () => {

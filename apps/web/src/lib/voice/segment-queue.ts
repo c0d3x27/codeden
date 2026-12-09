@@ -25,11 +25,14 @@ export interface SegmentQueue<T> {
  * Characters of scripts written without spaces between words (Chinese, Japanese, Thai, Lao,
  * Khmer, Burmese), with the CJK and full-width punctuation they use. Script extensions also
  * cover marks those scripts share, such as the Japanese long vowel mark.
+ *
+ * The `v` flag, not `u`: some V8 versions don't match an astral character (a Han ideograph
+ * outside the Basic Multilingual Plane, such as 𠀀) against `[\p{scx=Han}…]$` with `u`.
  */
 const SPACELESS =
   "\\p{scx=Han}\\p{scx=Hiragana}\\p{scx=Katakana}\\p{scx=Thai}\\p{scx=Lao}\\p{scx=Khmer}\\p{scx=Myanmar}\\u3000-\\u303f\\uff01-\\uff60";
-const ENDS_SPACELESS = new RegExp(`[${SPACELESS}]$`, "u");
-const STARTS_SPACELESS = new RegExp(`^[${SPACELESS}]`, "u");
+const ENDS_SPACELESS = new RegExp(`[${SPACELESS}]$`, "v");
+const STARTS_SPACELESS = new RegExp(`^[${SPACELESS}]`, "v");
 
 /**
  * What goes between two pieces of dictated text: nothing where both sides are in a script

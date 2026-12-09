@@ -23,6 +23,7 @@ import { ownershipAfterRetry } from "./rebuild";
 import { approveRecheck, recheckOf, recheckSentFor, withoutRecheck } from "./recheck";
 import { resumeReview } from "./rereview";
 import { environmentBlocked, environmentOnly, withoutStrikes } from "./review-environment";
+import { unlinkedBuilderPr } from "./spec-early-pr";
 
 /**
  * Decisions on work items (§10.1): letting an untrusted issue in, correcting a type, retrying
@@ -128,7 +129,11 @@ export function retry(
   mode?: FactoryRetryMode,
   by: DecidedBy = "user",
 ): FactoryItem {
-  const item = projectItem(ctx, projectId, itemId);
+  let item = projectItem(ctx, projectId, itemId);
+  // Stopped before the building step linked its builder's open PR (#686): that PR is the item's,
+  // so the retry re-reviews it (or, as a rebuild, closes it once the new one is open).
+  const unlinked = stoppedRetry(item) ? unlinkedBuilderPr(ctx, item) : null;
+  if (unlinked) item = ctx.store.updateItem(item.id, (i) => ({ ...i, pr: unlinked }));
   // The shared rule (`stoppedRetry`), with the PR's state as last synced from GitHub.
   const synced = item.pr ? (ctx.github.prRef(item.projectId, item.pr.number) ?? item.pr) : null;
   const can = stoppedRetry({ ...item, pr: synced });

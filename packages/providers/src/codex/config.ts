@@ -83,6 +83,29 @@ export function codexSandboxPolicy(
   };
 }
 
+const SANDBOX_NAMES: Record<SandboxPolicy["type"], string> = {
+  readOnly: "read-only",
+  workspaceWrite: "workspace-write",
+  dangerFullAccess: "full-access",
+  externalSandbox: "external",
+};
+
+/**
+ * The notice for a thread Codex opened with another sandbox than the one CodeDen asked for
+ * (`thread/start` / `thread/resume` report it), or undefined when they agree or Codex didn't say.
+ */
+export function codexSandboxMismatch(
+  reported: Pick<SandboxPolicy, "type"> | undefined,
+  wanted: Pick<SandboxPolicy, "type">,
+): string | undefined {
+  if (!reported?.type || reported.type === wanted.type) return undefined;
+  const name = (type: string) => SANDBOX_NAMES[type as SandboxPolicy["type"]] ?? type;
+  return (
+    `Codex opened this thread with a ${name(reported.type)} sandbox, not the ` +
+    `${name(wanted.type)} this session's permission asks for; CodeDen now sets it on every turn.`
+  );
+}
+
 /**
  * Config overrides for `thread/start` / `thread/resume` (same semantics as `-c key=value`).
  * Sent over stdin as JSON, so MCP bearer tokens never appear on a command line.

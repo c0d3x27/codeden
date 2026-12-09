@@ -16,6 +16,7 @@ import {
   HELD_FOLLOW_UP_DAYS,
   HELD_FOLLOW_UPS_MAX,
   HeldFollowUp,
+  isBudgetPause,
   isFactoryMode,
   KillSwitchRequest,
   KillSwitchResponse,
@@ -320,6 +321,35 @@ describe("factory API contracts (§10.1)", () => {
     expect(event.type).toBe("factory.item.updated");
   });
 
+  it("round-trips the reasoning effort of chosen builders and reviewers (#693)", () => {
+    // Tuning saved before efforts existed runs every model at its default.
+    const saved = FactoryTuning.parse({
+      builderProvider: "claude",
+      builderModel: "claude-opus-5-5",
+    });
+    expect(saved).toMatchObject({
+      builderEffort: null,
+      docsBuilderEffort: null,
+      reviewerEffort: null,
+    });
+    const tuned = FactoryTuning.parse({
+      builderEffort: "high",
+      docsBuilderEffort: "low",
+      reviewerEffort: "xhigh",
+    });
+    expect(FactoryTuning.parse(JSON.parse(JSON.stringify(tuned)))).toEqual(tuned);
+    // A patch carries only the effort it sets, so saving it never resets the other knobs.
+    expect(FactoryTuningPatch.parse({ builderEffort: "max" })).toEqual({ builderEffort: "max" });
+    expect(FactoryTuningPatch.parse({ reviewerEffort: null })).toEqual({ reviewerEffort: null });
+    expect(
+      SetAutonomyModeRequest.parse({ mode: "software_factory", tuning: { builderEffort: "high" } })
+        .tuning,
+    ).toEqual({ builderEffort: "high" });
+    // An effort level that doesn't exist is refused.
+    expect(FactoryTuning.safeParse({ builderEffort: "extreme" }).success).toBe(false);
+    expect(FactoryTuningPatch.safeParse({ reviewerEffort: "turbo" }).success).toBe(false);
+  });
+
   it("round-trips how the merge queue merged an item and the fast-merge hold (#301)", () => {
     for (const mergePath of ["current", "fast", "retested"] as const) {
       const merged = { ...item, stage: "watching" as const, mergeSha: "abc1234", mergePath };
@@ -423,6 +453,38 @@ describe("factory API contracts (§10.1)", () => {
     const swept = FactoryLoop.parse({ ...base, failedSessionsSweptAt: ts });
     expect(FactoryLoop.parse(JSON.parse(JSON.stringify(swept)))).toEqual(swept);
     expect(swept.failedSessionsSweptAt).toBe(ts);
+  });
+
+  it("round-trips a reset of today's budget on the loop (#702)", () => {
+    const base = {
+      projectId: "p1",
+      state: "idle",
+      pausedReason: null,
+      consecutiveFailures: 0,
+      day: "2026-12-08",
+      mergesToday: 0,
+      lastDigestDay: null,
+      enabledAt: ts,
+      lastTickAt: null,
+      updatedAt: ts,
+    };
+    // A loop saved before resets existed counts the whole day.
+    expect(FactoryLoop.parse(base).budgetReset).toBeNull();
+    const reset = FactoryLoop.parse({
+      ...base,
+      budgetReset: { day: "2026-12-08", usd: 10.5, tokens: 120_000, at: ts },
+    });
+    expect(FactoryLoop.parse(JSON.parse(JSON.stringify(reset)))).toEqual(reset);
+    expect(
+      FactoryLoop.safeParse({
+        ...base,
+        budgetReset: { day: "2026-12-08", usd: -1, tokens: 0, at: ts },
+      }).success,
+    ).toBe(false);
+    expect(isBudgetPause("daily budget reached ($10.00 of $10.00)")).toBe(true);
+    expect(isBudgetPause("daily token budget reached (5 of 5)")).toBe(true);
+    expect(isBudgetPause("3 failed merge checks or reverts in a row")).toBe(false);
+    expect(isBudgetPause(null)).toBe(false);
   });
 
   it("round-trips review follow-ups on verdicts and merged items (#339)", () => {
@@ -641,6 +703,10 @@ describe("factory API contracts (§10.1)", () => {
       lastTickAt: null,
     });
     expect(status.tuning.requireCi).toBe(true);
+    // A status from before budget resets reads as not reset; a reset one round-trips.
+    expect(status.budgetResetAt).toBeNull();
+    const reset = FactoryStatus.parse({ ...status, budgetResetAt: ts });
+    expect(FactoryStatus.parse(JSON.parse(JSON.stringify(reset)))).toEqual(reset);
     // A status from before drains reads as not draining; a draining one round-trips.
     expect(status.drain).toBeNull();
     const draining = FactoryStatus.parse({
@@ -729,8 +795,18 @@ describe("factory API contracts (§10.1)", () => {
       checks: null,
       ownedPr: null,
       recovering: false,
+      stoppedOnPurpose: false,
     });
     expect(before.viewRecent).toEqual([]);
+    // Work stopped on purpose (#656) round-trips with the flag.
+    const stopped = FactoryStatus.parse({
+      ...status,
+      viewRecent: [
+        { ...work, reason: "Stopped by the PM: waiting on #412", stoppedOnPurpose: true },
+      ],
+    });
+    expect(FactoryStatus.parse(JSON.parse(JSON.stringify(stopped)))).toEqual(stopped);
+    expect(stopped.viewRecent[0]?.stoppedOnPurpose).toBe(true);
     const owning = FactoryStatus.parse({
       ...status,
       viewRecent: [{ ...work, pr: null, ownedPr: item.pr }],

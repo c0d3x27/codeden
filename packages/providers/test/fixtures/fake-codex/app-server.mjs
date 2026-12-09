@@ -24,6 +24,7 @@
 // is archived, then the answer sent, once it has passed.
 // FAKE_CODEX_TURN=lost answers every turn/start with Codex's "thread not found", as for a thread
 // the app-server has unloaded, even right after a resume.
+// FAKE_CODEX_STEER=lost answers every turn/steer that way: Codex lost the thread under its turn.
 // FAKE_CODEX_THREADS names a JSON file of the threads in the Codex home (`{ id, preview }`):
 // thread/list returns those not archived, two per page.
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -247,6 +248,9 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       return;
     }
     case "turn/steer":
+      if (process.env.FAKE_CODEX_STEER === "lost") {
+        return fail(msg, `thread not found: ${msg.params.threadId}`);
+      }
       send({ id: msg.id, result: { turnId: msg.params.expectedTurnId } });
       return echoUserMessage(msg.params.expectedTurnId, msg.params);
     case "turn/interrupt":

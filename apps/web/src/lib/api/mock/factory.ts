@@ -11,6 +11,7 @@ import {
   type FactoryWorkItem,
   type GitHubIssueRef,
   type Investigation,
+  isBudgetPause,
   isFactoryMode,
   lessonKey,
   parseVision,
@@ -172,6 +173,8 @@ function work(w: FixtureWorkItem, limits?: Pick<FactoryLimits, "itemBudget">): F
     ownedPr:
       OWNING.includes(w.stage) && (w.pr?.state === "open" || w.pr?.state === "draft") ? w.pr : null,
     recovering: w.stage === "failed" && w.failureKind === "infrastructure",
+    // No fixture was stopped on purpose (`stop_session` with a reason).
+    stoppedOnPurpose: false,
     checks: w.checks ?? null,
     stepSince: since,
     mergedAt: w.stage === "merged" || w.stage === "watching" ? since : null,
@@ -494,6 +497,18 @@ export function mockFactoryApi(world: MockWorld): FactoryApi {
       const s = status(id);
       if (s.drain) world.factory.set(id, { ...s, drain: null, loopState: "building" });
       return delay(loop(id));
+    },
+    async resetBudget(id) {
+      const s = status(id);
+      const lifted = s.loopState === "paused" && isBudgetPause(s.pausedReason);
+      const next: FactoryStatus = {
+        ...s,
+        spendToday: { usd: 0, tokens: 0 },
+        budgetResetAt: now(),
+        ...(lifted ? { loopState: "building" as const, pausedReason: null } : {}),
+      };
+      world.factory.set(id, next);
+      return delay(next);
     },
     tick: (id) => delay(status(id)),
     async runScout(projectId) {

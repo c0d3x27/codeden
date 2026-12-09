@@ -9,6 +9,7 @@ import { AUTONOMY } from "@/components/thread/autonomy";
 import { Switch } from "@/components/ui/switch";
 import { useSetupStatus, useSnapshotData } from "@/lib/queries";
 import { cn } from "@/lib/utils";
+import { useLayoutStore } from "@/stores/layout";
 import { type ThemePreference, useThemeStore } from "@/stores/theme";
 import { AgentEnvironmentSettings } from "./agent-environment";
 import { CustomModelSettings } from "./custom-models";
@@ -22,6 +23,8 @@ export function GeneralSettings() {
   const { settings, update } = useSettings();
   const preference = useThemeStore((s) => s.preference);
   const setPreference = useThemeStore((s) => s.setPreference);
+  const systemUsage = useLayoutStore((s) => s.systemUsageVisible);
+  const setSystemUsage = useLayoutStore((s) => s.setSystemUsageVisible);
   return (
     <>
       <SettingsSection title="Appearance">
@@ -37,6 +40,16 @@ export function GeneralSettings() {
               { value: "light", label: "Light" },
               { value: "system", label: "System" },
             ]}
+          />
+        </SettingRow>
+        <SettingRow
+          label="System usage"
+          help="CPU, memory and GPU load at the foot of a session's side panel."
+        >
+          <Switch
+            checked={systemUsage}
+            aria-label="Show system usage"
+            onCheckedChange={setSystemUsage}
           />
         </SettingRow>
       </SettingsSection>
@@ -60,13 +73,11 @@ export function GeneralSettings() {
           />
         </SettingRow>
       </SettingsSection>
-      <SettingsSection
-        title="Agent sessions"
-        description="What CodeDen does by itself to keep agent sessions going."
-      >
+      <SettingsSection title="Agent sessions" description="Keep agent sessions going on their own.">
         <SettingRow
           label="Pass on pull request feedback"
-          help="In sessions you start, tells the agent when its pull request's checks fail, a reviewer requests changes or it has merge conflicts. Once per commit, up to three times per pull request. The project manager follows up on work it started."
+          help="Tell the agent when its pull request fails checks, gets review comments or conflicts."
+          hint="In sessions you start, tells the agent when its pull request's checks fail, a reviewer requests changes or it has merge conflicts. Once per commit, up to three times per pull request. The project manager follows up on work it started."
         >
           <Switch
             checked={settings.sessions.prFeedback}
@@ -75,7 +86,8 @@ export function GeneralSettings() {
         </SettingRow>
         <SettingRow
           label="Retry after passing failures"
-          help="When a turn fails because the API was overloaded or the connection dropped, continue after 20 s, 90 s and 5 min; after a usage limit, continue once it resets. Applies to every agent session."
+          help="Carry on after an overloaded API, a dropped connection or a usage limit."
+          hint="When a turn fails because the API was overloaded or the connection dropped, continue after 20 s, 90 s and 5 min; after a usage limit, continue once it resets. Applies to every agent session."
         >
           <Switch
             checked={settings.sessions.autoRetry}
@@ -109,7 +121,8 @@ export function GeneralSettings() {
       </SettingsSection>
       <SettingsSection
         title="Worktrees"
-        description="Archiving a session removes its worktree unless it has uncommitted changes. Branches and checkpoints are kept, and a cleaned-up worktree is recreated when you message the session again."
+        description="Each session's own copy of your project, and when to tidy them up."
+        hint="Archiving a session removes its worktree unless it has uncommitted changes. Branches and checkpoints are kept, and a cleaned-up worktree is recreated when you message the session again."
       >
         <SettingRow
           label="Clean up inactive worktrees"
@@ -149,24 +162,28 @@ const roles: { role: Role; label: string; help: string }[] = [
 export function ProviderSettings() {
   const { settings, update } = useSettings();
   const providers = useSnapshotData((s) => s.runner.providers, []);
+  const { disabled } = settings.providers;
   // The same checks as the setup checklist, so the two screens never disagree.
   const checks = useSetupStatus({ staleTime: 60_000 }).data?.checks;
   return (
     <>
       <SettingsSection
         title="Installed providers"
-        description="Detected on this machine and reused with their own logins."
+        description="Detected on this machine and reused with their own logins. Turn one off and CodeDen never picks it for new work; sessions already on it keep working."
       >
         {providers.map((p) => {
           const availability = providerAvailability(p.id, checks);
+          const off = disabled.includes(p.id);
           return (
             <SettingRow
               key={p.id}
               label={p.displayName}
               help={
-                availability.ready
-                  ? `${p.models.length} models · ${Object.entries(p.capabilities).filter(([, v]) => v).length} capabilities`
-                  : (availability.detail ?? undefined)
+                off
+                  ? "Turned off: not offered for new sessions, Auto or the factory."
+                  : availability.ready
+                    ? `${p.models.length} models · ${Object.entries(p.capabilities).filter(([, v]) => v).length} capabilities`
+                    : (availability.detail ?? undefined)
               }
             >
               <div className="flex items-center gap-2">
@@ -174,13 +191,26 @@ export function ProviderSettings() {
                 <span
                   className={cn(
                     "rounded-full px-2 py-0.5 text-2xs",
-                    availability.ready
-                      ? "bg-status-done/12 text-status-done"
-                      : "bg-status-waiting/12 text-status-waiting",
+                    off
+                      ? "bg-muted text-muted-foreground"
+                      : availability.ready
+                        ? "bg-status-done/12 text-status-done"
+                        : "bg-status-waiting/12 text-status-waiting",
                   )}
                 >
-                  {availability.ready ? "Ready" : availability.reason}
+                  {off ? "Off" : availability.ready ? "Ready" : availability.reason}
                 </span>
+                <Switch
+                  checked={!off}
+                  aria-label={`Use ${p.displayName}`}
+                  onCheckedChange={(on) =>
+                    update({
+                      providers: {
+                        disabled: on ? disabled.filter((id) => id !== p.id) : [...disabled, p.id],
+                      },
+                    })
+                  }
+                />
               </div>
             </SettingRow>
           );

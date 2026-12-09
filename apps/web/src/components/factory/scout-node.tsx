@@ -2,6 +2,7 @@ import type { ScoutStatus } from "@codeden/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { InfoHint } from "@/components/common/info-hint";
 import { StatusDot } from "@/components/common/status-dot";
+import { cn } from "@/lib/utils";
 import { HeldFollowUps } from "./held-follow-ups";
 import { AREA_LABEL, REVIEW_AREAS_HELP, ROUND_HELP, SCOUT_HELP } from "./meta";
 import { Badge } from "./node-badge";
@@ -14,11 +15,13 @@ export function ScoutNode({
   projectId,
   scout,
   scheduled = true,
+  className,
 }: {
   projectId: string;
   scout: ScoutStatus;
   /** False when scheduled rounds are off (`minBacklog` 0): it only runs when started. */
   scheduled?: boolean;
+  className?: string;
 }) {
   const navigate = useNavigate();
   const phase =
@@ -36,7 +39,10 @@ export function ScoutNode({
   const roundHint = <InfoHint label="rounds">{ROUND_HELP}</InfoHint>;
   return (
     <div
-      className="relative flex min-h-[64px] w-[132px] shrink-0 flex-col items-center gap-1 rounded-lg border border-foreground/30 bg-card px-2 pt-3.5 pb-2 text-center"
+      className={cn(
+        "relative flex min-h-[56px] shrink-0 flex-col items-center gap-1 rounded-lg border border-foreground/30 bg-card px-2 pt-3.5 pb-2 text-center",
+        className,
+      )}
       data-testid="pipeline-scout"
     >
       <Badge kind="scout" hint={SCOUT_HELP} />

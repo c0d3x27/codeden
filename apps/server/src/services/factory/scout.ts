@@ -188,7 +188,13 @@ export function scoutNowFacts(
   ctx: FactoryContext,
   project: Project,
   loop: FactoryLoop,
-  spend = budgetSpend(ctx, project.id, localDay(ctx.now()), project.factoryLimits),
+  spend = budgetSpend(
+    ctx,
+    project.id,
+    localDay(ctx.now()),
+    project.factoryLimits,
+    loop.budgetReset,
+  ),
 ): ScoutNowFacts {
   return {
     globalKillSwitch: ctx.settings.get().factory.killSwitch,

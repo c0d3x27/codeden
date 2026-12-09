@@ -1,7 +1,7 @@
 {
   "name": "codeden",
-  "version": "0.7.13",
-  "description": "A local-first harness for coding agents: Claude Code, Codex and OpenCode sessions, an orchestrator and project managers, an inbox, GitHub traceability, automations and an experimental dark factory.",
+  "version": "0.7.18",
+  "description": "The agentic coding tool that grows with you, from a single agent session to software factories and dark factories where the agents do the work. Runs locally with the coding agent of your choice, and support for more providers keeps growing.",
   "license": "MIT",
   "author": "Leon van Zyl",
   "repository": {

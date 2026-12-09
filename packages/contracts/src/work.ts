@@ -19,6 +19,14 @@ export const StartedBy = z.object({
 });
 export type StartedBy = z.infer<typeof StartedBy>;
 
+/** Who starts factory sessions; `id: "factory"` marks them for limits and the kill switch. */
+export const FACTORY_STARTER: StartedBy = { kind: "pm", id: "factory" };
+
+/** A session the factory loop started (builder, reviewer, scout, lens or revert). */
+export function isFactorySession(s: { startedBy: StartedBy }): boolean {
+  return s.startedBy.kind === FACTORY_STARTER.kind && s.startedBy.id === FACTORY_STARTER.id;
+}
+
 /**
  * Stable identifier of *what* the work is, used for conflict detection:
  * `automation:security-audit`, `issue:142`, `pr:57`, or one derived from the request.

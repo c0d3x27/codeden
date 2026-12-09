@@ -13,7 +13,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AppServices } from "../services/container";
 import { listFolderFiles } from "../services/files/session-files";
-import { readProjectConfig } from "../services/projects/project-config";
+import { inspectProjectConfig } from "../services/projects/project-config";
 import { archivedSessionsPage } from "../services/sessions/archived";
 import { jsonBody, queryOf } from "./validate";
 
@@ -60,11 +60,10 @@ export function projectRoutes(s: AppServices) {
         listFolderFiles(s.projects.get(c.req.param("id")).path, s.paths.home),
       ),
     )
-    .get("/:id/checks", (c) =>
-      c.json<ProjectChecksResponse>({
-        checks: checksOf(readProjectConfig(s.projects.get(c.req.param("id")).path)),
-      }),
-    )
+    .get("/:id/checks", (c) => {
+      const { config, problems } = inspectProjectConfig(s.projects.get(c.req.param("id")).path);
+      return c.json<ProjectChecksResponse>({ checks: checksOf(config), problems });
+    })
     .post("/:id/refresh", async (c) => c.json(await s.redetector.refresh(c.req.param("id"))))
     .post("/:id/disconnect-github", async (c) =>
       c.json(await s.projects.disconnectGithub(c.req.param("id"))),
