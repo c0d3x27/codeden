@@ -1,6 +1,6 @@
 import type { Project } from "@codeden/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { Archive, ArrowDown, ArrowUp, Brain, Pin, PinOff } from "lucide-react";
+import { Archive, ArrowDown, ArrowUp, Brain, Pin, PinOff, Trash2 } from "lucide-react";
 import { useProjectActions } from "@/lib/project-actions";
 import type { RowMenuEntry } from "./row-menu";
 
@@ -18,6 +18,7 @@ export function useProjectMenu(
   project: Project,
   position: GroupPosition,
   onArchive: () => void,
+  onDelete: () => void,
 ): RowMenuEntry[] {
   const actions = useProjectActions();
   const navigate = useNavigate();
@@ -49,5 +50,6 @@ export function useProjectMenu(
     },
     "separator",
     { label: "Archive project", icon: <Archive />, variant: "destructive", onSelect: onArchive },
+    { label: "Delete project", icon: <Trash2 />, variant: "destructive", onSelect: onDelete },
   ];
 }
