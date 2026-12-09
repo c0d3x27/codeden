@@ -323,7 +323,7 @@ When a turn completes (not a compaction, §7.1), CodeDen offers two to four sugg
 
 - **Primary source:** the agent calls `suggest_followups` as its last action. CodeDen's system prompt asks it to, and the agent has the full context at no extra cost.
 - **Fallback:** when the agent didn't call the tool, the utility model proposes follow-ups from the final message and the turn's changes.
-- **In the UI:** suggestions are stored as an item on the turn and shown as chips above the composer. A click fills the composer for editing; a setting makes it send straight away.
+- **In the UI:** suggestions are stored as an item on the turn and shown as chips above the composer. A click fills the composer for editing; a setting makes it send straight away. Each suggestion stays until it is used or dismissed (added 2026-12-09, #648): picking one never drops the others, and chips stay while a turn runs. The chips gather the suggestions of the last three turns that made some, newest first, each prompt once, six at most; the ones used or dismissed are kept per session in the browser. A chip's menu also **queues** it (it runs after the current turn, one turn at a time), opens it **as an issue** on a GitHub project (backlog for the factory or the PM; nothing runs now) or **dismisses** it.
 - **PMs** can read an agent's follow-ups when deciding what to do next.
 
 ## 8. Orchestration

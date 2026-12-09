@@ -1,5 +1,5 @@
 import type { FollowupSuggestion, Item, ItemOf, ToolCallItem, ToolKind } from "@codeden/contracts";
-import type { ItemEntry, TranscriptState, TurnState } from "./reducer";
+import type { TranscriptState, TurnState } from "./reducer";
 import { threadItems } from "./reducer";
 
 /** One work entry inside a work group: a tool call or a reasoning block. */
@@ -162,20 +162,51 @@ export function rowIndexOfItem(rows: TimelineRow[], itemId: string): number {
   });
 }
 
-/** Follow-up suggestions of the latest completed turn, if it's the last turn (§7.5). */
-export function latestFollowups(
+/** A follow-up suggestion still on offer, keyed by its item and position (`<itemId>:<index>`). */
+export interface OpenFollowup {
+  key: string;
+  suggestion: FollowupSuggestion;
+}
+
+/** How many of the latest turns with suggestions still offer theirs, and how many chips at most. */
+const FOLLOWUP_TURNS = 3;
+const MAX_OPEN_FOLLOWUPS = 6;
+
+/**
+ * The follow-up suggestions still on offer (§7.5): those of the latest completed turns that
+ * suggested some (the last three), newest first, without the ones used or dismissed (`done`),
+ * each prompt once, at most six. A suggestion stays until it is used or dismissed, so picking one
+ * never drops the others.
+ */
+export function openFollowups(
   state: TranscriptState,
   threadId: string,
-): FollowupSuggestion[] | null {
+  done: ReadonlySet<string>,
+): OpenFollowup[] {
   const thread = state.threads[threadId];
-  const lastTurnId = thread?.turnIds.at(-1);
-  if (!lastTurnId || state.turns[lastTurnId]?.status !== "completed") return null;
-  const items: ItemEntry[] = threadItems(state, threadId).filter((e) => e.turnId === lastTurnId);
-  for (let i = items.length - 1; i >= 0; i--) {
-    const item = items[i]?.item;
-    if (item?.kind === "followups") return item.suggestions;
+  if (!thread) return [];
+  // Each turn's last suggestions.
+  const byTurn = new Map<string, ItemOf<"followups">>();
+  for (const { item, turnId } of threadItems(state, threadId)) {
+    if (item.kind === "followups") byTurn.set(turnId, item);
   }
-  return null;
+  const open: OpenFollowup[] = [];
+  const prompts = new Set<string>();
+  let turns = 0;
+  for (const turnId of [...thread.turnIds].reverse()) {
+    const item = byTurn.get(turnId);
+    if (!item || state.turns[turnId]?.status !== "completed") continue;
+    if (++turns > FOLLOWUP_TURNS) break;
+    item.suggestions.forEach((suggestion, index) => {
+      const key = `${item.id}:${index}`;
+      if (open.length >= MAX_OPEN_FOLLOWUPS || done.has(key) || prompts.has(suggestion.prompt)) {
+        return;
+      }
+      prompts.add(suggestion.prompt);
+      open.push({ key, suggestion });
+    });
+  }
+  return open;
 }
 
 /** Final assistant message of a turn (for read-aloud). */

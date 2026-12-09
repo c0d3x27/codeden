@@ -12,7 +12,7 @@ import {
 import {
   buildTimeline,
   finalAssistantText,
-  latestFollowups,
+  openFollowups,
   rowIndexOfItem,
   summarizeWork,
   type WorkEntry,
@@ -190,7 +190,12 @@ describe("turn order", () => {
   it("builds a snapshot's turns in start order, whatever their ids", () => {
     const s = transcriptFromSnapshot(snap);
     expect(s.threads[T]?.turnIds).toEqual(["b", "c", "a"]);
-    expect(latestFollowups(s, T)?.map((f) => f.prompt)).toEqual(["after a"]);
+    // Newest turn first: the reverse of start order.
+    expect(openFollowups(s, T, new Set()).map((f) => f.suggestion.prompt)).toEqual([
+      "after a",
+      "after c",
+      "after b",
+    ]);
     const ends = buildTimeline(s, T).flatMap((r) =>
       r.type === "turn-end" ? [[r.turn.id, r.latest]] : [],
     );
@@ -304,12 +309,6 @@ describe("buildTimeline", () => {
       ["u1", false, "fp-1"],
       ["u2", true, null],
     ]);
-  });
-
-  it("only offers follow-ups when the last turn completed", () => {
-    expect(latestFollowups(t, "t-checkout")).toBeNull();
-    const a11y = world.transcript("s-a11y");
-    expect(latestFollowups(a11y, "t-a11y")?.map((f) => f.label)).toContain("Review the PR");
   });
 });
 
