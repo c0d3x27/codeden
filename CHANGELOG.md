@@ -6,6 +6,13 @@ All notable changes to CodeDen are documented here. The format follows [Keep a C
 
 The notes for the next release are in [`changes/`](changes/README.md), one file per change. The release moves them into a version section here.
 
+## [0.7.18] - 2026-12-09
+
+### Changed
+
+- **The factory's agents use the session model picker.** In the factory's **Advanced settings**, the builder, docs builder, reviewer and scout each pick their provider, model and effort with the same picker as a session's message box (favourites, search, effort beside the list), instead of three separate dropdowns. **Automatic** (or **Same as builder**) is a choice at the bottom of the picker.
+- **The factory's pipeline diagram fits any screen.** It used to be a fixed-width diagram that scrolled sideways and got squished on tablets and phones. It now follows the space it has: on a phone every step is a slim row in one column (its name on the left, its issues on the right), on a tablet the stages stack with each lane's steps across, and on a laptop or wider it runs left to right with the scout and the issue in a narrow column, so it's about a quarter shorter than before (317 px instead of 405 px on a 1440 px screen).
+
 ## [0.7.17] - 2026-12-09
 
 ### Added
