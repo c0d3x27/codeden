@@ -1,0 +1,44 @@
+name: Preserve fork while syncing upstream (temporary)
+
+on:
+  push:
+    branches:
+      - sync/merge-upstream-preserve-20261209
+
+permissions:
+  contents: write
+
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+      - name: Merge upstream only if conflict-free
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/leonvanzyl/codeden.git
+          git fetch --no-tags upstream main
+          set +e
+          git merge --no-ff --no-commit upstream/main
+          result=$?
+          set -e
+          if [ "$result" -ne 0 ]; then
+            echo "::error::Manual conflict resolution required; no changes have been pushed."
+            echo "Conflicted paths:"
+            git diff --name-only --diff-filter=U
+            echo "Conflict summary:"
+            git status --short | grep '^UU\|^AA\|^DU\|^UD' || true
+            git merge --abort || true
+            exit 1
+          fi
+          # Never commit the temporary workflow into fork main.
+          git rm -f .github/workflows/fork-upstream-sync-temporary.yml
+          git commit -m "merge: sync upstream main while preserving public fork work"
+          git push origin HEAD:refs/heads/sync/merge-upstream-preserve-20261209
