@@ -135,6 +135,17 @@ export function createMockClient(opts: MockClientOptions = {}): CodeDenClient {
       return delay({ itemId, text, totalBytes, truncated, outputBytes }, 80);
     },
 
+    uploadAttachment: (file) =>
+      delay(
+        {
+          uploadId: crypto.randomUUID(),
+          name: file.name || "attachment",
+          mediaType: file.type || "application/octet-stream",
+          sizeBytes: file.size,
+        },
+        40,
+      ),
+
     async sendMessage(sessionId, input, mode) {
       const active = running.get(sessionId);
       if (active && mode === "queue") {

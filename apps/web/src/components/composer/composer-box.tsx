@@ -1,4 +1,4 @@
-import type { Session, UserInputInit } from "@codeden/contracts";
+import { DEFAULT_ATTACHMENT_LIMIT_MB, type Session, type UserInputInit } from "@codeden/contracts";
 import { Paperclip } from "lucide-react";
 import {
   type ClipboardEvent,
@@ -13,6 +13,7 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { useClient } from "@/lib/api";
 import { useSnapshotData } from "@/lib/queries";
 import { useComposerBounds } from "@/lib/toast-placement";
 import { cn } from "@/lib/utils";
@@ -92,6 +93,11 @@ export function ComposerBox({
   const focusToken = useComposerStore((s) => s.focusToken);
   const { setText, addAttachments, removeAttachment } = useComposerStore.getState();
   const dictationLanguage = useSnapshotData((s) => s.settings.voice.dictation.language, null);
+  const attachmentLimitMb = useSnapshotData(
+    (s) => s.settings.attachments.maxFileMb,
+    DEFAULT_ATTACHMENT_LIMIT_MB,
+  );
+  const client = useClient();
   const dictation = useDictation({
     baseText: draft.text,
     onText: (t) => setText(draftKey, t),
@@ -116,14 +122,26 @@ export function ComposerBox({
 
   const attach = async (files: File[]) => {
     if (files.length === 0) return;
+    const uploading = toast.loading(
+      files.length === 1 ? "Attaching the file…" : "Attaching files…",
+    );
     try {
-      const { attachments, tooLarge } = await filesToAttachments(files);
+      const { attachments, tooLarge, failed } = await filesToAttachments(
+        files,
+        attachmentLimitMb,
+        (file) => client.uploadAttachment(file),
+      );
       if (attachments.length > 0) addAttachments(draftKey, attachments);
       if (tooLarge.length > 0) {
-        toast.error("Attachments are limited to 20 MB", { description: tooLarge.join(", ") });
+        toast.error(`Attachments are limited to ${attachmentLimitMb} MB each`, {
+          description: `${tooLarge.join(", ")}. The limit is in Settings, Agent sessions.`,
+        });
       }
+      for (const f of failed) toast.error(`Couldn't attach ${f.name}`, { description: f.message });
     } catch (e) {
       toast.error("Couldn't attach the file", { description: (e as Error).message });
+    } finally {
+      toast.dismiss(uploading);
     }
   };
   const onPaste = (e: ClipboardEvent) => {

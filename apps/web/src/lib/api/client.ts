@@ -2,6 +2,7 @@ import type {
   ArchivedSessionsPage,
   ArchivedSessionsQueryInit,
   ArchiveSessionResponse,
+  AttachmentUpload,
   ClaudeSdkStatus,
   CompactSessionResponse,
   ConflictRecord,
@@ -162,6 +163,12 @@ export interface CodeDenClient {
    */
   getToolOutput(sessionId: string, itemId: string): Promise<ToolOutputResponse>;
   sendMessage(sessionId: string, input: UserInputInit, mode: SendMode): Promise<void>;
+  /**
+   * Upload a file attached in the composer, streamed from disk as it is (no base64), before the
+   * message that sends it names it by `uploadId`. Rejects with the server's message past the
+   * `attachments.maxFileMb` limit.
+   */
+  uploadAttachment(file: File): Promise<AttachmentUpload>;
   interrupt(sessionId: string): Promise<void>;
   /**
    * "Compact now": the provider compacts the conversation as a turn of its own

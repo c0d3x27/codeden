@@ -63,6 +63,7 @@ import { execLocate, type Locate } from "./setup/tool-lookup";
 import { DesktopUpdateService } from "./updates/desktop";
 import { notesSources, updateRegistry } from "./updates/registry";
 import { type SelfUpdateHost, UpdateService, type Updates } from "./updates/service";
+import { UploadStore } from "./uploads";
 import { billingFromSetup } from "./usage/billing";
 import { UsageService } from "./usage/usage-service";
 import { ProviderUtilityService, runnerOneShot, type UtilityService } from "./utility";
@@ -165,6 +166,8 @@ export interface AppServices {
   /** Settles failed runs whose work moved on (§11.1), at startup and as work changes. */
   inboxSettler: RunFailedSettler;
   artifacts: ArtifactService;
+  /** Attachments uploaded in the app before the message that sends them. */
+  uploads: UploadStore;
   /** Session browsers in the runner (§12.2), for the panel and the agent tools. */
   browser: BrowserService;
   /** `generate_image` engines, caps and the settings test (§12.5). */
@@ -228,7 +231,8 @@ export function createServices(opts: ServicesOptions): AppServices {
     projectsDir: opts.projectsDir ?? join(userHome, "codeden-projects"),
   });
   const sessionRepo = new SessionRepo(opts.db, opts.store);
-  const artifacts = new ArtifactService(opts.db, opts.store, opts.paths.artifacts);
+  const uploads = new UploadStore(opts.paths.uploads);
+  const artifacts = new ArtifactService(opts.db, opts.store, opts.paths.artifacts, uploads);
   const outbox = new Outbox(opts.db, opts.store);
   const mcpTokens = new McpTokenStore(opts.db);
   const questions = new QuestionBroker({
@@ -478,6 +482,7 @@ export function createServices(opts: ServicesOptions): AppServices {
       log: opts.log,
     }),
     artifacts,
+    uploads,
     browser: new BrowserService({
       runner: opts.runner,
       runners,

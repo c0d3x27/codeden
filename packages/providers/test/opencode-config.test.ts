@@ -1,12 +1,16 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { formAnswer, questionOf } from "../src/opencode/approvals";
 import { SseParser } from "../src/opencode/client";
+import { commandBody } from "../src/opencode/commands";
 import {
   mcpServerConfig,
   modelRef,
+  OPENCODE_INLINE_FILE_MAX_BYTES,
+  OPENCODE_MAX_ATTACHMENT_BYTES,
   openCodeConfig,
   openCodeVariant,
   toPromptBody,
@@ -105,6 +109,39 @@ describe("OpenCode config", () => {
       text: "x",
       delivery: "steer",
     });
+  });
+
+  it("names large files and oversized images by path instead of putting them in the context", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "oc-attach-"));
+    const small = path.join(dir, "small.ts");
+    const log = path.join(dir, "big.log");
+    const shot = path.join(dir, "huge.png");
+    writeFileSync(small, "x".repeat(OPENCODE_INLINE_FILE_MAX_BYTES));
+    writeFileSync(log, "y".repeat(OPENCODE_INLINE_FILE_MAX_BYTES + 1));
+    writeFileSync(shot, Buffer.alloc(OPENCODE_MAX_ATTACHMENT_BYTES + 1));
+    const input = {
+      text: "/review look",
+      attachments: [
+        { type: "file" as const, path: small, name: "small.ts" },
+        { type: "file" as const, path: log, name: "big.log" },
+        {
+          type: "image" as const,
+          mediaType: "image/png" as const,
+          source: { type: "path" as const, path: shot },
+        },
+      ],
+    };
+    const body = toPromptBody(input);
+    expect(body.files).toEqual([{ uri: pathToFileURL(small).href, name: "small.ts" }]);
+    expect(
+      body.text.startsWith("/review look\n\nAttached files, too large to include in full."),
+    ).toBe(true);
+    expect(body.text).toContain(`- ${log} (0.1 MB)`);
+    expect(body.text).toContain(`- ${shot} (20.0 MB)`);
+    // A command keeps its arguments, with the same note after them.
+    const command = commandBody({ type: "command", name: "review", args: "look" }, input);
+    expect(command.text).toBe(`look${body.text.slice(input.text.length)}`);
+    expect(command.files).toEqual(body.files);
   });
 
   it("builds the server env: password and config in, secrets and Electron's flag out", () => {

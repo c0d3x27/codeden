@@ -297,7 +297,7 @@ export function promptBlocks(input: UserInput, images: boolean): AcpContentBlock
       continue;
     }
     const source = attachment.source;
-    if (source.type === "artifact") {
+    if (source.type === "artifact" || source.type === "upload") {
       throw new Error("Artifact attachments must be resolved to a path or base64 before sending");
     }
     if (!images) {

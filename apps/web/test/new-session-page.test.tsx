@@ -27,7 +27,8 @@ const pastedImage = {
   type: "image",
   mediaType: "image/png",
   name: "image.png",
-  source: { type: "base64", data: PNG_B64 },
+  // Uploaded when pasted (the mock client answers with a new id); the message names the upload.
+  source: { type: "upload", uploadId: expect.any(String) },
 };
 
 function pasteImage(target: HTMLElement) {

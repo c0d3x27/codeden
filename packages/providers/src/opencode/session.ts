@@ -251,8 +251,10 @@ export class OpenCodeSession implements ProviderSession {
   ): Promise<TurnOutcome | undefined> {
     const path = `/api/session/${seg(this.sessionId())}`;
     if (route.type === "command") return runCommand(server.client, path, route, input);
-    const body = toPromptBody(this.withInstructions(input));
-    const moved = body.text.length - input.text.length;
+    const instructed = this.withInstructions(input);
+    const body = toPromptBody(instructed);
+    // Instructions go before the text; notes about large attachments after it.
+    const moved = instructed.text.length - input.text.length;
     await server.client.post(`${path}/prompt`, withSkill(body, route, moved));
     return undefined;
   }

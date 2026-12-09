@@ -1,5 +1,6 @@
 import {
   ArchivedSessionsPage,
+  AttachmentUpload,
   ClaudeSdkStatus,
   CompactSessionResponse,
   CreateProjectResponse,
@@ -136,6 +137,15 @@ export function createHttpClient(origin: string, opts: HttpClientOptions = {}): 
     async sendMessage(id, input, mode) {
       const body: SendMessageRequestInit = { input, whenBusy: whenBusy[mode] };
       await post(`/sessions/${enc(id)}/messages`, body);
+    },
+    async uploadAttachment(file) {
+      const query = new URLSearchParams({ name: file.name || "attachment" });
+      if (file.type) query.set("mediaType", file.type);
+      const res = await http.raw("POST", `/artifacts/uploads?${query}`, {
+        body: file,
+        contentType: "application/octet-stream",
+      });
+      return AttachmentUpload.parse(await res.json());
     },
     async interrupt(id) {
       await post(`/sessions/${enc(id)}/interrupt`);
