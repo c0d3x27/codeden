@@ -56,8 +56,25 @@ When an agent's turn completes, CodeDen can read its final message aloud.
 - Messages from different sessions **queue** instead of cutting each other off: each plays to the end, then the next. If several finish at once, only the latest three wait. Turning read-aloud off stops the current message and clears the queue; muting a session stops its message.
 - **Only when the tab isn't focused** keeps it quiet while you're looking.
 - **Mute one session** from its **Details** tab.
-- **Engines:** the browser's built-in voices (default, free) or ElevenLabs (pick a voice from your account).
+- **Engines:** the browser's built-in voices (default, free), **Local (Kokoro)** (CPU speech, offline after download), or ElevenLabs (pick a voice from your account).
 - Quiet hours can be set with `voice.readAloud.quietHours` (`{ "start": "22:00", "end": "07:00" }`) in `settings.json`.
+
+### Read a message aloud
+
+Use the speaker button beside **Copy** on a completed assistant message, including older messages. It reads the whole message without a summary or a model call, even when automatic reading is off. Pause, resume, stop, or restart the current reading; starting another message replaces it. Settings → Voice → Read a message aloud controls button visibility, speed (0.75×–2×), and whether fenced code is skipped.
+
+With Local (Kokoro) selected, the CodeDen server synthesises the speech locally. Otherwise, manual playback uses a verified on-device browser voice; it does not send the message to a cloud speech engine.
+
+### Local Kokoro
+
+1. In **Settings → Voice → Read aloud**, choose **Local (Kokoro)**.
+2. Select Kokoro v1.0 (full precision) or the smaller INT8 version and download it. CodeDen checks the runtime and model files against pinned SHA-256 hashes.
+3. Pick one of the 28 English (US or UK) voices and press **Test voice**. Use the speaker button on a message, or enable automatic reading if desired.
+
+- Available on **Windows x64**; other platforms can continue using their existing speech engines. Only English is supported by this runtime.
+- The model and runtime are downloaded on demand into the CodeDen home (`models/tts` and `deps/tts`). The full-precision model and runtime take about 391 MB on disk; INT8 is a smaller model download, not necessarily faster.
+- Speech runs on the server's CPU, without a GPU, API key or internet connection after installation. Playback starts as audio arrives; generated audio is not saved. The model unloads after five idle minutes.
+- **Delete** removes a model; files shared by another installed model are retained.
 
 ## Image generation
 

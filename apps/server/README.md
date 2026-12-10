@@ -184,6 +184,10 @@ Opt-in proxies next to the browser's speech APIs (which stay the default). Keys 
 |---|---|
 | `GET /api/voice/voices` | -> `VoiceListResponse` (ElevenLabs `GET /v2/voices`) |
 | `POST /api/tts` | `TtsRequest` -> streamed `audio/mpeg` (ElevenLabs `POST /v1/text-to-speech/{voice}/stream`; voice from the request, then `settings.voice.readAloud.voice`, then a stock voice; model `eleven_flash_v2_5`) |
+| `GET /api/voice/tts-local` | -> `LocalTtsStatus` (supported platform, runtime, models, voices and disk usage) |
+| `POST /api/voice/tts-local/models/:id/download` | Start or join an on-demand download -> `LocalTtsStatus` |
+| `DELETE /api/voice/tts-local/models/:id` | Cancel a download or delete a model -> `LocalTtsStatus` |
+| `POST /api/tts/local` | `LocalTtsRequest` -> streamed PCM frames (little-endian uint32 byte length, then 16-bit mono PCM at 24 kHz); abort to cancel synthesis |
 | `POST /api/stt?engine=&language=` | raw audio body (`audio/webm`, `audio/ogg`, ...) or multipart `file`, up to 25 MB -> `SttResponse`. ElevenLabs Scribe (`scribe_v2`) or OpenAI (`gpt-4o-mini-transcribe`); default from `settings.voice.dictation.engine` |
 
 ## GitHub (§9)

@@ -1,6 +1,10 @@
 import {
+  LOCAL_TTS_SAMPLE_RATE,
   LocalSttModelParams,
   type LocalSttStatus,
+  LocalTtsModelParams,
+  LocalTtsRequest,
+  type LocalTtsStatus,
   SttQuery,
   TtsRequest,
   type VoiceListResponse,
@@ -26,9 +30,15 @@ function modelId(raw: string) {
   return parsed.data.id;
 }
 
+function kokoroId(raw: string) {
+  const parsed = LocalTtsModelParams.safeParse({ id: raw });
+  if (!parsed.success) throw badRequest(`Unknown Kokoro model: ${raw}`, "unknown_model");
+  return parsed.data.id;
+}
+
 /**
- * `/api/voice/*` (§11.3): the ElevenLabs voice picker, and local Whisper's status, downloads
- * and deletes.
+ * `/api/voice/*` (§11.3): the ElevenLabs voice picker, local Whisper's status, downloads and
+ * deletes, and the same for local Kokoro.
  */
 export function voiceRoutes(s: AppServices) {
   return new Hono()
@@ -42,15 +52,55 @@ export function voiceRoutes(s: AppServices) {
     )
     .delete("/local/models/:id", async (c) =>
       c.json<LocalSttStatus>(await s.localStt.remove(modelId(c.req.param("id")))),
+    )
+    .get("/tts-local", (c) => c.json<LocalTtsStatus>(s.localTts.status()))
+    .post("/tts-local/models/:id/download", (c) =>
+      c.json<LocalTtsStatus>(s.localTts.download(kokoroId(c.req.param("id")))),
+    )
+    .delete("/tts-local/models/:id", async (c) =>
+      c.json<LocalTtsStatus>(await s.localTts.remove(kokoroId(c.req.param("id")))),
     );
 }
 
 /**
- * `POST /api/tts` (streamed MP3) and `POST /api/stt` (transcription with a cloud engine or
- * local Whisper).
+ * `POST /api/tts` (streamed MP3), `POST /api/tts/local` (Kokoro on this machine, streamed PCM
+ * frames) and `POST /api/stt` (transcription with a cloud engine or local Whisper).
  */
 export function speechRoutes(s: AppServices) {
   return new Hono()
+    .post("/tts/local", jsonBody(LocalTtsRequest), (c) => {
+      const signal = c.req.raw.signal;
+      // Throws (a JSON error) before any audio when the model or voice is missing.
+      const frames = s.localTts.synthesize(c.req.valid("json"), signal);
+      // Each sentence is synthesised only when the previous one has been taken, so a reading
+      // that is stopped stops costing CPU.
+      const body = new ReadableStream<Uint8Array>(
+        {
+          async pull(controller) {
+            try {
+              const next = await frames.next();
+              if (next.done) controller.close();
+              else controller.enqueue(next.value);
+            } catch (error) {
+              controller.error(error);
+            }
+          },
+          async cancel() {
+            await frames.return(undefined);
+          },
+        },
+        { highWaterMark: 0 },
+      );
+      return new Response(body, {
+        status: 200,
+        headers: {
+          "content-type": "application/octet-stream",
+          "x-codeden-sample-rate": String(LOCAL_TTS_SAMPLE_RATE),
+          "cache-control": "no-store",
+          "x-content-type-options": "nosniff",
+        },
+      });
+    })
     .post("/tts", jsonBody(TtsRequest), async (c) => {
       const upstream = await s.voice.speak(c.req.valid("json"), c.req.raw.signal);
       return new Response(upstream.body, {

@@ -9,6 +9,11 @@ export interface SpeechItem {
    * is stopped (cleared, interrupted or no longer allowed) before or during playback.
    */
   play: (signal: AbortSignal) => Promise<void>;
+  /**
+   * A message the user asked to hear (its Read aloud action), not a finished turn: switching
+   * finished-turn read-aloud off leaves it playing (`clearAutomatic`).
+   */
+  manual?: boolean;
 }
 
 /**
@@ -65,6 +70,15 @@ export class SpeechQueue {
   clear(): void {
     this.pending = [];
     this.stopCurrent();
+  }
+
+  /**
+   * Drop the finished-turn items: those waiting, and the current one unless the user asked for
+   * it (a manual item keeps playing).
+   */
+  clearAutomatic(): void {
+    this.pending = this.pending.filter((i) => i.manual);
+    if (this.current && !this.current.item.manual) this.stopCurrent();
   }
 
   /** Stop the current item if it is no longer allowed (e.g. its session was just muted). */

@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   LocalSttModelParams,
   LocalSttStatus,
+  LocalTtsModelParams,
+  LocalTtsRequest,
+  LocalTtsStatus,
   Settings,
   SttQuery,
   SttResponse,
@@ -84,5 +87,66 @@ describe("voice contracts", () => {
     expect(local.voice.dictation).toMatchObject({ engine: "local", local: { model: "small" } });
     expect(Settings.parse(JSON.parse(JSON.stringify(local)))).toEqual(local);
     expect(Settings.safeParse({ voice: { dictation: { engine: "whisper" } } }).success).toBe(false);
+  });
+});
+
+describe("local Kokoro contracts", () => {
+  it("round-trips the status and validates synthesis requests", () => {
+    const download = { receivedBytes: 0, totalBytes: 9_321_134, sizeOnDisk: null, error: null };
+    const status = {
+      supported: true,
+      platform: "win32-x64",
+      unsupportedReason: null,
+      runtime: { version: "2.0.4", state: "missing", ...download },
+      models: [
+        {
+          id: "kokoro-v1.0",
+          label: "Kokoro v1.0",
+          hint: "Full precision",
+          precision: "fp32",
+          recommended: true,
+          state: "installed",
+          receivedBytes: 366_097_081,
+          totalBytes: 366_097_081,
+          sizeOnDisk: 366_097_081,
+          error: null,
+        },
+      ],
+      voices: [
+        {
+          id: "af_heart",
+          name: "Heart",
+          language: "en-US",
+          languageLabel: "English (US)",
+          gender: "female",
+          recommended: true,
+        },
+      ],
+      location: "C:/codeden/models/tts",
+      diskBytes: 390_626_489,
+      loaded: null,
+    };
+    expect(LocalTtsStatus.parse(status)).toEqual(status);
+    expect(LocalTtsModelParams.safeParse({ id: "kokoro-v2" }).success).toBe(false);
+    expect(LocalTtsRequest.parse({ text: "Done.", speed: 1.5, quickStart: true })).toEqual({
+      text: "Done.",
+      speed: 1.5,
+      quickStart: true,
+    });
+    expect(LocalTtsRequest.safeParse({ text: "" }).success).toBe(false);
+    expect(LocalTtsRequest.safeParse({ text: "x".repeat(2_001) }).success).toBe(false);
+    expect(LocalTtsRequest.safeParse({ text: "x", speed: 3 }).success).toBe(false);
+  });
+
+  it("adds Kokoro to read-aloud settings without changing older settings", () => {
+    const old = Settings.parse({ voice: { readAloud: { enabled: false, engine: "browser" } } });
+    expect(old.voice.readAloud.engine).toBe("browser");
+    expect(old.voice.readAloud.enabled).toBe(false);
+    expect(old.voice.readAloud.local).toEqual({ model: "kokoro-v1.0", voice: "af_heart" });
+    const local = Settings.parse({
+      voice: { readAloud: { engine: "local", local: { voice: "bm_george" } } },
+    });
+    expect(local.voice.readAloud.local).toEqual({ model: "kokoro-v1.0", voice: "bm_george" });
+    expect(Settings.safeParse({ voice: { readAloud: { engine: "kokoro" } } }).success).toBe(false);
   });
 });

@@ -15,9 +15,12 @@ import { Switch } from "@/components/ui/switch";
 import { useClient } from "@/lib/api";
 import { formatCombo, shortcut } from "@/lib/shortcuts";
 import { browserSttAvailability, resetBrowserSttAvailability, tts } from "@/lib/voice/engines";
+import { systemDefaultVoice } from "@/lib/voice/local-voice";
 import { speak, speechQueue } from "@/lib/voice/speak";
 import { SecretField, useSecrets } from "./secret-field";
+import { KokoroRows } from "./sections-voice-kokoro";
 import { LocalWhisperRows } from "./sections-voice-local";
+import { ManualReadAloudSection } from "./sections-voice-manual";
 import { Segmented, SettingRow, SettingsSection, useSettings } from "./settings-ui";
 import { QuietHoursRow, ShortcutRecorder } from "./voice-controls";
 
@@ -44,6 +47,7 @@ export function VoiceSettings() {
   const secrets = useSecrets();
   const has = (key: string) => secrets.data?.keys.some((k) => k.key === key && k.set) ?? false;
   const cloudTts = v.readAloud.engine === "elevenlabs";
+  const localTtsEngine = v.readAloud.engine === "local";
   const voices = useQuery({
     queryKey: ["eleven-voices", has("elevenlabs.apiKey")],
     queryFn: () => client.voice.voices(),
@@ -52,7 +56,14 @@ export function VoiceSettings() {
   });
   const voiceOptions = cloudTts
     ? (voices.data?.voices ?? []).map((vo) => ({ id: vo.id, label: vo.name }))
-    : browserVoices.map((vo) => ({ id: vo.id, label: `${vo.label} (${vo.lang})` }));
+    : // On-device voices first: online ones can't read a message aloud and send the text away.
+      [...browserVoices.filter((vo) => vo.local), ...browserVoices.filter((vo) => !vo.local)].map(
+        (vo) => ({
+          id: vo.id,
+          label: `${vo.label} (${vo.lang})${vo.local ? "" : " · online"}`,
+        }),
+      );
+  const systemVoice = cloudTts || localTtsEngine ? undefined : systemDefaultVoice(browserVoices);
   const testVoice = useMutation({
     // Plays straight away, ahead of (and stopping) any queued read-aloud.
     mutationFn: async () =>
@@ -62,7 +73,9 @@ export function VoiceSettings() {
           speak(
             client,
             settings,
-            "The checkout flake is fixed and verified with fifty green runs.",
+            localTtsEngine
+              ? "The checkout tests pass again. I fixed the cache key, added two regression tests, and the build is ready for review."
+              : "The checkout flake is fixed and verified with fifty green runs.",
           ).catch((e: Error) => {
             toast.error("Couldn't play the voice", { description: e.message });
           }),
@@ -186,8 +199,9 @@ export function VoiceSettings() {
             aria-label="Read final messages aloud"
             checked={v.readAloud.enabled}
             onCheckedChange={(enabled) => {
-              // Switching it off also stops what's playing and drops the queue.
-              if (!enabled) speechQueue.clear();
+              // Switching it off also stops the finished turn playing and drops the queue; a
+              // message the user asked to hear keeps playing.
+              if (!enabled) speechQueue.clearAutomatic();
               update({ voice: { readAloud: { enabled } } });
             }}
           />
@@ -228,53 +242,63 @@ export function VoiceSettings() {
             onChange={(engine) => update({ voice: { readAloud: { engine, voice: null } } })}
             options={[
               { value: "browser", label: "Browser (free)" },
+              { value: "local", label: "Local (Kokoro)" },
               { value: "elevenlabs", label: "ElevenLabs" },
             ]}
           />
         </SettingRow>
-        <SettingRow
-          label="Voice"
-          help={
-            cloudTts && !has("elevenlabs.apiKey")
-              ? "Add your ElevenLabs key below to load its voices."
-              : voices.error
-                ? voices.error.message
-                : undefined
-          }
-        >
-          <div className="flex items-center gap-2">
-            <Select
-              value={v.readAloud.voice ?? "default"}
-              onValueChange={(voice) =>
-                update({ voice: { readAloud: { voice: voice === "default" ? null : voice } } })
-              }
-            >
-              <SelectTrigger size="sm" className="w-56" aria-label="Read-aloud voice">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="default">
-                  {cloudTts ? "Default voice" : "System default"}
-                </SelectItem>
-                {voiceOptions.slice(0, 60).map((vo) => (
-                  <SelectItem key={vo.id} value={vo.id}>
-                    {vo.label}
+        {localTtsEngine && (
+          <KokoroRows test={{ run: () => testVoice.mutate(), pending: testVoice.isPending }} />
+        )}
+        {!localTtsEngine && (
+          <SettingRow
+            label="Voice"
+            help={
+              cloudTts && !has("elevenlabs.apiKey")
+                ? "Add your ElevenLabs key below to load its voices."
+                : voices.error
+                  ? voices.error.message
+                  : undefined
+            }
+          >
+            <div className="flex items-center gap-2">
+              <Select
+                value={v.readAloud.voice ?? "default"}
+                onValueChange={(voice) =>
+                  update({ voice: { readAloud: { voice: voice === "default" ? null : voice } } })
+                }
+              >
+                <SelectTrigger size="sm" className="w-56" aria-label="Read-aloud voice">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="default">
+                    {cloudTts
+                      ? "Default voice"
+                      : systemVoice
+                        ? `System default (${systemVoice.label})`
+                        : "System default"}
                   </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={
-                (cloudTts ? !has("elevenlabs.apiKey") : !tts.supported) || testVoice.isPending
-              }
-              onClick={() => testVoice.mutate()}
-            >
-              <Volume2 /> Test
-            </Button>
-          </div>
-        </SettingRow>
+                  {voiceOptions.slice(0, 60).map((vo) => (
+                    <SelectItem key={vo.id} value={vo.id}>
+                      {vo.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={
+                  (cloudTts ? !has("elevenlabs.apiKey") : !tts.supported) || testVoice.isPending
+                }
+                onClick={() => testVoice.mutate()}
+              >
+                <Volume2 /> Test
+              </Button>
+            </div>
+          </SettingRow>
+        )}
         <SettingRow label="Only when the tab isn't focused">
           <Switch
             aria-label="Only when the tab isn't focused"
@@ -292,6 +316,8 @@ export function VoiceSettings() {
           <SecretField secret="elevenlabs.apiKey" label="ElevenLabs key" />
         </SettingRow>
       </SettingsSection>
+
+      <ManualReadAloudSection browserVoices={browserVoices} />
     </>
   );
 }

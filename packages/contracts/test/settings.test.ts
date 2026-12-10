@@ -100,6 +100,34 @@ describe("Settings.voice.readAloud.content", () => {
   });
 });
 
+describe("Settings.voice.manualReadAloud", () => {
+  it("defaults to on, 1x and skipping code, so settings files from before it still load", () => {
+    // A settings file written before the option existed, with finished-turn read-aloud off.
+    const old = Settings.parse({
+      voice: { readAloud: { enabled: false, engine: "browser", voice: null } },
+    });
+    expect(old.voice.manualReadAloud).toEqual({ enabled: true, rate: 1, skipCode: true });
+    expect(old.voice.readAloud.enabled).toBe(false);
+    expect(defaultSettings().voice.manualReadAloud.enabled).toBe(true);
+  });
+
+  it("round-trips its values and keeps the rate within 0.75x to 2x", () => {
+    const parsed = Settings.parse({
+      voice: { manualReadAloud: { enabled: false, rate: 1.5, skipCode: false } },
+    });
+    expect(Settings.parse(JSON.parse(JSON.stringify(parsed)))).toEqual(parsed);
+    expect(parsed.voice.manualReadAloud).toEqual({ enabled: false, rate: 1.5, skipCode: false });
+    expect(
+      Settings.parse({ voice: { manualReadAloud: { rate: 0.75 } } }).voice.manualReadAloud.rate,
+    ).toBe(0.75);
+    expect(
+      Settings.parse({ voice: { manualReadAloud: { rate: 2 } } }).voice.manualReadAloud.rate,
+    ).toBe(2);
+    expect(() => Settings.parse({ voice: { manualReadAloud: { rate: 0.5 } } })).toThrow();
+    expect(() => Settings.parse({ voice: { manualReadAloud: { rate: 2.5 } } })).toThrow();
+  });
+});
+
 describe("speechExcerpt", () => {
   it("keeps whole leading sentences that fit", () => {
     expect(speechExcerpt("One. Two is here! Three?", 20)).toBe("One. Two is here!");

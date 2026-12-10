@@ -154,3 +154,84 @@ export type LocalSttStatus = z.infer<typeof LocalSttStatus>;
  */
 export const LocalSttModelParams = z.object({ id: WhisperModelId });
 export type LocalSttModelParams = z.infer<typeof LocalSttModelParams>;
+
+// ---------------------------------------------------------------- local Kokoro (§11.3)
+
+/**
+ * Local Kokoro models CodeDen can download for reading aloud: Kokoro 82M v1.0 at full
+ * precision, or its int8-quantised export (a smaller download, slower on many desktop CPUs).
+ */
+export const KokoroModelId = z.enum(["kokoro-v1.0", "kokoro-v1.0-int8"]);
+export type KokoroModelId = z.infer<typeof KokoroModelId>;
+
+/** Sample rate of the audio local Kokoro streams (mono). */
+export const LOCAL_TTS_SAMPLE_RATE = 24_000;
+/** Longest text one `POST /api/tts/local` request synthesises. */
+export const LOCAL_TTS_MAX_CHARS = 2_000;
+/** Speech speed range Kokoro takes (1 is normal speed). */
+export const LOCAL_TTS_MIN_SPEED = 0.5;
+export const LOCAL_TTS_MAX_SPEED = 2;
+
+/** One Kokoro voice, with what it speaks for the picker. */
+export const LocalTtsVoice = z.object({
+  /** Kokoro's voice name, e.g. `af_heart`. */
+  id: z.string(),
+  /** e.g. `Heart`. */
+  name: z.string(),
+  /** BCP 47 tag of the accent, e.g. `en-US`. */
+  language: z.string(),
+  /** e.g. `English (US)`. */
+  languageLabel: z.string(),
+  gender: z.enum(["female", "male"]),
+  recommended: z.boolean(),
+});
+export type LocalTtsVoice = z.infer<typeof LocalTtsVoice>;
+
+/** One downloadable Kokoro model; the download fields cover every file it needs. */
+export const LocalTtsModel = z.object({
+  id: KokoroModelId,
+  label: z.string(),
+  hint: z.string(),
+  precision: z.enum(["fp32", "int8"]),
+  recommended: z.boolean(),
+  ...downloadFields,
+});
+export type LocalTtsModel = z.infer<typeof LocalTtsModel>;
+
+/** `GET /api/voice/tts-local`: local Kokoro text to speech on this machine. */
+export const LocalTtsStatus = z.object({
+  supported: z.boolean(),
+  platform: z.string(),
+  unsupportedReason: z.string().nullable(),
+  /** The speech runtime (sherpa-onnx with ONNX Runtime, CPU only). */
+  runtime: LocalSttRuntime,
+  models: z.array(LocalTtsModel),
+  /** Voices the installed text frontend can speak (English only). */
+  voices: z.array(LocalTtsVoice),
+  /** Folder holding the models. */
+  location: z.string(),
+  /** Bytes the runtime and every downloaded Kokoro file take on disk, partial files included. */
+  diskBytes: z.int().nonnegative(),
+  /** The model loaded in memory right now (it unloads after a few idle minutes). */
+  loaded: KokoroModelId.nullable(),
+});
+export type LocalTtsStatus = z.infer<typeof LocalTtsStatus>;
+
+export const LocalTtsModelParams = z.object({ id: KokoroModelId });
+export type LocalTtsModelParams = z.infer<typeof LocalTtsModelParams>;
+
+/**
+ * `POST /api/tts/local`: synthesise `text` with the Kokoro model chosen in Settings, on the
+ * CPU of the CodeDen server, never a cloud engine. The response streams as each sentence is
+ * ready: frames of a little-endian uint32 byte length followed by that many bytes of 16-bit
+ * little-endian mono PCM at `LOCAL_TTS_SAMPLE_RATE`. `quickStart` makes the first frame
+ * short, for the first chunk of a reading.
+ */
+export const LocalTtsRequest = z.object({
+  text: z.string().min(1).max(LOCAL_TTS_MAX_CHARS),
+  /** Defaults to `settings.voice.readAloud.local.voice`. */
+  voice: z.string().min(1).max(40).optional(),
+  speed: z.number().min(LOCAL_TTS_MIN_SPEED).max(LOCAL_TTS_MAX_SPEED).optional(),
+  quickStart: z.boolean().optional(),
+});
+export type LocalTtsRequest = z.infer<typeof LocalTtsRequest>;

@@ -12,6 +12,7 @@ import { mockBrowserApi } from "./browser";
 import { configContents, configFiles, mcpServers } from "./fixtures/config";
 import { mockHooksApi } from "./hooks";
 import { mockLocalStt } from "./local-stt";
+import { mockLocalTts } from "./local-tts";
 import { mockSkillsApi } from "./skills";
 import type { MockWorld } from "./world";
 
@@ -261,10 +262,15 @@ function mockImages(): ImagesApi {
 
 function mockVoice(): VoiceApi {
   const local = mockLocalStt();
+  const kokoro = mockLocalTts();
   return {
     localStatus: () => delay(local.status()),
     downloadLocalModel: (id) => delay(local.download(id)),
     deleteLocalModel: (id) => delay(local.remove(id)),
+    localTtsStatus: () => delay(kokoro.status()),
+    downloadLocalTtsModel: (id) => delay(kokoro.download(id)),
+    deleteLocalTtsModel: (id) => delay(kokoro.remove(id)),
+    localTts: (req) => delay(kokoro.speak(req.text), 150),
     voices: () =>
       delay({
         voices: [

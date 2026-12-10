@@ -40,12 +40,46 @@ export interface SpeechToText {
   stop(): void;
 }
 
+/** A voice the text-to-speech engine offers. */
+export interface TtsVoice {
+  id: string;
+  label: string;
+  lang: string;
+  /**
+   * The browser reports the voice as synthesised on this device (`localService`), not by a
+   * remote service. False when the browser says it is remote or does not say.
+   */
+  local: boolean;
+  /** The browser's default voice (what "System default" plays). */
+  isDefault: boolean;
+}
+
 export interface TextToSpeech {
   readonly supported: boolean;
-  /** `onEnd` runs once when the utterance finishes, fails or is cancelled. */
-  speak(text: string, opts?: { voice?: string | null; rate?: number; onEnd?: () => void }): void;
+  /**
+   * `onEnd` runs once when the utterance finishes, fails or is cancelled. `onError` runs
+   * before it when the utterance failed for a reason other than being cancelled or
+   * interrupted.
+   */
+  speak(
+    text: string,
+    opts?: {
+      voice?: string | null;
+      rate?: number;
+      onEnd?: () => void;
+      onError?: (error: string) => void;
+    },
+  ): void;
   cancel(): void;
-  voices(): { id: string; label: string; lang: string }[];
+  /** Pause the utterance being spoken; `resume` carries on from the same place. */
+  pause(): void;
+  resume(): void;
+  voices(): TtsVoice[];
+  /**
+   * The voices, waiting up to `timeoutMs` for the browser to load them (some browsers list
+   * none until their `voiceschanged` event).
+   */
+  loadVoices(timeoutMs?: number): Promise<TtsVoice[]>;
 }
 
 interface RecognitionResultList {
@@ -168,8 +202,22 @@ export function createBrowserStt(): SpeechToText {
   };
 }
 
-export function createBrowserTts(): TextToSpeech {
-  const synth = typeof window !== "undefined" ? window.speechSynthesis : undefined;
+/** Error codes a cancelled or replaced utterance reports; they are not failures. */
+const CANCEL_ERRORS = new Set(["interrupted", "canceled", "cancelled"]);
+
+export function createBrowserTts(
+  synth: SpeechSynthesis | undefined = typeof window !== "undefined"
+    ? window.speechSynthesis
+    : undefined,
+): TextToSpeech {
+  const list = (): TtsVoice[] =>
+    (synth?.getVoices() ?? []).map((v) => ({
+      id: v.voiceURI,
+      label: v.name,
+      lang: v.lang,
+      local: v.localService === true,
+      isDefault: v.default === true,
+    }));
   return {
     supported: Boolean(synth),
     speak(text, opts) {
@@ -181,10 +229,16 @@ export function createBrowserTts(): TextToSpeech {
       const u = new SpeechSynthesisUtterance(text);
       let ended = false;
       // Cancelling fires `error` ("interrupted") in some browsers and `end` in others.
-      u.onend = u.onerror = () => {
+      const finish = () => {
         if (ended) return;
         ended = true;
         opts?.onEnd?.();
+      };
+      u.onend = finish;
+      u.onerror = (e) => {
+        const code = (e as { error?: string } | undefined)?.error;
+        if (!ended && code && !CANCEL_ERRORS.has(code)) opts?.onError?.(code);
+        finish();
       };
       const voice = synth.getVoices().find((v) => v.voiceURI === opts?.voice);
       if (voice) u.voice = voice;
@@ -192,14 +246,30 @@ export function createBrowserTts(): TextToSpeech {
       synth.speak(u);
     },
     cancel() {
-      synth?.cancel();
+      if (!synth) return;
+      synth.cancel();
+      // A paused engine stays paused after cancel in some browsers, silencing the next speak.
+      if (synth.paused) synth.resume();
     },
-    voices() {
-      return (synth?.getVoices() ?? []).map((v) => ({
-        id: v.voiceURI,
-        label: v.name,
-        lang: v.lang,
-      }));
+    pause() {
+      synth?.pause();
+    },
+    resume() {
+      synth?.resume();
+    },
+    voices: list,
+    loadVoices(timeoutMs = 2_000) {
+      const now = list();
+      if (!synth || now.length > 0) return Promise.resolve(now);
+      return new Promise((resolve) => {
+        const done = () => {
+          clearTimeout(timer);
+          synth.removeEventListener?.("voiceschanged", done);
+          resolve(list());
+        };
+        const timer = setTimeout(done, timeoutMs);
+        synth.addEventListener?.("voiceschanged", done);
+      });
     },
   };
 }
