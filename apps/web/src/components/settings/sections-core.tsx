@@ -1,4 +1,4 @@
-import type { Role } from "@codeden/contracts";
+import { MAX_ATTACHMENT_LIMIT_MB, type Role } from "@codeden/contracts";
 import { ProviderMark } from "@/components/common/bits";
 import { NumberField } from "@/components/common/number-field";
 import { PickerFooterChoice } from "@/components/composer/model-picker/footer";
@@ -73,7 +73,10 @@ export function GeneralSettings() {
           />
         </SettingRow>
       </SettingsSection>
-      <SettingsSection title="Agent sessions" description="Keep agent sessions going on their own.">
+      <SettingsSection
+        title="Agent sessions"
+        description="Keep agent sessions going on their own, and set what you can attach."
+      >
         <SettingRow
           label="Pass on pull request feedback"
           help="Tell the agent when its pull request fails checks, gets review comments or conflicts."
@@ -92,6 +95,20 @@ export function GeneralSettings() {
           <Switch
             checked={settings.sessions.autoRetry}
             onCheckedChange={(v) => update({ sessions: { autoRetry: v } })}
+          />
+        </SettingRow>
+        <SettingRow
+          label="Attachment size limit"
+          help={`Largest file or image you can attach to a message, in MB (up to ${MAX_ATTACHMENT_LIMIT_MB}). Files are stored for the agent to open with its tools; a bigger limit doesn't give the model a bigger context.`}
+        >
+          <NumberField
+            min={1}
+            max={MAX_ATTACHMENT_LIMIT_MB}
+            aria-label="Attachment size limit in MB"
+            value={settings.attachments.maxFileMb}
+            onChange={(maxFileMb) => update({ attachments: { maxFileMb } })}
+            wrapperClassName="w-24"
+            className="h-8 text-xs"
           />
         </SettingRow>
       </SettingsSection>

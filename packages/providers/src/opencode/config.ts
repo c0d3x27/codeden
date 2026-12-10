@@ -1,3 +1,4 @@
+import { statSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import type { McpServerConfig, ReasoningEffort, UserInput } from "@codeden/contracts";
 import { ProviderSessionError } from "../adapter";
@@ -120,11 +121,62 @@ export interface OcPromptBody {
   delivery?: "steer" | "queue";
 }
 
-/** CodeDen input -> prompt body. Files and images go as `file://` or `data:` URIs. */
+/**
+ * Largest file attachment handed to OpenCode as a file part. OpenCode puts a file part's whole
+ * contents into the model's context, so anything bigger would crowd out or overflow it (a 1 MB
+ * log already fills a 64K-token context and forces a compaction that loses the file). Larger
+ * files stay where CodeDen stored them, and the message names their paths for the agent to open
+ * with its tools (read with an offset, grep, a shell command).
+ */
+export const OPENCODE_INLINE_FILE_MAX_BYTES = 64 * 1024;
+
+/**
+ * Largest image handed to OpenCode as a file part: OpenCode refuses any attachment over 20 MB
+ * ("Attachment exceeds the 20971520 byte limit"). A larger image is named by path instead, like
+ * a large file, so the turn still runs.
+ */
+export const OPENCODE_MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+
+/** A file's size in bytes, or undefined when it can't be read (OpenCode then reports it). */
+function sizeOf(path: string): number | undefined {
+  try {
+    return statSync(path).size;
+  } catch {
+    return undefined;
+  }
+}
+
+const mb = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+
+/**
+ * The lines that name attachments too large to hand over whole, appended to the message text;
+ * empty when there are none.
+ */
+export function largeAttachmentNote(paths: { path: string; size: number }[]): string {
+  if (paths.length === 0) return "";
+  const list = paths.map((p) => `- ${p.path} (${mb(p.size)})`).join("\n");
+  const intro =
+    "Attached files, too large to include in full. They are stored on disk: open them with " +
+    "your tools (read parts of them, search them, run commands on them) rather than reading " +
+    "them whole:";
+  return `\n\n${intro}\n${list}`;
+}
+
+/**
+ * CodeDen input -> prompt body. Files and images go as `file://` or `data:` URIs, except files
+ * over `OPENCODE_INLINE_FILE_MAX_BYTES` and images over `OPENCODE_MAX_ATTACHMENT_BYTES`, which
+ * the text names by path (`largeAttachmentNote`).
+ */
 export function toPromptBody(input: UserInput, delivery?: "steer" | "queue"): OcPromptBody {
   const files: { uri: string; name?: string }[] = [];
+  const large: { path: string; size: number }[] = [];
   for (const attachment of input.attachments) {
     if (attachment.type === "file") {
+      const size = sizeOf(attachment.path);
+      if (size !== undefined && size > OPENCODE_INLINE_FILE_MAX_BYTES) {
+        large.push({ path: attachment.path, size });
+        continue;
+      }
       files.push({
         uri: pathToFileURL(attachment.path).href,
         ...(attachment.name ? { name: attachment.name } : {}),
@@ -132,14 +184,20 @@ export function toPromptBody(input: UserInput, delivery?: "steer" | "queue"): Oc
       continue;
     }
     const source = attachment.source;
-    if (source.type === "path") files.push({ uri: pathToFileURL(source.path).href });
-    else if (source.type === "base64")
+    if (source.type === "path") {
+      const size = sizeOf(source.path);
+      if (size !== undefined && size > OPENCODE_MAX_ATTACHMENT_BYTES) {
+        large.push({ path: source.path, size });
+        continue;
+      }
+      files.push({ uri: pathToFileURL(source.path).href });
+    } else if (source.type === "base64")
       files.push({ uri: `data:${attachment.mediaType};base64,${source.data}` });
     else
       throw new Error("Artifact attachments must be resolved to a path or base64 before sending");
   }
   return {
-    text: input.text,
+    text: input.text + largeAttachmentNote(large),
     ...(files.length ? { files } : {}),
     ...(delivery ? { delivery } : {}),
   };

@@ -30,6 +30,14 @@ describe("file attachments", () => {
     });
   });
 
+  it("round-trips an image or a file named by its upload, and refuses an id that isn't one", () => {
+    const source = { type: "upload", uploadId: "0b6f2d4e-5c1a-4f3e-9d2b-7a8c9e0f1a2b" };
+    roundTrip(Attachment, { type: "file", path: "capture.pcap", source });
+    roundTrip(Attachment, { type: "image", mediaType: "image/png", source });
+    const bad = { type: "file", path: "a", source: { type: "upload", uploadId: "../x" } };
+    expect(Attachment.safeParse(bad).success).toBe(false);
+  });
+
   it("still parses a stored file with only a path", () => {
     const legacy = roundTrip(Attachment, { type: "file", path: "src/index.ts", name: "index.ts" });
     expect(legacy).toEqual({ type: "file", path: "src/index.ts", name: "index.ts" });

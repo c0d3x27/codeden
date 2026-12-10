@@ -1,4 +1,9 @@
-import { type Attachment, ImageMediaType, MAX_ATTACHMENT_BYTES } from "@codeden/contracts";
+import {
+  type Attachment,
+  type AttachmentUpload,
+  attachmentLimitBytes,
+  ImageMediaType,
+} from "@codeden/contracts";
 import { FileText, X } from "lucide-react";
 import type { ComposerAttachment } from "@/stores/composer";
 
@@ -6,8 +11,9 @@ let n = 0;
 const nextId = () => `att-${Date.now().toString(36)}-${n++}`;
 
 /**
- * Composer attachments as message input: images and files inline as base64. A file's `path` is
- * only its name; the server stores the bytes and gives the agent the stored file's path.
+ * Composer attachments as message input: each names the upload that holds its bytes. A file's
+ * `path` is only its name; the server stores the bytes and gives the agent the stored file's
+ * path.
  */
 export function toInputAttachments(attachments: ComposerAttachment[]): Attachment[] {
   return attachments.map((a) =>
@@ -16,47 +22,50 @@ export function toInputAttachments(attachments: ComposerAttachment[]): Attachmen
           type: "image",
           mediaType: a.mediaType,
           name: a.name,
-          source: { type: "base64", data: a.data },
+          source: { type: "upload", uploadId: a.uploadId },
         }
       : {
           type: "file",
           path: a.name,
           name: a.name,
           ...(a.mediaType ? { mediaType: a.mediaType } : {}),
-          source: { type: "base64", data: a.data },
+          source: { type: "upload", uploadId: a.uploadId },
         },
   );
 }
 
-/** A file's contents as a `data:` URL. */
-function readDataUrl(file: File): Promise<string> {
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(file);
-  });
-}
-
-/** The base64 part of a `data:` URL. */
-const base64Of = (dataUrl: string) => dataUrl.slice(dataUrl.indexOf(",") + 1);
-
 /**
- * Read dropped, pasted or picked files into composer attachments: images to show and send
- * inline, other files with their bytes for the server to store. Files over 20 MB (the server's
- * limit) are left out and named in `tooLarge`.
+ * Upload dropped, pasted or picked files and turn them into composer attachments: images to show
+ * and send, other files for the server to store for the agent. Each file streams from disk as
+ * it is, so its size doesn't matter to the browser's memory. Files over `limitMb` (the
+ * `attachments.maxFileMb` setting, which the server enforces too) are left out and named in
+ * `tooLarge`; files the upload failed for are named in `failed` with the reason.
  */
 export async function filesToAttachments(
   files: File[],
-): Promise<{ attachments: ComposerAttachment[]; tooLarge: string[] }> {
+  limitMb: number,
+  upload: (file: File) => Promise<AttachmentUpload>,
+): Promise<{
+  attachments: ComposerAttachment[];
+  tooLarge: string[];
+  failed: { name: string; message: string }[];
+}> {
   const attachments: ComposerAttachment[] = [];
   const tooLarge: string[] = [];
+  const failed: { name: string; message: string }[] = [];
   for (const file of files) {
-    if (file.size > MAX_ATTACHMENT_BYTES) {
-      tooLarge.push(file.name || "A pasted file");
+    const name = file.name || "A pasted file";
+    if (file.size > attachmentLimitBytes(limitMb)) {
+      tooLarge.push(name);
       continue;
     }
-    const dataUrl = await readDataUrl(file);
+    let uploaded: AttachmentUpload;
+    try {
+      uploaded = await upload(file);
+    } catch (e) {
+      failed.push({ name, message: (e as Error).message });
+      continue;
+    }
     const media = ImageMediaType.safeParse(file.type);
     if (media.success) {
       attachments.push({
@@ -64,8 +73,8 @@ export async function filesToAttachments(
         type: "image",
         name: file.name || "pasted-image.png",
         mediaType: media.data,
-        data: base64Of(dataUrl),
-        previewUrl: dataUrl,
+        uploadId: uploaded.uploadId,
+        previewUrl: URL.createObjectURL(file),
       });
     } else {
       attachments.push({
@@ -73,11 +82,11 @@ export async function filesToAttachments(
         type: "file",
         name: file.name || "attachment",
         ...(file.type ? { mediaType: file.type } : {}),
-        data: base64Of(dataUrl),
+        uploadId: uploaded.uploadId,
       });
     }
   }
-  return { attachments, tooLarge };
+  return { attachments, tooLarge, failed };
 }
 
 /** Thumbnails and file chips above the composer text. */

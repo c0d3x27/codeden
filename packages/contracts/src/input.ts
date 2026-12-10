@@ -1,10 +1,20 @@
 import { z } from "zod";
 import { Id } from "./common";
 
+/**
+ * A file the browser streamed to `POST /api/artifacts/uploads` before sending the message: the
+ * id that upload answered with. The server moves the staged file into the session's artifacts
+ * when the message arrives (each upload is used once), so stored input never carries it.
+ */
+export const UploadSource = z.object({ type: z.literal("upload"), uploadId: z.uuid() });
+export type UploadSource = z.infer<typeof UploadSource>;
+
 /** Where the bytes of an attachment come from. */
 export const AttachmentSource = z.discriminatedUnion("type", [
   /** Inline base64 data (pasted images). */
   z.object({ type: z.literal("base64"), data: z.base64() }),
+  /** A file uploaded on its own first (`UploadSource`). */
+  UploadSource,
   /** A file on the runner's filesystem. */
   z.object({ type: z.literal("path"), path: z.string().min(1) }),
   /** A stored CodeDen artifact (§6 `artifacts/`). */
@@ -12,16 +22,40 @@ export const AttachmentSource = z.discriminatedUnion("type", [
 ]);
 export type AttachmentSource = z.infer<typeof AttachmentSource>;
 
-/** Largest attachment, image or file, a message may carry: 20 MB of bytes (before base64). */
+/**
+ * Largest attachment CodeDen holds in memory whole: inline base64 bytes in a message (before
+ * base64), and the files CodeDen reads to share or attach for an agent. 20 MB. Files the user
+ * attaches in the app are uploaded on their own and streamed to disk instead, up to
+ * `attachments.maxFileMb` in the settings (`attachmentLimitBytes`).
+ */
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 
+/** The default size limit of one uploaded attachment, in MB (`attachments.maxFileMb`). */
+export const DEFAULT_ATTACHMENT_LIMIT_MB = 100;
+
+/** The highest size limit of one uploaded attachment that can be set, in MB. */
+export const MAX_ATTACHMENT_LIMIT_MB = 500;
+
+/** An attachment size limit in MB (1 MB = 1024 × 1024 bytes) as bytes. */
+export const attachmentLimitBytes = (mb: number) => mb * 1024 * 1024;
+
+/** What `POST /api/artifacts/uploads` answers: the staged file to name in a message. */
+export const AttachmentUpload = z.object({
+  uploadId: z.uuid(),
+  name: z.string(),
+  mediaType: z.string(),
+  sizeBytes: z.int().nonnegative(),
+});
+export type AttachmentUpload = z.infer<typeof AttachmentUpload>;
+
 /**
- * Where the bytes of a file attachment come from: inline base64 (a file the user attached in
- * the browser) or a stored CodeDen artifact (the same file once the server saved it). Never a
+ * Where the bytes of a file attachment come from: inline base64 or an upload (a file the user
+ * attached in the browser) or a stored CodeDen artifact (the same file once the server saved it). Never a
  * path: the server only writes the bytes it received, and never reads a file the browser names.
  */
 export const FileAttachmentSource = z.discriminatedUnion("type", [
   z.object({ type: z.literal("base64"), data: z.base64() }),
+  UploadSource,
   z.object({ type: z.literal("artifact"), artifactId: Id }),
 ]);
 export type FileAttachmentSource = z.infer<typeof FileAttachmentSource>;

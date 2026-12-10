@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import {
   type Artifact,
@@ -17,6 +17,7 @@ import type { EventStore } from "../events/store";
 import { safeFileName } from "./artifact-names";
 import { badRequest, notFound } from "./errors";
 import { realPathOf, resolveInside } from "./files/path-guard";
+import type { StagedUpload, UploadStore } from "./uploads";
 
 const EXTENSIONS: Record<string, string> = {
   "image/png": ".png",
@@ -30,7 +31,8 @@ const EXTENSIONS: Record<string, string> = {
 export { MAX_ATTACHMENT_BYTES };
 
 export interface SaveArtifactInput {
-  bytes: Buffer;
+  /** The file's bytes, or a staged upload whose file is moved into place (never copied). */
+  bytes: Buffer | StagedUpload;
   name: string;
   mediaType: string;
   kind: ArtifactKind;
@@ -56,8 +58,9 @@ function attachmentBytes(base64: string): Buffer {
   return bytes;
 }
 
-/** True for an attachment whose bytes came inline and still need storing. */
-const hasInlineBytes = (a: Attachment) => a.source?.type === "base64";
+/** True for an attachment whose bytes came inline or uploaded and still need storing. */
+const hasInlineBytes = (a: Attachment) =>
+  a.source?.type === "base64" || a.source?.type === "upload";
 
 /** True for an attachment that refers to a stored artifact the runner needs as a path. */
 const hasArtifact = (a: Attachment) => a.source?.type === "artifact";
@@ -68,6 +71,7 @@ export class ArtifactService {
     private readonly db: Db,
     private readonly store: EventStore,
     private readonly dir: string,
+    private readonly uploads?: UploadStore,
   ) {}
 
   save(input: SaveArtifactInput): Artifact {
@@ -79,15 +83,21 @@ export class ArtifactService {
         : `${folder}/${id}${EXTENSIONS[input.mediaType] ?? ""}`;
     const absolute = resolveInside(this.dir, relative);
     mkdirSync(dirname(absolute), { recursive: true });
-    writeFileSync(absolute, input.bytes, { flag: "wx" });
+    const staged = Buffer.isBuffer(input.bytes) ? undefined : input.bytes;
+    if (staged) moveStaged(staged.file, absolute);
+    else writeFileSync(absolute, input.bytes as Buffer, { flag: "wx" });
     const artifact: Artifact = {
       id,
       kind: input.kind,
       name: input.name,
       mediaType: input.mediaType,
       path: relative,
-      sizeBytes: input.bytes.length,
-      sha256: createHash("sha256").update(input.bytes).digest("hex"),
+      sizeBytes: staged ? staged.sizeBytes : (input.bytes as Buffer).length,
+      sha256: staged
+        ? staged.sha256
+        : createHash("sha256")
+            .update(input.bytes as Buffer)
+            .digest("hex"),
       projectId: input.projectId ?? null,
       sessionId: input.sessionId ?? null,
       threadId: null,
@@ -167,9 +177,9 @@ export class ArtifactService {
   }
 
   /**
-   * Store attachments that came with their bytes (base64: pasted images, files attached in the
-   * browser) as artifacts and point the attachment at the artifact, so large payloads never land
-   * in the event log and stored input (queued messages, pending starts, conflict records) never
+   * Store attachments that came with their bytes (base64, or an upload: images and files
+   * attached in the browser) as artifacts and point the attachment at the artifact, so large
+   * payloads never land in the event log and stored input (queued messages, pending starts, conflict records) never
    * carries a filesystem path. `resolveAttachments` turns the reference into a file path when
    * the input is handed to the runner. Input that belongs to no session yet (a conflicting
    * start) goes to the shared folder.
@@ -183,9 +193,29 @@ export class ArtifactService {
     owner: { sessionId: string | null; projectId: string | null },
   ): UserInput {
     if (!input.attachments.some(hasInlineBytes)) return input;
+    // Check everything before taking any upload, so a refused message consumes nothing: each
+    // upload named once and still staged whole, and inline bytes within their limit.
+    const inline = new Map<Attachment, Buffer>();
+    const named = new Set<string>();
+    for (const a of input.attachments) {
+      if (a.source?.type === "base64") inline.set(a, attachmentBytes(a.source.data));
+      if (a.source?.type !== "upload") continue;
+      const { uploadId } = a.source;
+      if (named.has(uploadId)) {
+        throw badRequest(`Upload ${uploadId} is attached more than once`, "duplicate_upload");
+      }
+      named.add(uploadId);
+      if (!this.uploads?.has(uploadId)) {
+        throw badRequest(
+          `No upload ${uploadId}; attach ${a.name ?? "the file"} again`,
+          "unknown_upload",
+        );
+      }
+    }
     const attachments = input.attachments.map((a): Attachment => {
-      if (a.source?.type !== "base64") return a;
-      const bytes = attachmentBytes(a.source.data);
+      if (a.source?.type !== "base64" && a.source?.type !== "upload") return a;
+      const bytes =
+        a.source.type === "upload" ? this.takeUpload(a.source.uploadId) : (inline.get(a) as Buffer);
       if (a.type === "image") {
         const artifact = this.save({
           bytes,
@@ -209,6 +239,12 @@ export class ArtifactService {
       return { ...a, path: lastSegment(artifact.path), source };
     });
     return { ...input, attachments };
+  }
+
+  /** A staged upload, taken once; refused when uploads aren't received here. */
+  private takeUpload(uploadId: string): StagedUpload {
+    if (!this.uploads) throw badRequest(`No upload ${uploadId}`, "unknown_upload");
+    return this.uploads.take(uploadId);
   }
 
   /**
@@ -295,6 +331,20 @@ export function sharedArtifactNotice(
       url: `/api/artifacts/${artifact.id}`,
     },
   };
+}
+
+/**
+ * Move a staged upload to `to`, which must not exist yet: a rename on the same volume (the
+ * uploads and artifacts folders sit side by side in the home), a copy only across volumes.
+ */
+function moveStaged(from: string, to: string): void {
+  try {
+    renameSync(from, to);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
+    copyFileSync(from, to);
+    rmSync(from, { force: true });
+  }
 }
 
 const caseInsensitive = process.platform === "win32" || process.platform === "darwin";

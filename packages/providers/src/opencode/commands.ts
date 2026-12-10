@@ -72,8 +72,10 @@ export function commandBody(
   route: Extract<OpenCodeRoute, { type: "command" }>,
   input: UserInput,
 ): { name: string; text: string; files?: OcPromptBody["files"] } {
-  const { files } = toPromptBody(input);
-  return { name: route.name, text: route.args, ...(files ? { files } : {}) };
+  const { text, files } = toPromptBody(input);
+  // Large attachments are named at the end of the text (`largeAttachmentNote`): keep that part.
+  const note = text.slice(input.text.length);
+  return { name: route.name, text: route.args + note, ...(files ? { files } : {}) };
 }
 
 /**

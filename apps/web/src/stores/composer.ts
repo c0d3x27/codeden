@@ -2,14 +2,18 @@ import type { AutonomyLevel, ImageMediaType, ReasoningEffort } from "@codeden/co
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
+/**
+ * A file attached in the composer. Its bytes were uploaded when it was attached (streamed, never
+ * held as base64); the message names the upload by `uploadId`.
+ */
 export type ComposerAttachment =
   | {
       id: string;
       type: "image";
       name: string;
       mediaType: ImageMediaType;
-      /** base64 without the data: prefix. */
-      data: string;
+      uploadId: string;
+      /** An object URL of the local file, for the thumbnail. */
       previewUrl: string;
     }
   | {
@@ -18,8 +22,7 @@ export type ComposerAttachment =
       name: string;
       /** The browser's type for the file; absent when it doesn't know one. */
       mediaType?: string;
-      /** base64 without the data: prefix: the server stores the bytes for the agent. */
-      data: string;
+      uploadId: string;
     };
 
 export interface Draft {
@@ -60,8 +63,8 @@ export const newSessionDraftKey = (projectId: string) => `${NEW_SESSION_PREFIX}$
 
 /**
  * What survives a reload: the text of New session drafts, so a task written before leaving is
- * still there. Attachments (pasted images can be megabytes of base64) and session drafts stay
- * in memory only.
+ * still there. Attachments (uploads the server drops after a day) and session drafts stay in
+ * memory only.
  */
 export function persistedDrafts(drafts: Record<string, Draft>): Record<string, Draft> {
   return Object.fromEntries(
@@ -69,6 +72,13 @@ export function persistedDrafts(drafts: Record<string, Draft>): Record<string, D
       .filter(([key, d]) => key.startsWith(NEW_SESSION_PREFIX) && d.text.length > 0)
       .map(([key, d]) => [key, { text: d.text, attachments: [] }]),
   );
+}
+
+/** Let go of the local files behind image thumbnails that leave the composer. */
+function releasePreviews(attachments: ComposerAttachment[]): void {
+  for (const a of attachments) {
+    if (a.type === "image" && a.previewUrl.startsWith("blob:")) URL.revokeObjectURL(a.previewUrl);
+  }
 }
 
 /** Composer drafts and per-session turn options (provider, model, effort, autonomy). */
@@ -95,6 +105,7 @@ export const useComposerStore = create<ComposerState>()(
       removeAttachment: (sessionId, id) =>
         set((s) => {
           const d = getDraft(s, sessionId);
+          releasePreviews(d.attachments.filter((a) => a.id === id));
           return {
             drafts: {
               ...s.drafts,
@@ -102,7 +113,11 @@ export const useComposerStore = create<ComposerState>()(
             },
           };
         }),
-      clear: (sessionId) => set((s) => ({ drafts: { ...s.drafts, [sessionId]: empty } })),
+      clear: (sessionId) =>
+        set((s) => {
+          releasePreviews(getDraft(s, sessionId).attachments);
+          return { drafts: { ...s.drafts, [sessionId]: empty } };
+        }),
       setOptions: (sessionId, options, fallback) =>
         set((s) => ({
           options: {
