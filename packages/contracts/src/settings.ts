@@ -2,7 +2,7 @@ import { z } from "zod";
 import { AutonomyLevel, ProviderId, QuietHours, ReasoningEffort } from "./common";
 import { TokenSaverSettings } from "./token-saver";
 import { UpdateMode } from "./updates";
-import { DictationEngine, WhisperModelId } from "./voice-api";
+import { DictationEngine, KokoroModelId, WhisperModelId } from "./voice-api";
 
 /** `auto` lets CodeDen pick the first ready provider (Claude, then Codex, then OpenCode). */
 export const ProviderChoice = z.union([z.literal("auto"), ProviderId]);
@@ -26,6 +26,9 @@ export type ReadAloudContent = z.infer<typeof ReadAloudContent>;
 export const READ_ALOUD_SUMMARY_MAX_CHARS = 220;
 /** Safety cap on `full` read-aloud (roughly five minutes of speech). */
 export const READ_ALOUD_FULL_MAX_CHARS = 5_000;
+/** Speech rates offered for reading a message aloud on demand (§11.3). */
+export const MANUAL_READ_ALOUD_MIN_RATE = 0.75;
+export const MANUAL_READ_ALOUD_MAX_RATE = 2;
 
 /**
  * Cut already-plain text to whole sentences within `maxChars`: as many leading sentences as fit,
@@ -204,8 +207,20 @@ export const Settings = z.object({
       readAloud: z
         .object({
           enabled: z.boolean().default(false),
-          engine: z.enum(["browser", "elevenlabs"]).default("browser"),
+          /**
+           * `browser`: the browser's speech voices; `local`: Kokoro running on the CodeDen
+           * server's CPU (downloaded on demand, offline); `elevenlabs`: the cloud proxy.
+           */
+          engine: z.enum(["browser", "local", "elevenlabs"]).default("browser"),
+          /** Browser or ElevenLabs voice id (Kokoro keeps its own in `local.voice`). */
           voice: z.string().nullable().default(null),
+          /** Local Kokoro (§11.3): which downloaded model and voice read aloud. */
+          local: z
+            .object({
+              model: KokoroModelId.default("kokoro-v1.0"),
+              voice: z.string().min(1).max(40).default("af_heart"),
+            })
+            .prefault({}),
           /** What gets read when a turn finishes (§11.3); see `ReadAloudContent`. */
           content: ReadAloudContent.default("summary"),
           /**
@@ -215,6 +230,24 @@ export const Settings = z.object({
           announceSpeaker: z.boolean().default(true),
           onlyWhenUnfocused: z.boolean().default(false),
           quietHours: QuietHours.nullable().default(null),
+        })
+        .prefault({}),
+      /**
+       * Reading one assistant message aloud on demand, from its Read aloud action (§11.3).
+       * Independent of `readAloud.enabled`: it always speaks the whole message (chunked, never
+       * capped or summarised) with local Kokoro or a verified on-device browser voice, never a cloud engine.
+       */
+      manualReadAloud: z
+        .object({
+          enabled: z.boolean().default(true),
+          /** Speech rate, 1 is normal speed. */
+          rate: z
+            .number()
+            .min(MANUAL_READ_ALOUD_MIN_RATE)
+            .max(MANUAL_READ_ALOUD_MAX_RATE)
+            .default(1),
+          /** Leave fenced code blocks out of what is read. */
+          skipCode: z.boolean().default(true),
         })
         .prefault({}),
     })

@@ -1,6 +1,9 @@
 import type { Settings } from "@codeden/contracts";
 import type { CodeDenClient } from "@/lib/api";
 import { tts } from "./engines";
+import { localTts } from "./local-tts";
+import { systemDefaultVoice } from "./local-voice";
+import { chunkSpeech } from "./manual-speech-text";
 import { SpeechQueue } from "./speech-queue";
 
 let current: HTMLAudioElement | null = null;
@@ -25,6 +28,7 @@ function settle(): void {
 export function cancelSpeech(): void {
   stopAudio();
   tts.cancel();
+  localTts.cancel();
   settle();
 }
 
@@ -36,8 +40,9 @@ export const speechQueue = new SpeechQueue({ stopAudio: cancelSpeech });
 
 /**
  * Speak `text` now with the read-aloud engine from Settings (§11.3): the browser's
- * `speechSynthesis` by default, or ElevenLabs through the server's `/api/tts` proxy (the key
- * never reaches the browser). Replaces anything playing; resolves when playback ends or is
+ * `speechSynthesis` by default, Kokoro on the CodeDen server's CPU (`local`, streamed chunk by
+ * chunk), or ElevenLabs through the server's `/api/tts` proxy (the key never reaches the
+ * browser). Replaces anything playing; resolves when playback ends or is
  * stopped. Finished turns go through `speechQueue` rather than calling this directly.
  * `voice` overrides the configured voice.
  */
@@ -57,8 +62,37 @@ export async function speak(
   const end = () => {
     if (finish === mine) settle();
   };
+  if (ra.engine === "local") {
+    localTts.connect((req, signal) => client.voice.localTts(req, signal));
+    const chunks = chunkSpeech([text]);
+    const voiceId = opts.voice ?? ra.local.voice;
+    for (const [index, chunk] of chunks.entries()) {
+      // Stopped, or replaced by another reading.
+      if (finish !== mine) return;
+      const failed = await new Promise<string | null>((resolve) => {
+        let error: string | null = null;
+        localTts.speak(chunk, {
+          voice: voiceId,
+          onError: (e) => {
+            error = e;
+          },
+          onEnd: () => resolve(error),
+        });
+        // The next chunk is synthesised while this one plays.
+        const next = chunks[index + 1];
+        if (next) localTts.prepare(next, { voice: voiceId });
+      });
+      if (failed) {
+        end();
+        throw new Error(failed);
+      }
+    }
+    end();
+    return done;
+  }
   if (ra.engine !== "elevenlabs") {
-    tts.speak(text, { voice, onEnd: end });
+    // "System default" is the same voice Read aloud uses: in the browser's language.
+    tts.speak(text, { voice: voice ?? systemDefaultVoice(tts.voices())?.id, onEnd: end });
     return done;
   }
   const audio = await client.voice.tts({ text: text.slice(0, 5_000), voiceId: voice ?? undefined });

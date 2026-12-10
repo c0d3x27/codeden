@@ -15,6 +15,7 @@ import { onLiveEvent } from "@/lib/realtime";
 import { type TranscriptState, transcriptFromSnapshot } from "@/lib/transcript/reducer";
 import { finalAssistantText } from "@/lib/transcript/timeline";
 import { useVoiceStore } from "@/stores/voice";
+import { localTts } from "./local-tts";
 import { speak, speechQueue } from "./speak";
 import { speakerName, withSpeaker } from "./speaker";
 import type { SpeechQueue } from "./speech-queue";
@@ -71,6 +72,8 @@ export function startReadAloud(
   queryClient: QueryClient,
   queue: SpeechQueue = speechQueue,
 ): () => void {
+  // On-demand reading with Kokoro asks this server for its audio.
+  localTts.connect((req, signal) => client.voice.localTts(req, signal));
   const statuses = new Map<string, SessionStatus>();
   const seed = queryClient.getQueryData<Snapshot>(snapshotKey);
   for (const s of seed?.sessions ?? []) statuses.set(s.id, s.status);

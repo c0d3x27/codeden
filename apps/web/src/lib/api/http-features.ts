@@ -17,6 +17,7 @@ import {
   ImageTestResponse,
   LoadedAgentConfig,
   LocalSttStatus,
+  LocalTtsStatus,
   McpServerListResponse,
   McpServerTestResult,
   McpServerWriteResponse,
@@ -160,6 +161,21 @@ export function httpVoiceApi(http: Fetcher): VoiceApi {
       http.call("DELETE", `/voice/local/models/${enc(id)}`, undefined, (v) =>
         LocalSttStatus.parse(v),
       ),
+    localTtsStatus: () => http.get("/voice/tts-local", (v) => LocalTtsStatus.parse(v)),
+    downloadLocalTtsModel: (id) =>
+      http.post(`/voice/tts-local/models/${enc(id)}/download`, undefined, (v) =>
+        LocalTtsStatus.parse(v),
+      ),
+    deleteLocalTtsModel: (id) =>
+      http.call("DELETE", `/voice/tts-local/models/${enc(id)}`, undefined, (v) =>
+        LocalTtsStatus.parse(v),
+      ),
+    localTts: (req, signal) =>
+      http.raw("POST", "/tts/local", {
+        body: JSON.stringify(req),
+        contentType: "application/json",
+        signal,
+      }),
   };
 }
 

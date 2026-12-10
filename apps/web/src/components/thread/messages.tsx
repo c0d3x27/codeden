@@ -1,4 +1,4 @@
-import { type Attachment, type ItemOf, splitSender } from "@codeden/contracts";
+import { type Attachment, defaultSettings, type ItemOf, splitSender } from "@codeden/contracts";
 import { Copy, FileText } from "lucide-react";
 import { useMemo } from "react";
 import { ImageGallery, ImageThumbnail } from "@/components/common/image-viewer";
@@ -6,9 +6,15 @@ import { useClient } from "@/lib/api";
 import { attachmentGallery } from "@/lib/attachments";
 import { copyWithFeedback } from "@/lib/copy";
 import { foldDigest } from "@/lib/orchestration";
+import { useSnapshotData } from "@/lib/queries";
+import { cn } from "@/lib/utils";
+import { hasSpeakableText } from "@/lib/voice/manual-speech-text";
 import { DigestDisclosure, WakeLine } from "./digest-fold";
 import { Markdown } from "./markdown";
+import { ReadAloudAction, useReadingThis } from "./read-aloud-action";
 import { SenderMessage } from "./sender-message";
+
+const MANUAL_DEFAULTS = defaultSettings().voice.manualReadAloud;
 
 /** A file (or an image shown by name): long names are cut with an ellipsis, full on hover. */
 function FileChip({ label }: { label: string }) {
@@ -111,7 +117,11 @@ export function UserMessage({ item }: { item: ItemOf<"user_message"> }) {
   );
 }
 
-/** Assistant message: plain markdown, no bubble, with a hover copy action. */
+/**
+ * Assistant message: plain markdown, no bubble, with hover actions: Copy, and Read aloud when
+ * the message has something to read (§11.3). While the message is being read its actions stay
+ * visible, so it is clear which one is playing.
+ */
 export function AssistantMessage({
   item,
   streaming,
@@ -119,17 +129,31 @@ export function AssistantMessage({
   item: ItemOf<"assistant_message">;
   streaming: boolean;
 }) {
+  const manual = useSnapshotData((s) => s.settings.voice.manualReadAloud, MANUAL_DEFAULTS);
+  const reading = useReadingThis(item.id);
+  const speakable = useMemo(
+    () => manual.enabled && hasSpeakableText(item.text, manual.skipCode),
+    [item.text, manual.enabled, manual.skipCode],
+  );
   return (
     <div className="group relative">
       <Markdown streaming={streaming}>{item.text}</Markdown>
       {!streaming && item.text && (
-        <button
-          type="button"
-          className="absolute -bottom-5 left-0 flex items-center gap-1 text-3xs text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:text-foreground touch:opacity-100"
-          onClick={() => void copyWithFeedback(item.text, "Copied message")}
+        <div
+          className={cn(
+            "absolute -bottom-5 left-0 flex items-center gap-3 transition-opacity group-hover:opacity-100 focus-within:opacity-100 touch:opacity-100",
+            reading ? "opacity-100" : "opacity-0",
+          )}
         >
-          <Copy className="size-3" /> Copy
-        </button>
+          <button
+            type="button"
+            className="flex items-center gap-1 text-3xs text-muted-foreground hover:text-foreground"
+            onClick={() => void copyWithFeedback(item.text, "Copied message")}
+          >
+            <Copy className="size-3" /> Copy
+          </button>
+          {(speakable || reading) && <ReadAloudAction messageId={item.id} text={item.text} />}
+        </div>
       )}
     </div>
   );
