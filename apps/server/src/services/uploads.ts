@@ -1,13 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import {
-  createWriteStream,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-} from "node:fs";
+import { createWriteStream, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Transform } from "node:stream";
@@ -98,6 +90,26 @@ export class UploadStore {
    * it again (the caller moves the file). Refuses an id it doesn't hold.
    */
   take(uploadId: string): StagedUpload {
+    const staged = this.staged(uploadId);
+    rmSync(`${staged.file}.json`, { force: true });
+    return staged;
+  }
+
+  /**
+   * True while `uploadId` is staged, not taken yet, and its file is whole (the size its record
+   * names), so a `take` of it will succeed.
+   */
+  has(uploadId: string): boolean {
+    try {
+      this.staged(uploadId);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** The staged upload `uploadId`, left in place. Refuses an id it doesn't hold. */
+  private staged(uploadId: string): StagedUpload {
     const id = z.uuid().safeParse(uploadId);
     const file = id.success ? join(this.dir, id.data) : "";
     let meta: z.infer<typeof Meta> | undefined;
@@ -110,14 +122,7 @@ export class UploadStore {
     if (!id.success || !meta || meta.uploadId !== id.data) {
       throw badRequest(`No upload ${uploadId}; attach the file again`, "unknown_upload");
     }
-    rmSync(`${file}.json`, { force: true });
     return { ...meta, file };
-  }
-
-  /** True while `uploadId` is staged and not taken yet. */
-  has(uploadId: string): boolean {
-    const id = z.uuid().safeParse(uploadId);
-    return id.success && existsSync(join(this.dir, `${id.data}.json`));
   }
 
   /** Remove uploads no message took within `UPLOAD_TTL_MS`. */

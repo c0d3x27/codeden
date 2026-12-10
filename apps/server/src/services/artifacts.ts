@@ -193,11 +193,21 @@ export class ArtifactService {
     owner: { sessionId: string | null; projectId: string | null },
   ): UserInput {
     if (!input.attachments.some(hasInlineBytes)) return input;
-    // Every upload must still be there before any is taken, so a message isn't half stored.
+    // Check everything before taking any upload, so a refused message consumes nothing: each
+    // upload named once and still staged whole, and inline bytes within their limit.
+    const inline = new Map<Attachment, Buffer>();
+    const named = new Set<string>();
     for (const a of input.attachments) {
-      if (a.source?.type === "upload" && !this.uploads?.has(a.source.uploadId)) {
+      if (a.source?.type === "base64") inline.set(a, attachmentBytes(a.source.data));
+      if (a.source?.type !== "upload") continue;
+      const { uploadId } = a.source;
+      if (named.has(uploadId)) {
+        throw badRequest(`Upload ${uploadId} is attached more than once`, "duplicate_upload");
+      }
+      named.add(uploadId);
+      if (!this.uploads?.has(uploadId)) {
         throw badRequest(
-          `No upload ${a.source.uploadId}; attach ${a.name ?? "the file"} again`,
+          `No upload ${uploadId}; attach ${a.name ?? "the file"} again`,
           "unknown_upload",
         );
       }
@@ -205,9 +215,7 @@ export class ArtifactService {
     const attachments = input.attachments.map((a): Attachment => {
       if (a.source?.type !== "base64" && a.source?.type !== "upload") return a;
       const bytes =
-        a.source.type === "upload"
-          ? this.takeUpload(a.source.uploadId)
-          : attachmentBytes(a.source.data);
+        a.source.type === "upload" ? this.takeUpload(a.source.uploadId) : (inline.get(a) as Buffer);
       if (a.type === "image") {
         const artifact = this.save({
           bytes,

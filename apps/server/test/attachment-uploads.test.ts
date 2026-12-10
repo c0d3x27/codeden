@@ -1,5 +1,13 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, utimesSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -144,6 +152,65 @@ describe("attachment uploads", () => {
   it("refuses unknown or malformed upload ids", () => {
     expect(() => uploads.take("not-a-uuid")).toThrow(/No upload/);
     expect(() => uploads.take("0b6f2d4e-5c1a-4f3e-9d2b-7a8c9e0f1a2b")).toThrow(/No upload/);
+  });
+
+  it("refuses a message that would half store its uploads, and consumes none of them", async () => {
+    const stage = (text: string) =>
+      uploads.receive(
+        Readable.from([Buffer.from(text)]),
+        { name: `${text}.txt`, mediaType: "text/plain" },
+        limit(1),
+      );
+    const file = (uploadId: string, name = "a.txt") => ({
+      type: "file" as const,
+      path: name,
+      name,
+      source: { type: "upload" as const, uploadId },
+    });
+    const send = (...attachments: UserInput["attachments"]) =>
+      artifacts.externalizeAttachments({ text: "", attachments }, owner);
+    const first = await stage("first");
+    const second = await stage("second");
+    const staged = readdirSync(uploadsDir).sort();
+    const nothingTaken = () => {
+      expect(readdirSync(uploadsDir).sort()).toEqual(staged);
+      expect(artifacts.list({ sessionId: "s1" })).toEqual([]);
+    };
+
+    // The same upload twice.
+    expect(() => send(file(first.uploadId), file(first.uploadId, "b.txt"))).toThrow(
+      expect.objectContaining({ code: "duplicate_upload" }),
+    );
+    nothingTaken();
+    // A good upload, then one that isn't staged.
+    expect(() => send(file(first.uploadId), file("0b6f2d4e-5c1a-4f3e-9d2b-7a8c9e0f1a2b"))).toThrow(
+      /No upload/,
+    );
+    nothingTaken();
+    // A good upload, then inline bytes over their limit.
+    const tooBig = Buffer.alloc(20 * 1024 * 1024 + 1).toString("base64");
+    expect(() =>
+      send(file(first.uploadId), {
+        type: "file",
+        path: "big.bin",
+        source: { type: "base64", data: tooBig },
+      }),
+    ).toThrow(/larger than 20 MB/);
+    nothingTaken();
+    // A good upload, then one whose staged file is missing or cut short.
+    const secondFile = join(uploadsDir, second.uploadId);
+    writeFileSync(secondFile, "sec");
+    expect(() => send(file(first.uploadId), file(second.uploadId))).toThrow(/No upload/);
+    nothingTaken();
+    rmSync(secondFile);
+    expect(() => send(file(first.uploadId), file(second.uploadId))).toThrow(/No upload/);
+    expect(artifacts.list({ sessionId: "s1" })).toEqual([]);
+    expect(uploads.has(first.uploadId)).toBe(true);
+
+    // The good upload is still there for a message that names it properly.
+    const stored = send(file(first.uploadId));
+    expect(stored.attachments[0]?.source?.type).toBe("artifact");
+    expect(artifacts.list({ sessionId: "s1" })).toHaveLength(1);
   });
 
   it("removes uploads no message took within a day", async () => {
