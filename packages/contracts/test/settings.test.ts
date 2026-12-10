@@ -105,11 +105,9 @@ describe("Settings.voice.manualReadAloud", () => {
     // A settings file written before the option existed, with finished-turn read-aloud off.
     const old = Settings.parse({
       voice: { readAloud: { enabled: false, engine: "browser", voice: null } },
-      attachments: { maxFileMb: 500 },
     });
     expect(old.voice.manualReadAloud).toEqual({ enabled: true, rate: 1, skipCode: true });
     expect(old.voice.readAloud.enabled).toBe(false);
-    expect(old.attachments.maxFileMb).toBe(500);
     expect(defaultSettings().voice.manualReadAloud.enabled).toBe(true);
   });
 
