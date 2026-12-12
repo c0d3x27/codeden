@@ -16,6 +16,7 @@ import {
   type InboxItem,
   type InboxItemKind,
   InboxSettlement,
+  inboxBulkDismissable,
   inboxRestorable,
   inboxWaitsOnYou,
   ListSessionsQuery,
@@ -142,6 +143,31 @@ describe("api schemas", () => {
     // High priority but the factory's own activity, or low priority for a person: notices.
     expect(inboxWaitsOnYou(item("message", { priority: "high", notify: "factory" }))).toBe(false);
     expect(inboxWaitsOnYou(item("message", { priority: "low", notify: "needs_you" }))).toBe(false);
+  });
+
+  it("dismisses picked high-priority items, never ones that need an answer (#733)", () => {
+    const item = (kind: InboxItemKind, extra: Partial<InboxItem> = {}) => ({
+      ...sampleInboxItem,
+      kind,
+      priority: "normal" as const,
+      notify: "factory" as const,
+      ...extra,
+    });
+    const stuck = item("message", { priority: "high", notify: "needs_you" });
+    expect(inboxBulkDismissable(stuck, false)).toBe(false);
+    expect(inboxBulkDismissable(stuck, true)).toBe(true);
+    expect(inboxBulkDismissable(item("run_failed"), false)).toBe(true);
+    for (const kind of ["question", "approval", "triage", "conflict"] as const) {
+      expect(inboxBulkDismissable(item(kind), true), kind).toBe(false);
+    }
+    // Undo reopens a picked one, as it was closed.
+    const closed = { ...stuck, status: "dismissed" as const, resolvedAt: stuck.createdAt };
+    expect(inboxRestorable({ ...closed, resolution: { bulk: true, picked: true } })).toBe(true);
+    expect(inboxRestorable({ ...closed, resolution: { bulk: true } })).toBe(false);
+    // Only ids can be picked.
+    expect(roundTrip(DismissInboxRequest, { ids: ["a"], picked: true }).picked).toBe(true);
+    expect(roundTrip(DismissInboxRequest, { ids: ["a"] }).picked).toBe(false);
+    expect(DismissInboxRequest.safeParse({ filter: {}, picked: true }).success).toBe(false);
   });
 
   it("restores bulk dismissals and the PM's resolutions, nothing else (#673)", () => {
@@ -520,6 +546,8 @@ describe("api schemas", () => {
       items: [],
     });
     roundTrip(UiServerMessage, { type: "hello", protocolVersion: 1, serverVersion: "0", seq: 0 });
+    roundTrip(UiServerMessage, { type: "browser", sessionId: "s1", acting: true });
+    expect(UiServerMessage.safeParse({ type: "browser", sessionId: "s1" }).success).toBe(false);
   });
 
   it("defaults setup to not completed", () => {

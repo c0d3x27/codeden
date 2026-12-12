@@ -82,6 +82,27 @@ export function modelStatusText(status: LocalSttStatus, model: LocalSttModel): s
   return `Not downloaded · ${formatBytes(model.totalBytes + runtime)} download${resume}`;
 }
 
+/** Above this a phrase takes noticeably long to come back. */
+const SLOW_MS = 1_500;
+
+/**
+ * Where an installed model runs and how fast, e.g. `Runs on NVIDIA GeForce RTX 5090 · about
+ * 0.1 s per phrase`, or null before it has been checked.
+ */
+export function modelRunsOnText(model: LocalSttModel): string | null {
+  if (model.checking) return "Checking the graphics card…";
+  const p = model.performance;
+  if (!p) return null;
+  const where =
+    p.processor === "gpu"
+      ? `Runs on ${p.device ?? "the graphics card"}`
+      : `Runs on the processor${p.reason ? ` (${p.reason})` : ""}`;
+  if (p.testMs === null) return where;
+  const seconds = Math.max(0.1, Math.round(p.testMs / 100) / 10);
+  const slow = p.testMs > SLOW_MS ? " · slow here, a smaller model is faster" : "";
+  return `${where} · about ${seconds} s per phrase${slow}`;
+}
+
 /** The model picker: name, download size, speed and accuracy hint, and whether it is on disk. */
 export function WhisperModelSelect({
   status,
@@ -134,6 +155,7 @@ export function WhisperModelStatus({
     return <div className="text-2xs text-muted-foreground">Checking local Whisper…</div>;
   }
   const downloading = model.state === "downloading";
+  const runsOn = model.state === "installed" ? modelRunsOnText(model) : null;
   const progress =
     status.runtime.state === "downloading"
       ? percent(status.runtime.receivedBytes, status.runtime.totalBytes)
@@ -154,6 +176,11 @@ export function WhisperModelStatus({
         >
           {modelStatusText(status, model)}
         </div>
+        {runsOn && (
+          <div className="mt-0.5 truncate text-2xs text-muted-foreground" title={runsOn}>
+            {runsOn}
+          </div>
+        )}
         {downloading && (
           <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-muted">
             <div

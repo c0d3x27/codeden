@@ -167,6 +167,8 @@ export class DesktopApp {
       browser: this.browser.browsers,
     });
     this.exposeForTests();
+    // The loading screen first, so the window opens at once while the server starts.
+    void this.window.showBootPage();
     await this.open();
   }
 

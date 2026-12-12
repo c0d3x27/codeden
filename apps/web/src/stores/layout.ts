@@ -9,6 +9,9 @@ export const DRAWER = { min: 140, max: 600, default: 260 } as const;
 
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 
+/** How many sessions `browserShownFor` remembers. */
+const BROWSER_SHOWN_MAX = 200;
+
 interface LayoutState {
   sidebarWidth: number;
   sidebarCollapsed: boolean;
@@ -30,6 +33,18 @@ interface LayoutState {
   expandedProjects: Record<string, boolean>;
   /** The System usage strip at the foot of the right panel. */
   systemUsageVisible: boolean;
+  /**
+   * Set when the right panel opens from closed, so it slides in (and not when the page loads
+   * with it open). The panel clears it once it has mounted. Not persisted.
+   */
+  rightSlideIn: boolean;
+  /**
+   * Sessions whose browser panel already opened by itself when an agent first used the browser
+   * (newest last), so it never pops up again after the user closes it.
+   */
+  browserShownFor: string[];
+  /** Open the right panel on the Browser tab, once per session. Returns whether it did. */
+  showBrowserOnce: (sessionId: string) => boolean;
   setSystemUsageVisible: (visible: boolean) => void;
   setSidebarWidth: (w: number) => void;
   toggleSidebar: () => void;
@@ -45,7 +60,7 @@ interface LayoutState {
 /** Shell layout: panel sizes, open state and tabs. Persisted per browser. */
 export const useLayoutStore = create<LayoutState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       sidebarWidth: SIDEBAR.default,
       sidebarCollapsed: false,
       rightOpen: true,
@@ -57,6 +72,8 @@ export const useLayoutStore = create<LayoutState>()(
       drawerHeight: DRAWER.default,
       expandedProjects: { "p-storefront": true, "p-billing": true },
       systemUsageVisible: true,
+      rightSlideIn: false,
+      browserShownFor: [],
       setSystemUsageVisible: (visible) => set({ systemUsageVisible: visible }),
       setSidebarWidth: (w) => set({ sidebarWidth: clamp(w, SIDEBAR.min, SIDEBAR.max) }),
       toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
@@ -64,16 +81,31 @@ export const useLayoutStore = create<LayoutState>()(
       toggleRight: (open) =>
         set((s) => {
           const next = open ?? !s.rightOpen;
-          return { rightOpen: next, rightSheetOpen: next };
+          return { rightOpen: next, rightSheetOpen: next, rightSlideIn: next && !s.rightOpen };
         }),
-      openRightTab: (tab) => set({ rightTab: tab, rightOpen: true, rightSheetOpen: true }),
+      openRightTab: (tab) =>
+        set((s) => ({
+          rightTab: tab,
+          rightOpen: true,
+          rightSheetOpen: true,
+          rightSlideIn: !s.rightOpen,
+        })),
       openChildThread: (sessionId, threadId, focusItemId) =>
-        set({
+        set((s) => ({
           childThread: { sessionId, threadId, ...(focusItemId ? { focusItemId } : {}) },
           rightTab: "thread",
           rightOpen: true,
           rightSheetOpen: true,
-        }),
+          rightSlideIn: !s.rightOpen,
+        })),
+      showBrowserOnce: (sessionId) => {
+        if (get().browserShownFor.includes(sessionId)) return false;
+        get().openRightTab("browser");
+        set((s) => ({
+          browserShownFor: [...s.browserShownFor, sessionId].slice(-BROWSER_SHOWN_MAX),
+        }));
+        return true;
+      },
       setDrawerHeight: (h) => set({ drawerHeight: clamp(h, DRAWER.min, DRAWER.max) }),
       toggleDrawer: (open) => set((s) => ({ drawerOpen: open ?? !s.drawerOpen })),
       toggleProject: (id, open) =>
@@ -83,7 +115,7 @@ export const useLayoutStore = create<LayoutState>()(
     }),
     {
       name: "codeden.layout",
-      partialize: ({ childThread: _c, rightSheetOpen: _s, ...rest }) => rest,
+      partialize: ({ childThread: _c, rightSheetOpen: _s, rightSlideIn: _r, ...rest }) => rest,
     },
   ),
 );

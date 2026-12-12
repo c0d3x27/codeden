@@ -2,6 +2,7 @@ import type { SttEngine, SttResponse, TtsRequest, VoiceInfo } from "@codeden/con
 import type { SettingsStore } from "../../settings-store";
 import { ServiceError } from "../errors";
 import type { SecretStore } from "../secrets";
+import type { DictationHints, DictationHintsQuery } from "./hints/dictation-hints";
 import type { LocalSttService } from "./local/local-stt-service";
 
 /** A stock ElevenLabs voice used when none is chosen in Settings. */
@@ -17,6 +18,8 @@ export interface VoiceServiceDeps {
   settings: SettingsStore;
   /** Local Whisper, for the `local` engine. */
   local?: LocalSttService;
+  /** What local Whisper is told about the project before each clip. */
+  hints?: DictationHints;
   /** Overridable for tests. */
   elevenLabsBaseUrl?: string;
   openAiBaseUrl?: string;
@@ -86,7 +89,13 @@ export class VoiceService {
   /** Transcribe recorded audio with the chosen (or configured) engine. */
   async transcribe(
     audio: AudioUpload,
-    opts: { engine?: SttEngine; language?: string; signal?: AbortSignal },
+    opts: {
+      engine?: SttEngine;
+      language?: string;
+      signal?: AbortSignal;
+      /** The session or project being dictated into and the text before the clip. */
+      hints?: DictationHintsQuery;
+    },
   ): Promise<SttResponse> {
     if (audio.bytes.length === 0) throw new ServiceError(400, "empty_audio", "No audio was sent");
     if (audio.bytes.length > MAX_AUDIO_BYTES) {
@@ -103,7 +112,12 @@ export class VoiceService {
       if (!this.deps.local) {
         throw new ServiceError(503, "local_unavailable", "Local Whisper is not available");
       }
-      return this.deps.local.transcribe(audio.bytes, { language, signal: opts.signal });
+      const prompt = opts.hints ? this.deps.hints?.prompt(opts.hints) : undefined;
+      return this.deps.local.transcribe(audio.bytes, {
+        language,
+        prompt: prompt || undefined,
+        signal: opts.signal,
+      });
     }
     const form = new FormData();
     form.append(

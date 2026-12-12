@@ -6,6 +6,28 @@ All notable changes to CodeDen are documented here. The format follows [Keep a C
 
 The notes for the next release are in [`changes/`](changes/README.md), one file per change. The release moves them into a version section here.
 
+## [0.7.20] - 2026-12-12
+
+### Added
+
+- **The browser panel opens when an agent starts using it.** The first time an agent drives a session's browser, for example to try the app it's building, the right panel slides open on the Browser tab so you can watch. It happens once per session: close the panel and it stays closed. The right panel now slides in whenever it opens.
+- **Local dictation on your graphics card.** Local (Whisper) now runs on the graphics card: Metal on Apple silicon, and on Windows and Linux any card with a Vulkan driver (NVIDIA, AMD, Intel). Phrases come back in a fraction of a second instead of seconds. CodeDen checks each model once in a separate process and falls back to the processor when there is no usable card or the card fails. Settings shows where the model runs and how long a phrase takes.
+- **Large v3 Turbo for local dictation.** A much more accurate Whisper model (547 MB, many languages) joins the picker. The model marked recommended is now the most accurate one that is fast enough on your machine, and first-run setup starts with it.
+
+### Changed
+
+- **Local dictation spells your project's words.** Before each phrase, local Whisper is told the project's name, its well-known packages (written as you'd write them, like "TanStack Query" or "Zod"), its scripts, common coding terms, identifiers and file names from the session's recent messages, and the text you've already written. Technical terms come out right far more often.
+
+## [0.7.19] - 2026-12-11
+
+### Added
+
+- **Select inbox items and dismiss them together.** **Select** in the inbox header puts a checkbox on each item, with **Select all** for the view and **Dismiss N** for the ones you picked, with Undo for a few seconds. Unlike **Dismiss N** for the whole view, picked items go even when they're high priority, such as stuck work, escalations or passed limits from a long-running dark factory. Questions, approvals and other items that need an answer can't be picked.
+
+### Fixed
+
+- **CodeDen opens straight away.** The desktop window used to stay hidden while the server started and then show a black screen until the app had loaded. It now opens at once on a loading screen with the CodeDen mark, in your light or dark theme, and the same screen stays until the app appears, in the browser too. The app's code is also cached between starts, so every start after the first loads noticeably faster.
+
 ## [0.7.18] - 2026-12-09
 
 ### Changed

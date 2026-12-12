@@ -41,10 +41,18 @@ export function LocalWhisperCard({ recommended }: { recommended: boolean }) {
           checked={using}
           disabled={!supported}
           onCheckedChange={(on) => {
-            update({ voice: { dictation: { engine: on ? "local" : "browser" } } });
-            if (on && (model?.state === "missing" || model?.state === "failed")) {
-              void actions.download(model.id);
+            if (!on) {
+              update({ voice: { dictation: { engine: "browser" } } });
+              return;
             }
+            // Nothing downloaded yet: start with the model recommended for this machine.
+            const models = local.data?.models ?? [];
+            const fresh = !models.some((m) => m.state === "installed");
+            const pick = (fresh && models.find((m) => m.recommended)) || model;
+            const chosen = pick ? { local: { model: pick.id } } : {};
+            update({ voice: { dictation: { engine: "local", ...chosen } } });
+            if (pick?.state === "missing" || pick?.state === "failed")
+              void actions.download(pick.id);
           }}
         />
       </div>

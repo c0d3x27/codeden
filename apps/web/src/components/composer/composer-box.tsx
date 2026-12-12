@@ -62,6 +62,7 @@ export function ComposerBox({
   options,
   actions,
   children,
+  dictationTarget,
   dictationEngine,
 }: {
   draftKey: string;
@@ -85,6 +86,8 @@ export function ComposerBox({
   actions?: ReactNode;
   /** The send control, after the dictation button. */
   children: ReactNode;
+  /** The session or project the box writes to, whose words dictation is told about. */
+  dictationTarget?: { sessionId?: string; projectId?: string };
   /** Overrides the dictation engine from Settings (tests). */
   dictationEngine?: SpeechToText;
 }) {
@@ -96,6 +99,7 @@ export function ComposerBox({
     baseText: draft.text,
     onText: (t) => setText(draftKey, t),
     language: dictationLanguage,
+    target: dictationTarget,
     engine: dictationEngine,
   });
   const ownRef = useRef<HTMLTextAreaElement>(null);

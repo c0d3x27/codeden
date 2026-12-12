@@ -159,6 +159,8 @@ export function createMockClient(opts: MockClientOptions = {}): CodeDenClient {
         return;
       }
       runTurn(sessionId, input.text);
+      // A prompt about the browser has the mock agent use it, as a real one would (§12.2).
+      if (/\bbrowser\b/i.test(input.text)) setTimeout(() => world.agentBrowser(sessionId), 800);
     },
     async interrupt(sessionId) {
       queue.clear(sessionId);

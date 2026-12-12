@@ -1,6 +1,6 @@
-import type { SpeechToText } from "./engines";
+import type { DictationContext, SpeechToText } from "./engines";
 import type { StartCapture } from "./mic-capture";
-import { createSegmentQueue } from "./segment-queue";
+import { createSegmentQueue, type SegmentQueue } from "./segment-queue";
 import { createSegmenter, type Segmenter, type SegmenterOptions } from "./segmenter";
 import { samplesToWhisperWav } from "./wav";
 
@@ -16,8 +16,15 @@ import { samplesToWhisperWav } from "./wav";
 export interface SegmentedSttDeps {
   supported: boolean;
   capture: StartCapture;
-  /** Transcribe one segment (a WAV clip) and return its text. */
-  transcribe: (wav: Blob, language: string | null | undefined) => Promise<string>;
+  /**
+   * Transcribe one segment (a WAV clip) and return its text. `context.textBefore` is the text
+   * before the segment: the composer's, then the segments that came back so far.
+   */
+  transcribe: (
+    wav: Blob,
+    language: string | null | undefined,
+    context: DictationContext,
+  ) => Promise<string>;
   /** Tuning for the pause detection (tests). */
   segmenter?: Omit<SegmenterOptions, "sampleRate">;
 }
@@ -43,8 +50,10 @@ export function createSegmentedStt(deps: SegmentedSttDeps): SpeechToText {
         ended = true;
         opts.onEnd();
       };
-      const queue = createSegmentQueue<Blob>({
-        transcribe: (wav) => deps.transcribe(wav, opts.language),
+      const before = () => [opts.context?.textBefore?.trim(), queue.text].filter(Boolean).join(" ");
+      const queue: SegmentQueue<Blob> = createSegmentQueue<Blob>({
+        transcribe: (wav) =>
+          deps.transcribe(wav, opts.language, { ...opts.context, textBefore: before() }),
         onText: opts.onText,
         onPending: opts.onPending,
         onError: (error) => {

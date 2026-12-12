@@ -4,6 +4,7 @@ import {
   type LocalSttStatus,
   LocalTtsModelParams,
   LocalTtsRequest,
+  STT_CONTEXT_MAX_CHARS,
   type LocalTtsStatus,
   SttQuery,
   TtsRequest,
@@ -121,6 +122,7 @@ export function speechRoutes(s: AppServices) {
       let bytes: Uint8Array;
       let mediaType = type.split(";")[0]?.trim() || "application/octet-stream";
       let fileName = "speech";
+      let context: string | undefined;
       if (type.startsWith("multipart/form-data")) {
         const form = await c.req.formData();
         const file = form.get("file");
@@ -130,16 +132,18 @@ export function speechRoutes(s: AppServices) {
         bytes = new Uint8Array(await file.arrayBuffer());
         mediaType = file.type || mediaType;
         if (file instanceof File && file.name) fileName = file.name;
+        const before = form.get("context");
+        if (typeof before === "string") context = before.slice(-STT_CONTEXT_MAX_CHARS);
       } else {
         bytes = new Uint8Array(await c.req.arrayBuffer());
       }
       const ext = AUDIO_EXTENSIONS.find(([re]) => re.test(mediaType))?.[1] ?? "";
       if (!/\.[a-z0-9]+$/i.test(fileName)) fileName += ext;
-      const { engine, language } = c.req.valid("query");
+      const { engine, language, sessionId, projectId } = c.req.valid("query");
       return c.json(
         await s.voice.transcribe(
           { bytes, mediaType, fileName },
-          { engine, language, signal: c.req.raw.signal },
+          { engine, language, signal: c.req.raw.signal, hints: { sessionId, projectId, context } },
         ),
       );
     });

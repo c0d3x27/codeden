@@ -537,20 +537,25 @@ export type InboxDismissFilter = z.infer<typeof InboxDismissFilter>;
 
 /**
  * `POST /api/inbox/dismiss`: dismiss several items in one request (the inbox's "Dismiss N" for
- * the current view, and a group's "Dismiss all"). Give either `ids` (at most
- * {@link INBOX_BULK_MAX}) or a `filter`, not both. Items that wait on the user
- * (`inboxWaitsOnYou`) are never dismissed this way, and ids that aren't open are ignored. Each
- * dismissed item's resolution is `{ bulk: true, note? }`, which `POST /api/inbox/restore` undoes.
+ * the current view, a group's "Dismiss all", and the items you selected). Give either `ids` (at
+ * most {@link INBOX_BULK_MAX}) or a `filter`, not both. Which items go is
+ * `inboxBulkDismissable`: never one that needs an answer, and the others that wait on you only
+ * with `picked` (ids you selected one by one, #733); ids that aren't open are ignored. Each
+ * dismissed item's resolution is `{ bulk: true, picked?, note? }`, which `POST /api/inbox/restore`
+ * undoes.
  */
 export const DismissInboxRequest = z
   .object({
     ids: z.array(Id).min(1).max(INBOX_BULK_MAX).optional(),
     filter: InboxDismissFilter.optional(),
+    /** The user picked `ids` one by one: high-priority items that wait on them go too. */
+    picked: z.boolean().default(false),
     note: z.string().max(2000).optional(),
   })
   .refine((r) => (r.ids === undefined) !== (r.filter === undefined), {
     message: "Give either ids or a filter",
-  });
+  })
+  .refine((r) => !r.picked || r.ids !== undefined, { message: "Only ids can be picked" });
 export type DismissInboxRequest = z.infer<typeof DismissInboxRequest>;
 
 /**

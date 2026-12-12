@@ -80,14 +80,14 @@ interface BulkResult {
  * nothing from the component, so it still works once the dismissed items (and this button with
  * them) are gone. `what` names the items: "6 notices".
  */
-export function useBulkDismiss(what: (n: number) => string) {
+export function useBulkDismiss(what: (n: number) => string, picked = false) {
   const client = useClient();
   return useMutation({
     mutationFn: async (items: InboxItem[]): Promise<BulkResult> => {
       const total: BulkResult = { dismissed: 0, ids: [], kept: 0 };
       for (const batch of batches(items.map((i) => i.id))) {
         try {
-          const res = await client.dismissInbox(batch);
+          const res = await client.dismissInbox(batch, { picked });
           total.dismissed += res.dismissed;
           total.ids.push(...res.ids);
           total.kept += res.kept;

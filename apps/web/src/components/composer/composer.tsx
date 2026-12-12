@@ -126,6 +126,11 @@ export function Composer({
     <ComposerBox
       draftKey={draftKey}
       placeholder={placeholder}
+      dictationTarget={
+        source.kind === "session"
+          ? { sessionId: source.sessionId }
+          : { projectId: source.projectId }
+      }
       onKeyDown={onKeyDown}
       onCaret={setCaret}
       textareaRef={ref}

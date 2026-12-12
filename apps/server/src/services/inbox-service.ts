@@ -9,8 +9,8 @@ import {
   type InboxItemKind,
   type InboxSettlement,
   inboxAttempts,
+  inboxBulkDismissable,
   inboxRestorable,
-  inboxWaitsOnYou,
   type JsonValue,
   type ListInboxQuery,
   type ResolveInboxRequest,
@@ -156,29 +156,36 @@ export class InboxService {
 
   /**
    * Dismiss open items at once (the inbox's bulk clean-up), given by id or by the list's
-   * filters, in one transaction. Items that wait on the user (`inboxWaitsOnYou`) are left and
-   * counted as `kept`; the rest are closed like a hand dismissal (`inbox.updated`), with
-   * `{ bulk: true }` so `restoreMany` can undo it.
+   * filters, in one transaction. Items a bulk dismiss leaves (`inboxBulkDismissable`: those that
+   * need an answer, and the others that wait on the user unless `picked`) are counted as `kept`;
+   * the rest are closed like a hand dismissal (`inbox.updated`), with `{ bulk: true, picked? }`
+   * so `restoreMany` can undo it.
    */
   dismissMany(
-    scope: { ids: readonly string[] } | { filter: InboxDismissFilter },
+    scope: { ids: readonly string[]; picked?: boolean } | { filter: InboxDismissFilter },
     note?: string,
   ): DismissInboxResponse {
     const now = new Date().toISOString();
-    const resolution: JsonValue = note ? { bulk: true, note } : { bulk: true };
-    const { items, kept } = "ids" in scope ? this.byIds(scope.ids) : this.byFilter(scope.filter);
+    const picked = "ids" in scope && scope.picked === true;
+    const resolution: JsonValue = {
+      bulk: true,
+      ...(picked ? { picked: true } : {}),
+      ...(note ? { note } : {}),
+    };
+    const { items, kept } =
+      "ids" in scope ? this.byIds(scope.ids, picked) : this.byFilter(scope.filter);
     const closed = items.map((item) => closedItem(item, "dismissed", resolution, now));
     this.appendUpdates(closed);
     return { dismissed: closed.length, ids: closed.map((i) => i.id), kept };
   }
 
   /** The open items among `ids` a bulk dismiss closes, and how many it keeps as waiting on you. */
-  private byIds(ids: readonly string[]): BulkScope {
+  private byIds(ids: readonly string[], picked: boolean): BulkScope {
     const open = [...new Set(ids)]
       .slice(0, INBOX_BULK_MAX)
       .map((id) => this.find(id))
       .filter((item): item is InboxItem => item?.status === "open");
-    const items = open.filter((item) => !inboxWaitsOnYou(item));
+    const items = open.filter((item) => inboxBulkDismissable(item, picked));
     return { items, kept: open.length - items.length };
   }
 

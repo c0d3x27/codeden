@@ -1,5 +1,6 @@
 import { writeFileSync } from "node:fs";
-import { BrowserWindow, nativeTheme, type Rectangle, screen, shell } from "electron";
+import { BrowserWindow, type Rectangle, screen, shell } from "electron";
+import { BOOT_BACKGROUND, bootPage } from "./boot-page";
 import { applyContentSecurityPolicy } from "./content-security";
 import { allowPermission, externalUrl, isServerUrl, redactToken } from "./security";
 import { readWindowState, restoreBounds, type WindowState } from "./window-state";
@@ -30,12 +31,15 @@ export class MainWindow {
   private origin: string | null = null;
   private quitting = false;
   private lastRendererExit = -Infinity;
+  /** The UI's theme, as last read from it (`readTheme`); saved with the window state. */
+  private dark: boolean;
 
   constructor(private readonly opts: MainWindowOptions) {
     const saved = readWindowState(opts.stateFile);
     // The primary display first: the default size is fitted to it.
     const displays = screen.getAllDisplays().map((d) => d.workArea);
     const bounds = restoreBounds(saved, [screen.getPrimaryDisplay().workArea, ...displays]);
+    this.dark = saved?.dark ?? true;
     this.window = new BrowserWindow({
       x: bounds.x,
       y: bounds.y,
@@ -46,7 +50,8 @@ export class MainWindow {
       show: false,
       title: "CodeDen",
       icon: opts.icon,
-      backgroundColor: nativeTheme.shouldUseDarkColors ? "#0b0d10" : "#ffffff",
+      // The UI's own background in its last theme, so nothing flashes before a page paints.
+      backgroundColor: this.dark ? BOOT_BACKGROUND.dark : BOOT_BACKGROUND.light,
       autoHideMenuBar: process.platform !== "darwin",
       webPreferences: {
         preload: opts.preload,
@@ -75,6 +80,22 @@ export class MainWindow {
     });
     this.guard();
     this.trackBounds();
+    this.trackTheme();
+  }
+
+  /**
+   * Show the loading screen (`bootPage`) at once, while the server starts: the window opens
+   * as soon as it has painted, instead of staying hidden until the UI loads.
+   */
+  async showBootPage(): Promise<void> {
+    if (this.window.isDestroyed() || this.origin) return;
+    try {
+      await this.window.loadURL(
+        `data:text/html;charset=utf-8,${encodeURIComponent(bootPage(this.dark))}`,
+      );
+    } catch {
+      this.opts.log("window: could not show the loading screen");
+    }
   }
 
   /** Zoom the UI in or out a step, or back to 100% (View menu); saved with the window state. */
@@ -184,6 +205,32 @@ export class MainWindow {
     });
   }
 
+  /** Keep the saved theme in step with the UI's: read whenever its page loads or loses focus. */
+  private trackTheme(): void {
+    const read = () => void this.readTheme();
+    this.window.webContents.on("did-finish-load", read);
+    this.window.on("blur", read);
+    this.window.on("hide", read);
+  }
+
+  /** Whether the UI shows dark (its `<html>` class), saved when it changed. */
+  private async readTheme(): Promise<void> {
+    const contents = this.window.webContents;
+    if (this.window.isDestroyed() || !this.origin || !contents.getURL().startsWith(this.origin)) {
+      return;
+    }
+    try {
+      const dark: unknown = await contents.executeJavaScript(
+        'document.documentElement.classList.contains("dark")',
+      );
+      if (typeof dark !== "boolean" || dark === this.dark) return;
+      this.dark = dark;
+      this.saveState();
+    } catch {
+      // The page went away meanwhile: the next load reads it again.
+    }
+  }
+
   private saveState(): void {
     if (this.window.isDestroyed() || this.window.isMinimized()) return;
     const b: Rectangle = this.window.isMaximized()
@@ -193,6 +240,7 @@ export class MainWindow {
       ...b,
       maximized: this.window.isMaximized(),
       zoomFactor: this.zoomControl.factor,
+      dark: this.dark,
     };
     try {
       writeFileSync(this.opts.stateFile, JSON.stringify(state));

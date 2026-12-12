@@ -221,7 +221,11 @@ export interface CodeDenClient {
    * Dismiss several items in one request. Items that wait on the user (`inboxWaitsOnYou`) and
    * ids that aren't open are skipped; the answer lists the ones dismissed, for Undo.
    */
-  dismissInbox(itemIds: string[]): Promise<DismissInboxResponse>;
+  /**
+   * Bulk dismiss (§11.1); `picked`: the user selected these one by one, so high-priority items
+   * that wait on them go too (never ones that need an answer).
+   */
+  dismissInbox(itemIds: string[], opts?: { picked?: boolean }): Promise<DismissInboxResponse>;
   /** Undo a bulk dismiss: reopen those of `itemIds` it closed that are still dismissed. */
   restoreInbox(itemIds: string[]): Promise<RestoreInboxResponse>;
 

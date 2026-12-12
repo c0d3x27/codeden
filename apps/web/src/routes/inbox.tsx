@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { EmptyState, SectionLabel } from "@/components/common/bits";
 import { DismissView, useBulkDismiss } from "@/components/inbox/bulk-dismiss";
 import { FOCUSED_ENTRY, InboxEntry, inboxEntryId } from "@/components/inbox/inbox-entry";
+import { pickable, SelectBar, useInboxSelection } from "@/components/inbox/select-bar";
 import { ConflictCard } from "@/components/project/conflict-card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -123,6 +124,15 @@ export function InboxPage({ focusItemId }: { focusItemId?: string }) {
     body === "list" && showConflicts
       ? conflictList.map((c) => ({ id: c.id, title: `Already running: ${c.request.purpose}` }))
       : [];
+  const selection = useInboxSelection(viewItems);
+  const selectFor = (item: InboxItem) =>
+    selection.selecting
+      ? {
+          checked: selection.picked.has(item.id),
+          disabled: !pickable(item),
+          onChange: (on: boolean) => selection.toggle(item.id, on),
+        }
+      : undefined;
 
   return (
     <>
@@ -130,7 +140,12 @@ export function InboxPage({ focusItemId }: { focusItemId?: string }) {
         icon={<Inbox />}
         title="Inbox"
         meta={countKnown("all") ? `${counts.all} waiting on you` : "Loading…"}
-        actions={<DismissView items={viewItems} alsoStaying={viewConflicts} />}
+        actions={
+          <>
+            <SelectBar selection={selection} view={viewItems} />
+            {!selection.selecting && <DismissView items={viewItems} alsoStaying={viewConflicts} />}
+          </>
+        }
       />
       <div className="min-h-0 flex-1 overflow-y-auto scroll-thin">
         <div className="mx-auto w-full max-w-3xl px-4 py-5 sm:px-6 sm:py-6">
@@ -206,7 +221,12 @@ export function InboxPage({ focusItemId }: { focusItemId?: string }) {
                   </div>
                   <div className="space-y-5">
                     {g.items.map((item) => (
-                      <InboxEntry key={item.id} item={item} focused={item.id === focusItemId} />
+                      <InboxEntry
+                        key={item.id}
+                        item={item}
+                        focused={item.id === focusItemId}
+                        select={selectFor(item)}
+                      />
                     ))}
                   </div>
                 </section>

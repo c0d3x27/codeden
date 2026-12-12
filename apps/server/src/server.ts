@@ -291,6 +291,10 @@ export async function startServer(opts: StartServerOptions): Promise<RunningServ
   // Settles failed runs whose work moved on, including those left from before a restart.
   services.inboxSettler.start();
   const stopUpdateEvents = services.updates.onChange((status) => hub.broadcastUpdate(status));
+  // Every window hears when an agent starts using a session's browser, to show the panel.
+  const stopBrowserEvents = services.browser.agentActivity.onChange((sessionId, acting) =>
+    hub.broadcastBrowser(sessionId, acting),
+  );
   services.updates.start();
 
   let baseOrigins = new Set<string>();
@@ -461,6 +465,7 @@ export async function startServer(opts: StartServerOptions): Promise<RunningServ
       await services.localTts.stop();
       await redetectorStopped;
       stopUpdateEvents();
+      stopBrowserEvents();
       stopTerminalEvents();
       await runners.close({ stopHome: closeOpts.stopRunner });
       hub.close();
