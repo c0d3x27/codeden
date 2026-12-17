@@ -7,6 +7,7 @@ import {
 } from "@codeden/contracts";
 import { errorMessage } from "../errors";
 import { builderWanted, chooseAgent } from "./agent-choice";
+import { blockedBy, issueIndex, watchBacklog } from "./backlog";
 import { budgetPaused } from "./budget-reset";
 import { archiveFinished, sweepFailedSessions } from "./cleanup";
 import { closedIssueOf, settleClosedIssues } from "./closed-issues";
@@ -14,15 +15,13 @@ import { budgetSpend, type FactoryContext, visionOf } from "./context";
 import { advanceDrain } from "./drain";
 import { fileDueFollowUps } from "./follow-ups";
 import { itemHeld, settleHolds } from "./hold";
+import { advanceInFlight } from "./in-flight";
 import { classifyPending, intakeFailedChecks, intakeIssues } from "./intake";
 import { enforceItemBudgets } from "./item-budget";
 import { settleLateStarts } from "./late-start";
 import { briefLessons } from "./lessons";
 import { openPrFiles, scheduleOrder } from "./overlap";
-import { advanceOwned } from "./owned";
 import { budgetExceeded, localDay, mayBuild, queueOrder } from "./policy";
-import { advanceBuilding, advanceWatching, inMergeOrder } from "./progress";
-import { advanceQueue } from "./queue-pass";
 import { closeReplacedPrs } from "./rebuild";
 import { recoverInfraFailures } from "./recover";
 import { resumeWhenGreen, reviseAfterReverts } from "./revert";
@@ -32,10 +31,8 @@ import { claimSlot } from "./slots";
 import { settleSpecInbox } from "./spec-approval";
 import { closeEarlyPrs } from "./spec-early-pr";
 import { settleSpotCheckInbox } from "./spot-checks";
-import { OWNED_STAGES } from "./store";
 import { mayAutoMerge } from "./trust";
 import { recoverTurnRaceFailures } from "./turn-race";
-import { advanceVerifying } from "./verify";
 import { finishesOpenWork, unopenedBuilds, wipOf, wipText } from "./wip";
 
 export { FACTORY_LABEL } from "./intake";
@@ -116,23 +113,7 @@ export async function runTick(
   // A revert whose agent couldn't start starts again, ahead of all other work, also while the
   // regression pauses the loop (`revert-start.ts`).
   loop = await startQueuedReverts(ctx, project, loop);
-  // Items already in flight move on even while paused (merges stay blocked, reverts excepted).
-  // Watch merges first, then builds, then verification, so a PR found while building is
-  // verified in the same step and a fresh merge is watched from the next one. Then the merge
-  // queue merges every PR that is ready (`queue-pass.ts`), and the PRs of failed and escalated
-  // items, which wait for a person, are kept free of conflicts.
-  for (const stage of ["watching", "building", "verifying", ...OWNED_STAGES] as const) {
-    const inStage = ctx.store.items(projectId, [stage]);
-    for (const item of stage === "watching" ? inMergeOrder(inStage) : inStage) {
-      loop = await step(ctx, item, loop, () => {
-        if (stage === "building") return advanceBuilding(ctx, project, loop, item);
-        if (stage === "verifying") return advanceVerifying(ctx, project, loop, item);
-        if (stage === "watching") return advanceWatching(ctx, project, loop, item);
-        return advanceOwned(ctx, project, loop, item);
-      });
-    }
-    if (stage === "verifying") loop = await advanceQueue(ctx, project, loop);
-  }
+  loop = await advanceInFlight(ctx, project, loop);
   // A regression pause with no revert on its way any more ends once CI on the default branch is
   // green again, whatever fixed it (`revert.ts`).
   loop = await resumeWhenGreen(ctx, project, loop);
@@ -196,23 +177,9 @@ export async function runTick(
   if (project.autonomyMode === "dark_factory" && !drained) {
     loop = await advanceScout(ctx, project, loop);
   }
-  return save(ctx, { ...loop, state: deriveState(ctx, projectId, loop) }, now);
-}
-
-/** One item's step: an error is noted on the item and never stops the tick. */
-async function step(
-  ctx: FactoryContext,
-  item: FactoryItem,
-  loop: FactoryLoop,
-  run: () => Promise<FactoryLoop>,
-): Promise<FactoryLoop> {
-  try {
-    return await run();
-  } catch (error) {
-    ctx.log?.(`factory: ${item.id}: ${errorMessage(error)}`);
-    ctx.store.updateItem(item.id, (i) => ({ ...i, note: `Loop error: ${errorMessage(error)}` }));
-    return loop;
-  }
+  const next = { ...loop, state: deriveState(ctx, projectId, loop) };
+  watchBacklog(ctx, project, next);
+  return save(ctx, next, now);
 }
 
 /** Ticks that change nothing append nothing (the status shows the tick time from memory). */
@@ -231,7 +198,7 @@ function deriveState(ctx: FactoryContext, projectId: string, loop: FactoryLoop):
 }
 
 /** Notes the scheduler writes on queued items (replaced or cleared as things change). */
-const HOLD_NOTE = /^(Waiting: finishing open work|Deferred: likely overlaps)/;
+const HOLD_NOTE = /^(Waiting for issue|Waiting: finishing open work|Deferred: likely overlaps)/;
 
 /** Say why a queued item waits (`note`), or clear such a note once it no longer holds (null). */
 function scheduleNote(ctx: FactoryContext, itemId: string, note: string | null): void {
@@ -283,6 +250,7 @@ async function assignAgents(
     .filter((i) => i.source !== "revert" && (!only || only.has(i.id)) && !itemHeld(ctx, i));
   const queue = scheduleOrder(queued.sort(queueOrder), openPrFiles(ctx, project));
   const vision = visionOf(project).text;
+  const index = issueIndex(ctx, project.id);
   let full = false;
   for (const { item, overlap } of queue) {
     if (closedIssueOf(ctx, project.id, item)) {
@@ -292,6 +260,15 @@ async function assignAgents(
         reason: "The issue was closed on GitHub",
         finishedAt: ctx.now().toISOString(),
       }));
+      continue;
+    }
+    const needs = blockedBy(item, index);
+    if (needs.length) {
+      scheduleNote(
+        ctx,
+        item.id,
+        `Waiting for issue${needs.length === 1 ? "" : "s"} ${needs.map((n) => `#${n}`).join(", ")} to merge`,
+      );
       continue;
     }
     const takesRoom = !finishesOpenWork(ctx, item);
@@ -326,7 +303,13 @@ async function startBuilder(
   vision: string,
   loop: FactoryLoop,
 ): Promise<boolean> {
-  const choice = chooseAgent(ctx, project, builderWanted(item, loop.tuning), "build");
+  const choice = chooseAgent(
+    ctx,
+    project,
+    builderWanted(item, loop.tuning),
+    "build",
+    item.trust === "trusted" && !!item.issue,
+  );
   if ("waiting" in choice) {
     ctx.store.updateItem(item.id, (i) => ({ ...i, note: choice.waiting }));
     return false;

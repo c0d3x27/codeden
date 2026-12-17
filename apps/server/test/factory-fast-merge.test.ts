@@ -1,5 +1,5 @@
-import type { FactoryLimits } from "@codeden/contracts";
-import { afterEach, describe, expect, it } from "vitest";
+import { agentEventToNewEvent, type FactoryLimits } from "@codeden/contracts";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   clashGroup,
   fastMergeVerdict,
@@ -192,6 +192,119 @@ describe("the fast merge policy", () => {
     });
   });
 
+  it("streams 100 ready heads in bounded batches, without one stalled PR blocking the queue", async () => {
+    env = createFactoryEnv({ limits: { maxConcurrentSessions: 100, maxMergesPerDay: 100 } });
+    env.gh.actions = false;
+    await enable("dark_factory", { tuning: { reviews: false } });
+    const prs = Array.from({ length: 100 }, (_, index) => {
+      const title = `Feature ${index}`;
+      const work = backlogItem(title, index + 1);
+      const pr = env.gh.openPr({
+        sessionId: null,
+        title,
+        files: [`src/f${index}.ts`, `test/f${index}.test.ts`],
+        checks: "none",
+        mergeable: index === 1 ? "unknown" : "mergeable",
+      });
+      env.factory.data.updateItem(work.id, (i) => ({ ...i, stage: "verifying", pr: pr.ref }));
+      return pr.ref.number;
+    });
+    const pages: number[] = [];
+    const atPage: number[] = [];
+    let active = 0;
+    let peak = 0;
+    env.factory.ctx.github.verificationReads = async (projectId, numbers) => {
+      pages.push(numbers.length);
+      atPage.push(merged().length);
+      return new Map(
+        numbers.map((n) => [
+          n,
+          async () => {
+            active++;
+            peak = Math.max(peak, active);
+            const result = await env.gh.prDetails(projectId, n);
+            active--;
+            return result;
+          },
+        ]),
+      );
+    };
+    await tick();
+    expect(merged()).toEqual(prs.filter((_, i) => i !== 1));
+    expect(pages).toEqual([20, 20, 20, 20, 20]);
+    expect(atPage[1]).toBe(19);
+    expect(peak).toBe(4);
+    expect(updated()).toEqual([]);
+  });
+
+  it("steers only overlapping live builders once across a burst and rechecks a pending PR", async () => {
+    await start();
+    const a = await build("First", 3, ["src/counter.ts"]);
+    const b = await build("Second", 4, ["src/counter.ts"]);
+    const c = await build("Waiting", 5, ["src/counter.ts"]);
+    c.pr.checks = "pending";
+    const matching = backlogItem("Change shared code", 6);
+    const unrelated = backlogItem("Edit src/timer.ts", 7);
+    await tick();
+    const builder = item(matching.id).builderSessionId as string;
+    const root = env.repo.get(builder).worktreePath;
+    env.store.append([
+      agentEventToNewEvent(builder, { type: "thread.started", thread: { id: "t1" } }),
+      agentEventToNewEvent(builder, { type: "turn.started", threadId: "t1", turnId: "u1" }),
+      agentEventToNewEvent(builder, {
+        type: "item.started",
+        threadId: "t1",
+        turnId: "u1",
+        item: {
+          id: "edit1",
+          kind: "tool_call",
+          toolKind: "file_edit",
+          toolName: "Edit",
+          status: "completed",
+          changes: [
+            { change: "rename", path: "src/new.ts", previousPath: `${root}/src/counter.ts` },
+          ],
+        },
+      }),
+    ]);
+    expect(item(unrelated.id).builderSessionId).toBeTruthy();
+    env.queueWhenBusy = true;
+    const steer = vi.spyOn(env.factory.ctx.sessions, "steerMerge");
+    const merge = env.gh.merge.bind(env.gh);
+    vi.spyOn(env.gh, "merge").mockImplementation(async (...args) => {
+      const result = await merge(...args);
+      c.pr.mergeable = "conflicting";
+      return result;
+    });
+    await review(a.id);
+    await review(b.id);
+    await tick();
+    expect(merged()).toEqual([a.pr.ref.number, b.pr.ref.number]);
+    expect(steer.mock.calls).toEqual([[builder, b.pr.ref.number]]);
+    expect(item(matching.id).nudges.merge_hint).toBeDefined();
+    expect(env.queued.filter((m) => m.sessionId === builder)).toEqual([]);
+    expect(item(c.id).nudges.rebase_1).toBeDefined();
+  });
+
+  it("requests a rebase on the same pass that exposes a conflict and merges the next clean PR", async () => {
+    await start();
+    const a = await build("First", 3, ["src/counter.ts"]);
+    const b = await build("Second", 4, ["src/counter.ts"]);
+    const c = await build("Third", 5, ["src/other.ts"]);
+    await approveInOrder(a.id, b.id, c.id);
+    const merge = env.gh.merge.bind(env.gh);
+    vi.spyOn(env.gh, "merge").mockImplementation(async (...args) => {
+      const result = await merge(...args);
+      if (args[1] === a.pr.ref.number) b.pr.mergeable = "conflicting";
+      return result;
+    });
+    await tick();
+    expect(merged()).toEqual([a.pr.ref.number, c.pr.ref.number]);
+    expect(item(b.id).nudges.rebase_1).toBeDefined();
+    expect(item(b.id).attempts).toBe(0);
+    expect(item(b.id).checks.find((ch) => ch.name === "ci")?.state).toBe("pending");
+  });
+
   it("gives GitHub a moment to work out the next PR after a merge, then merges it", async () => {
     await start();
     const a = await build("Add a counter", 3, ["src/counter.ts"]);
@@ -222,11 +335,8 @@ describe("the fast merge policy", () => {
     env.gh.baseMovedRefusals = 1;
     review(b.id);
     await tick();
-    expect(merged()).toEqual([]);
     expect(updated()).toEqual([]);
     expect(refusals(b.id)).toEqual([]);
-    expect(item(b.id).note).toBe("Every check passed; waiting for GitHub to work out the merge");
-    await tick();
     expect(merged()).toEqual([b.pr.ref.number]);
     expect(item(b.id).mergePath).toBe("fast");
   });

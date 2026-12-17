@@ -37,12 +37,12 @@ export function SettingsSection({
 }) {
   return (
     <section className="mb-8">
-      <h2 className="flex items-center gap-1.5 text-[15px] font-semibold tracking-tight">
+      <h2 className="flex items-center gap-1.5 text-base font-semibold tracking-tight">
         {title}
         {hint && <InfoHint label={title}>{hint}</InfoHint>}
       </h2>
-      {description && <p className="mt-0.5 text-[13px] text-muted-foreground">{description}</p>}
-      <div className="mt-3 divide-y divide-border rounded-xl border border-border bg-card">
+      {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
+      <div className="mt-4 divide-y divide-border rounded-2xl border border-border bg-card shadow-xs">
         {children}
       </div>
     </section>

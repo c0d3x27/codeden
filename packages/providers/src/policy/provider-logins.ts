@@ -9,7 +9,7 @@ import { type SimpleCommand, wordPaths } from "./shell";
 import { WILDCARD, wildcardPattern } from "./wildcard";
 
 /**
- * The agent CLIs' own logins (§11.2, §15): Claude Code's, Codex's, Gemini CLI's, OpenCode's,
+ * The agent CLIs' own logins (§11.2, §15): Claude Code's, Codex's, Antigravity CLI's, Gemini CLI's, OpenCode's,
  * Cursor CLI's and the GitHub CLI's OAuth tokens and keys, kept as plain files in the user's
  * home. An agent that reads or copies one can take over the account, so reading, copying,
  * moving, archiving or searching one (or the folder that holds it) asks at every level, Full
@@ -73,6 +73,8 @@ export function providerLoginFolders(ctx: PathContext): string[] {
     ...under("CODEX_HOME"),
     ...under("CLAUDE_CONFIG_DIR"),
     ...under("GEMINI_CLI_HOME", ".gemini"),
+    p.join(home, ".gemini", "antigravity-cli"),
+    p.join(home, ".gemini", "config"),
     ...under("XDG_DATA_HOME", "opencode"),
     ...under("GH_CONFIG_DIR"),
     ...under("XDG_CONFIG_HOME", "gh"),

@@ -181,8 +181,11 @@ export interface VoiceApi {
   voices(): Promise<VoiceListResponse>;
   /** Spoken audio (`audio/mpeg`) from the server's ElevenLabs proxy. */
   tts(req: TtsRequest): Promise<Blob>;
-  /** Transcribe recorded audio with a cloud engine or local Whisper (WAV for local). */
-  stt(audio: Blob, query: SttQuery): Promise<SttResponse>;
+  /**
+   * Transcribe recorded audio with a cloud engine or local Whisper (WAV for local).
+   * `context`: the text written before this clip, which local Whisper reads as a hint.
+   */
+  stt(audio: Blob, query: SttQuery, opts?: { context?: string }): Promise<SttResponse>;
   /** Local Whisper: runtime and model download status on the server. */
   localStatus(): Promise<LocalSttStatus>;
   /** Start (or join) downloading the runtime and a model. */

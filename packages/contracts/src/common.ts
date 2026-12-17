@@ -32,6 +32,10 @@ export type AutonomyLevel = z.infer<typeof AutonomyLevel>;
 export const ReasoningEffort = z.enum(["minimal", "low", "medium", "high", "xhigh", "max"]);
 export type ReasoningEffort = z.infer<typeof ReasoningEffort>;
 
+/** Session-local inference speed. Omitted or null inherits the provider's configured speed. */
+export const ModelSpeed = z.enum(["standard", "fast", "ultrafast"]);
+export type ModelSpeed = z.infer<typeof ModelSpeed>;
+
 /**
  * Provider identifier such as `claude`, `codex`, `opencode` or `fake`. Deliberately an open string:
  * UI and orchestration must read capability flags, never branch on the id (Principle 5).

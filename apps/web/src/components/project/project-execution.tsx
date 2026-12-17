@@ -20,6 +20,7 @@ export function ProjectExecution({ project }: { project: Project }) {
     retry: false,
     staleTime: 30_000,
   });
+  const box = backends.data?.backends.find((b) => b.backend === "upstash-box");
   const docker = backends.data?.backends.find((b) => b.backend === "docker");
   // A project from an older server has no setting: it runs locally.
   const current = project.execution?.backend ?? "local";
@@ -39,14 +40,13 @@ export function ProjectExecution({ project }: { project: Project }) {
         <div className="min-w-0">
           <div className="flex items-center gap-2 text-[13.5px] font-medium">
             Agent sessions
-            {current === "docker" && <ExperimentalBadge />}
+            {current !== "local" && <ExperimentalBadge />}
           </div>
           <div className="mt-0.5 text-2xs leading-relaxed text-muted-foreground">
-            {current === "docker" ? (
+            {current !== "local" ? (
               <>
-                Each new agent session gets a Docker container of its own, which clones the
-                repository from GitHub. Archiving the session removes the container. For now only
-                providers that need no sign-in run there.
+                Each task gets a private clone on {current === "docker" ? "Docker" : "Upstash Box"}.
+                Configure provider credentials on the server. Pausing retains the disk.
               </>
             ) : (
               <>Each new agent session works in a worktree on this machine.</>
@@ -65,6 +65,12 @@ export function ProjectExecution({ project }: { project: Project }) {
               label: "Docker (experimental)",
               disabled: blocked && current !== "docker",
               title: blocked ? reason : undefined,
+            },
+            {
+              value: "upstash-box",
+              label: "Upstash Box",
+              disabled: !box?.available && current !== "upstash-box",
+              title: box?.reason ?? undefined,
             },
           ]}
         />

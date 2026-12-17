@@ -55,7 +55,7 @@ function NowCard({ work, title }: { work: WorkSummary; title?: string | null }) 
     </>
   );
   const cls =
-    "group flex w-64 shrink-0 flex-col gap-1.5 rounded-xl border border-border bg-card px-3 py-2.5 transition-colors hover:border-primary/30";
+    "group flex min-w-0 flex-col gap-2 rounded-xl border border-border bg-card px-3 py-2.5 transition-colors hover:border-primary/30";
   if (!work.sessionId)
     return (
       <div className={cls} data-testid="now-card">
@@ -183,7 +183,7 @@ export function NowNext({
             Nothing running right now.
           </div>
         ) : (
-          <div className="flex gap-2 overflow-x-auto pb-1 scroll-thin">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-3">
             {work.map((w) => (
               <NowCard key={w.id} work={w} title={titleOf?.(w.sessionId)} />
             ))}

@@ -91,6 +91,7 @@ function issueBlock(item: FactoryItem): string {
 
 /** What every builder does once the change is written. */
 const PR_STEPS = [
+  "- Before submitting, fetch the latest default branch. If it moved during your build, check whether the new commits conflict with your edits. Integrate only when needed, keeping both sides’ intent. Never discard edits or force-push.",
   "- Run the project's tests and linters until they pass.",
   "- Commit, then open the pull request with `create_pull_request` (it links the issue with `Fixes #N`). Its body must include a `## Test results` section: the commands you ran and what passed.",
   "- Attach the raw test output with `attach_evidence` (`testOutput`).",

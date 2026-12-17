@@ -137,6 +137,12 @@ export const ServerToClientMessage = z.discriminatedUnion("type", [
   }),
   /** Update check or self-update progress changed (ephemeral; not in the event log, §16). */
   z.object({ type: z.literal("update"), update: UpdateStatus }),
+  /**
+   * An agent started (`acting`) or stopped driving a session's browser (ephemeral; not in the
+   * event log, §12.2). The UI slides the browser panel open the first time it sees one start
+   * in the session on screen.
+   */
+  z.object({ type: z.literal("browser"), sessionId: Id, acting: z.boolean() }),
   z.object({ type: z.literal("pong"), id: z.string() }),
   z.object({ type: z.literal("error"), error: ErrorInfo }),
 ]);

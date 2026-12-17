@@ -65,7 +65,12 @@ function agentLine(item: AutomationImportPreviewItem): string {
   if (!a) return "";
   if (a.type === "message_pm") return "Messages the PM";
   if (a.type === "triage") return "PM triage";
-  return [a.provider ?? "Default agent", a.model, a.effort && `${a.effort} effort`]
+  return [
+    a.provider ?? "Default agent",
+    a.model,
+    a.effort && `${a.effort} effort`,
+    a.speed && `${a.speed} speed`,
+  ]
     .filter(Boolean)
     .join(" · ");
 }

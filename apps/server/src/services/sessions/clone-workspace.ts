@@ -9,6 +9,7 @@ import { type SetupGateDeps, seenSetups, settleSetup } from "./setup-gate";
 export interface PreparedWorkspace {
   cwd: string;
   worktreePath: string | null;
+  newBranch?: boolean;
   branch: string | null;
   baseBranch: string | null;
   /** Why the requested workspace could not be used, when CodeDen fell back. */

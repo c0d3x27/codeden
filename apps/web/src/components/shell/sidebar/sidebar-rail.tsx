@@ -8,6 +8,7 @@ import { SIDEBAR, useLayoutStore } from "@/stores/layout";
 import { useUiStore } from "@/stores/ui";
 import { Logo } from "../logo";
 import { useIsActive } from "./nav-row";
+import { NewSessionAction } from "./new-session-action";
 import { ProjectTile } from "./project-group";
 import { SidebarFooter } from "./sidebar-footer";
 
@@ -62,6 +63,7 @@ export function SidebarRail({ onExpand }: { onExpand?: () => void } = {}) {
             <PanelLeftOpen className="size-4" />
           </button>
         </RailItem>
+        <NewSessionAction rail />
         <RailItem label="Search · Ctrl K">
           <button type="button" onClick={() => openPalette(true)} aria-label="Search">
             <Search className="size-4" />

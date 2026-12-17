@@ -25,9 +25,11 @@ export const STOPPED_LIGHT = 0.4;
 
 export class Lights {
   readonly hemi = new HemisphereLight(0xffffff, 0xffffff, 1);
+  readonly rim = new DirectionalLight(0x9fd6ff, 1);
   readonly sun = new DirectionalLight(0xffffff, 1);
 
   constructor() {
+    this.rim.position.set(3, 1, -2);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP);
     this.sun.shadow.radius = 4;
@@ -38,7 +40,8 @@ export class Lights {
   /** Lights `boxes` in `p`'s colours, dimmed when the factory is stopped. */
   set(boxes: readonly Box3D[], p: FloorPalette, stopped: boolean): void {
     const dim = stopped ? STOPPED_LIGHT : 1;
-    this.hemi.color = colour(p.sky);
+    this.rim.intensity = (p.dark ? 1.46 : 0.84) * dim;
+    this.hemi.color.set(p.dark ? 0xe1edff : 0xf4fbff);
     this.hemi.groundColor = colour(p.floor);
     this.hemi.intensity = p.light.hemi * dim;
     this.sun.color = colour(p.sky);
@@ -92,6 +95,7 @@ export class Lights {
 
   dispose(): void {
     this.sun.shadow.map?.dispose();
+    this.rim.dispose();
     this.sun.dispose();
     this.hemi.dispose();
   }

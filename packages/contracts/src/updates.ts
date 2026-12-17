@@ -9,6 +9,42 @@ import { Timestamp } from "./common";
 export const UpdateMode = z.enum(["off", "notify", "auto"]);
 export type UpdateMode = z.infer<typeof UpdateMode>;
 
+/** Local agent tools with a known update method. Cursor and Antigravity check inside their own updaters. */
+export const CliTool = z.enum(["claude", "codex", "opencode", "antigravity", "cursor"]);
+export type CliTool = z.infer<typeof CliTool>;
+
+/** A detected CLI and its published release. A failed lookup leaves latest null. */
+export const CliUpdate = z.object({
+  id: CliTool,
+  label: z.string(),
+  current: z.string(),
+  executablePath: z.string(),
+  latest: z.string().nullable(),
+  updateAvailable: z.boolean(),
+  /** Display only. The server builds the executable and arguments itself. */
+  command: z.string().nullable(),
+  /** Check failure or guidance for an installation managed by another tool. */
+  error: z.string().nullable(),
+});
+export type CliUpdate = z.infer<typeof CliUpdate>;
+
+/** GET /api/setup/cli-updates and the verified state after an update. */
+export const CliUpdateStatus = z.object({
+  enabled: z.boolean(),
+  checkedAt: Timestamp.nullable(),
+  tools: z.array(CliUpdate),
+});
+export type CliUpdateStatus = z.infer<typeof CliUpdateStatus>;
+
+/** POST /api/setup/cli-updates. These are preconditions on the installation the user reviewed. */
+export const CliUpdateRequest = CliUpdate.pick({
+  id: true,
+  current: true,
+  executablePath: true,
+  latest: true,
+}).strict();
+export type CliUpdateRequest = z.infer<typeof CliUpdateRequest>;
+
 /**
  * Where the running CodeDen came from. `packaged`: an npm install (`npx`, global or a
  * side-by-side version in `<home>/app`), which can update itself. `source`: the repository or

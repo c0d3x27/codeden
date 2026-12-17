@@ -1,4 +1,5 @@
 import { checksPassed, type FactoryItem, type FactoryLoop, type Project } from "@codeden/contracts";
+import { errorMessage } from "../errors";
 import type { FactoryContext } from "./context";
 import { type ClashGroup, clashGroups, clashLabel, sharedClashGroup } from "./fast-merge";
 import { mayMerge } from "./policy";
@@ -7,12 +8,14 @@ import {
   isRebasing,
   isRetesting,
   isUpdating,
+  MERGE_QUEUED,
   mergeQueue,
   note,
   type Pass,
   UPDATE_NOTE,
 } from "./queue";
 import { baseBranchOf } from "./rebase";
+import { advanceVerifying } from "./verify";
 
 /**
  * The merge queue's pass (§10.1, Merge): on every tick, each queued PR that is ready merges or
@@ -21,6 +24,20 @@ import { baseBranchOf } from "./rebase";
 
 /** Times a pass waits for GitHub to work out the next PR after a merge (`FactoryContext.settle`). */
 const SETTLE_WAITS = 3;
+
+/** A single pass, shared by each successive window of verified PRs. */
+export class QueuePass implements Pass {
+  waits = SETTLE_WAITS;
+  mainCi: Pass["mainCi"] = "unread";
+  readonly ahead: Array<{ item: FactoryItem; groups: Set<ClashGroup> }> = [];
+  heldAt?: string;
+
+  finish(ctx: FactoryContext, project: Project) {
+    if (!this.heldAt) return;
+    const queue = mergeQueue(ctx, project);
+    waitInLine(ctx, queue, queue.findIndex((i) => i.id === this.heldAt) + 1);
+  }
+}
 
 /**
  * Whether PRs are re-tested one at a time: under the `strict` policy, while CI on the default
@@ -59,14 +76,16 @@ export async function advanceQueue(
   ctx: FactoryContext,
   project: Project,
   loop: FactoryLoop,
+  pass: QueuePass,
+  verified: FactoryItem[],
 ): Promise<FactoryLoop> {
-  const queue = mergeQueue(ctx, project);
+  if (pass.heldAt || !verified.length) return loop;
+  const queue = mergeQueue(ctx, project, verified);
   const branch = baseBranchOf(project);
-  const pass: Pass = { merges: 0, waits: SETTLE_WAITS, mainCi: "unread" };
   // Earlier PRs that merge soon (ready, or being re-tested), with the clash groups they change:
   // a later PR that changes the same kind of files is tested on top of them, so it waits.
-  const ahead: Array<{ item: FactoryItem; groups: Set<ClashGroup> }> = [];
-  for (const [n, item] of queue.entries()) {
+  const { ahead } = pass;
+  for (const item of queue) {
     if (!item.pr || isRebasing(item)) continue;
     const groups = clashGroups(ctx.prFiles.get(project.id, item.pr.number) ?? []);
     if (!checksPassed(item)) {
@@ -75,7 +94,7 @@ export async function advanceQueue(
       if (isUpdating(item) && !UPDATE_NOTE.test(item.note ?? ""))
         note(ctx, item, `Updating it with ${branch}`);
       if (oneAtATime(ctx, project, loop)) {
-        waitInLine(ctx, queue, n + 1);
+        pass.heldAt = item.id;
         break;
       }
       ahead.push({ item, groups });
@@ -93,7 +112,7 @@ export async function advanceQueue(
             : "Checks passed; the daily merge limit is reached";
     if (held) {
       note(ctx, item, held);
-      waitInLine(ctx, queue, n + 1);
+      pass.heldAt = item.id;
       break;
     }
     const earlier = ahead.find((a) => sharedClashGroup(a.groups, groups));
@@ -108,21 +127,37 @@ export async function advanceQueue(
       continue;
     }
     let step = await act(ctx, project, loop, item, pass);
-    // The merge before it moved the default branch: GitHub needs a moment to work this one out.
-    while (step.did === "unsettled" && pass.merges > 0 && pass.waits > 0) {
+    // A push or an outside merge can leave even the first PR unsettled.
+    // Share the retry budget across the pass, never multiply it by queue depth.
+    while (step.did === "unsettled" && pass.waits > 0) {
       pass.waits--;
       await ctx.settle();
       step = await act(ctx, project, step.loop, ctx.store.item(item.id) ?? item, pass);
     }
     loop = step.loop;
-    if (step.did === "merged") {
-      pass.merges++;
+    if (step.did === "merged") continue;
+    if (
+      step.did === "unsettled" &&
+      ctx.now().getTime() - Date.parse(item.nudges[MERGE_QUEUED] ?? "") < 60_000
+    )
+      ctx.recheckSoon?.(project.id);
+    if (step.did === "conflict") {
+      // A preceding merge can invalidate a PR verified seconds ago. Use the
+      // usual repair path now, including review obligations and slot limits.
+      const current = ctx.store.item(item.id);
+      if (current?.stage === "verifying" && current.pr?.number === step.pr.ref.number) {
+        try {
+          loop = await advanceVerifying(ctx, project, loop, current, { pr: step.pr });
+        } catch (error) {
+          note(ctx, current, `Could not start conflict resolution: ${errorMessage(error)}`);
+        }
+      }
       continue;
     }
-    // Still unsettled after a merge: so are the PRs behind it. The next tick carries on.
-    if (step.did === "unsettled" && pass.merges > 0) break;
+    // GitHub recomputes each PR separately. Keep checking independent PRs
+    // even when an earlier one is still unsettled.
     if (oneAtATime(ctx, project, loop)) {
-      waitInLine(ctx, queue, n + 1);
+      pass.heldAt = item.id;
       break;
     }
     if (step.did !== "nothing") ahead.push({ item, groups });

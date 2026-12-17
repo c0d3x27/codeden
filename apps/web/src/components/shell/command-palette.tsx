@@ -182,7 +182,7 @@ export function CommandPalette() {
   const current = sessionId ? data?.sessions.find((s) => s.id === sessionId) : undefined;
   const automationSource = current && canMakeAutomation(current) ? current : undefined;
   // "Memory" opens the project on screen (a project page, or the open session's), else the first.
-  const memoryProject =
+  const activeProject =
     data?.projects.find((p) => p.id === (projectId ?? current?.projectId)) ?? data?.projects[0];
 
   const run = (fn: () => void) => () => {
@@ -297,19 +297,25 @@ export function CommandPalette() {
             <Row
               icon={<MessageSquarePlus />}
               label="New session…"
-              onSelect={run(
-                () =>
-                  data?.projects[0] &&
-                  navigate({
-                    to: "/projects/$projectId/new",
-                    params: { projectId: data.projects[0].id },
-                  }),
+              onSelect={run(() =>
+                activeProject
+                  ? navigate({
+                      to: "/projects/$projectId/new",
+                      params: { projectId: activeProject.id },
+                    })
+                  : useUiStore.getState().setAddProjectOpen(true),
               )}
             />
             <Row
               icon={<FolderPlus />}
               label="Add project…"
               onSelect={run(() => useUiStore.getState().setAddProjectOpen(true))}
+            />
+            <Row
+              icon={<PanelLeft />}
+              label={layout.focusMode ? "Exit focus mode" : "Focus mode"}
+              keys="focusMode"
+              onSelect={run(layout.toggleFocus)}
             />
             <Row
               icon={<PanelLeft />}
@@ -345,15 +351,15 @@ export function CommandPalette() {
               icon={<Brain />}
               label="Memory"
               hint={
-                memoryProject
-                  ? `${memoryProject.name}: AGENTS.md, CLAUDE.md…`
+                activeProject
+                  ? `${activeProject.name}: AGENTS.md, CLAUDE.md…`
                   : "AGENTS.md, CLAUDE.md…"
               }
               onSelect={run(() =>
-                memoryProject
+                activeProject
                   ? navigate({
                       to: "/projects/$projectId/memory",
-                      params: { projectId: memoryProject.id },
+                      params: { projectId: activeProject.id },
                     })
                   : navigate({ to: "/memory" }),
               )}

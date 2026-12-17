@@ -7,7 +7,8 @@
  *   on Linux and Windows) and `.claude.json` (the OAuth account, MCP servers with their keys,
  *   an API key login), plus the backups Claude keeps of it (`.claude.json.backup…`).
  * - Codex: `auth.json` in `.codex` (or `CODEX_HOME`).
- * - Gemini CLI: `oauth_creds.json`, `google_accounts.json` and `mcp-oauth-tokens*.json` in
+ * - Antigravity CLI: credentials in `.gemini/antigravity-cli` and `.gemini/config`.
+ * - Legacy Gemini CLI: `oauth_creds.json`, `google_accounts.json` and `mcp-oauth-tokens*.json` in
  *   `.gemini`, and any credential-like name there (its file keychain).
  * - OpenCode: `auth.json`, `mcp-auth.json` and the `opencode.db` database (which holds the
  *   logins from version 2) in its data folder, `opencode`.
@@ -82,5 +83,8 @@ export function isLoginFileName(normalized: string): boolean {
   const parts = normalized.toLowerCase().split("/").filter(Boolean);
   const base = parts.at(-1);
   if (!base) return false;
+  if (parts.at(-3) === ".gemini" && ["antigravity-cli", "config"].includes(parts.at(-2) ?? "")) {
+    return isLoginInProviderFolder(base) || base === "mcp_config.json";
+  }
   return isLoginInFolder(parts.at(-2) ?? "", base);
 }

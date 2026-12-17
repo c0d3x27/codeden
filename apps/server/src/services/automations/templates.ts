@@ -87,6 +87,7 @@ function buildAction(fm: AutomationFileFrontmatter, body: string): AutomationAct
         ...(fm.title ? { title: fm.title } : {}),
         ...(fm.provider ? { provider: fm.provider } : {}),
         ...(fm.model ? { model: fm.model } : {}),
+        ...(fm.speed ? { speed: fm.speed } : {}),
         ...(fm.effort ? { effort: fm.effort } : {}),
         ...(fm.autonomy ? { autonomy: fm.autonomy } : {}),
       };

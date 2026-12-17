@@ -145,6 +145,11 @@ export class WsHub {
     for (const client of this.clients) send(client.ws, { type: "update", update });
   }
 
+  /** Tell every client an agent started or stopped driving a session's browser (§12.2). */
+  broadcastBrowser(sessionId: string, acting: boolean): void {
+    for (const client of this.clients) send(client.ws, { type: "browser", sessionId, acting });
+  }
+
   close(): void {
     this.unsubscribe();
     for (const client of this.clients) {

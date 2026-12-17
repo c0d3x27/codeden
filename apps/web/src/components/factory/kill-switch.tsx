@@ -91,6 +91,7 @@ export function KillSwitchButton({
   on,
   drain = null,
   paused = false,
+  compact = false,
   size = "sm",
 }: {
   scope: Scope;
@@ -103,6 +104,7 @@ export function KillSwitchButton({
    * pause and the drain (the panel's own Resume is hidden while draining).
    */
   paused?: boolean;
+  compact?: boolean;
   size?: "sm" | "xs";
 }) {
   const client = useClient();
@@ -150,7 +152,10 @@ export function KillSwitchButton({
         disabled={kill.isPending}
         onClick={() => ask("release")}
       >
-        <Power /> {global ? "Release global kill switch" : "Release kill switch"}
+        <Power />{" "}
+        <span className={compact ? "sr-only sm:not-sr-only" : undefined}>
+          {global ? "Release global kill switch" : "Release kill switch"}
+        </span>
       </Button>
     );
   } else if (global) {
@@ -178,10 +183,10 @@ export function KillSwitchButton({
           }
           data-testid="factory-drain-resume"
         >
-          <Play /> Resume
+          <Play /> <span className={compact ? "sr-only sm:not-sr-only" : undefined}>Resume</span>
         </Button>
         <Button size={size} variant="destructive" disabled={busy} onClick={() => ask("now")}>
-          <Power /> Stop now
+          <Power /> <span className={compact ? "sr-only sm:not-sr-only" : undefined}>Stop now</span>
         </Button>
       </>
     );
@@ -189,8 +194,15 @@ export function KillSwitchButton({
     controls = (
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button size={size} variant="destructive" disabled={kill.isPending}>
-            <Power /> Kill switch <ChevronDown aria-hidden />
+          <Button
+            size={compact ? "icon-sm" : size}
+            variant={compact ? "ghost" : "destructive"}
+            className={compact ? "text-status-failed hover:text-status-failed" : undefined}
+            title="Kill switch"
+            disabled={kill.isPending}
+          >
+            <Power /> <span className={compact ? "sr-only" : undefined}>Kill switch</span>{" "}
+            {!compact && <ChevronDown aria-hidden />}
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-72">

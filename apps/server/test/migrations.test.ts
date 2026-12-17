@@ -85,7 +85,9 @@ function expectFullSchema(file: string): void {
       "created_at",
       "last_seen_at",
       "last_error",
+      "pool",
     ]);
+    expect(columns(database.client, "sessions")).toContain("box_identity");
     const applied = (
       database.client.prepare("SELECT name FROM __drizzle_migrations").all() as { name: string }[]
     ).map((m) => m.name);
@@ -367,7 +369,7 @@ describe("migrations", { timeout: 30_000 }, () => {
     const file = join(tempDir(), "one-runner.db");
     const old = openDatabase(
       file,
-      partialMigrations((n) => !n.endsWith("_runners")),
+      partialMigrations((n) => n.slice(0, 14) < "20261113083655"),
     );
     old.client
       .prepare(

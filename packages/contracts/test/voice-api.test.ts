@@ -30,6 +30,9 @@ describe("voice contracts", () => {
 
   it("accepts the local engine for transcription with its timing", () => {
     expect(SttQuery.parse({ engine: "local" })).toEqual({ engine: "local" });
+    const hinted = { engine: "local", sessionId: "s_1", projectId: "p_1" };
+    expect(SttQuery.parse(hinted)).toEqual(hinted);
+    expect(SttQuery.safeParse({ sessionId: "" }).success).toBe(false);
     expect(SttQuery.safeParse({ engine: "browser" }).success).toBe(false);
     const res = { text: "run the tests", language: "en", engine: "local", elapsedMs: 412.5 };
     expect(SttResponse.parse(res)).toEqual(res);
@@ -54,6 +57,24 @@ describe("voice contracts", () => {
           ...download,
           receivedBytes: 1_000,
           totalBytes: 59_721_011,
+          checking: false,
+          performance: null,
+        },
+        {
+          id: "large-v3-turbo",
+          label: "Large v3 Turbo",
+          hint: "Most accurate",
+          englishOnly: false,
+          recommended: false,
+          state: "installed",
+          ...download,
+          checking: false,
+          performance: {
+            processor: "gpu",
+            device: "NVIDIA GeForce RTX 5090",
+            reason: null,
+            testMs: 61,
+          },
         },
         {
           id: "small",
@@ -64,6 +85,13 @@ describe("voice contracts", () => {
           state: "failed",
           ...download,
           error: "Checksum mismatch",
+          checking: true,
+          performance: {
+            processor: "cpu",
+            device: null,
+            reason: "No graphics card found",
+            testMs: null,
+          },
         },
       ],
       location: "/home/me/.codeden/models/whisper",

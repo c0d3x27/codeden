@@ -218,6 +218,7 @@ export function forkPlan(
     provider: source.provider,
     model: source.model,
     effort: source.effort,
+    speed: source.speed ?? null,
     autonomy: source.autonomy,
     // The fork continues the same conversation: still planning if the source is, implementing
     // (at its permission level) if the source's plan was approved.

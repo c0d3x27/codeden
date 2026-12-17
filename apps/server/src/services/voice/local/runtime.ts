@@ -11,16 +11,20 @@ export interface WhisperTranscription {
 
 /** A loaded model. One transcription runs at a time; the service queues them. */
 export interface WhisperModel {
-  /** `pcm`: mono 16-bit little-endian samples at 16 kHz. `language`: a code or `auto`. */
+  /**
+   * `pcm`: mono 16-bit little-endian samples at 16 kHz. `language`: a code or `auto`.
+   * `prompt`: text Whisper reads as what came before the clip (project words, earlier text).
+   */
   transcribe(
     pcm: ArrayBuffer,
-    opts: { language: string; signal?: AbortSignal },
+    opts: { language: string; prompt?: string; signal?: AbortSignal },
   ): Promise<WhisperTranscription>;
   release(): Promise<void>;
 }
 
 export interface WhisperRuntime {
-  loadModel(modelPath: string): Promise<WhisperModel>;
+  /** `gpu`: run on the graphics card when the build has one, else on the processor. */
+  loadModel(modelPath: string, opts: { gpu: boolean }): Promise<WhisperModel>;
 }
 
 /** Load the runtime from the downloaded addon file. */
@@ -30,7 +34,7 @@ export type LoadWhisperRuntime = (addonPath: string) => Promise<WhisperRuntime>;
 interface NativeContext {
   transcribeData(
     audio: ArrayBuffer,
-    options: { language: string },
+    options: { language: string; prompt?: string },
   ): {
     stop: () => Promise<void>;
     promise: Promise<{ result: string; language?: string; isAborted: boolean }>;
@@ -57,12 +61,11 @@ function loadAddon(addonPath: string): NativeContextCtor {
 export const loadNativeRuntime: LoadWhisperRuntime = async (addonPath) => {
   const Context = loadAddon(addonPath);
   return {
-    async loadModel(modelPath) {
-      // Uses the GPU where the build has one (Metal on Apple silicon), else the CPU.
-      const ctx = new Context({ filePath: modelPath, useGpu: true });
+    async loadModel(modelPath, { gpu }) {
+      const ctx = new Context({ filePath: modelPath, useGpu: gpu });
       return {
-        async transcribe(pcm, { language, signal }) {
-          const job = ctx.transcribeData(pcm, { language });
+        async transcribe(pcm, { language, prompt, signal }) {
+          const job = ctx.transcribeData(pcm, prompt ? { language, prompt } : { language });
           const stop = () => void job.stop();
           signal?.addEventListener("abort", stop, { once: true });
           try {

@@ -64,7 +64,7 @@ export function ViewModeToggle({ view }: { view: ViewMode }) {
             )}
           >
             <Icon aria-hidden />
-            {o.label}
+            <span className="sr-only sm:not-sr-only">{o.label}</span>
           </button>
         );
       })}

@@ -37,6 +37,8 @@ const POSIX_LOGINS = [
   "~/.claude.json",
   "~/.gemini/oauth_creds.json",
   "~/.gemini/google_accounts.json",
+  "~/.gemini/antigravity-cli/credentials.json",
+  "~/.gemini/config/mcp_config.json",
   "$GEMINI_CLI_HOME/.gemini/oauth_creds.json",
   "~/.local/share/opencode/auth.json",
   "$XDG_DATA_HOME/opencode/auth.json",

@@ -87,22 +87,32 @@ export function isUpdating(item: FactoryItem): boolean {
   return head !== null && Boolean(item.nudges[`${UPDATE}${head}`]);
 }
 
-function compare(a: FactoryItem, b: FactoryItem): number {
+export function compareQueue(a: FactoryItem, b: FactoryItem): number {
   const revert = (i: FactoryItem) => (i.source === "revert" ? 0 : 1);
   return (
     revert(a) - revert(b) ||
+    Number(!a.nudges[MERGE_QUEUED]) - Number(!b.nudges[MERGE_QUEUED]) ||
     (a.nudges[MERGE_QUEUED] ?? "").localeCompare(b.nudges[MERGE_QUEUED] ?? "") ||
     (a.pr?.number ?? 0) - (b.pr?.number ?? 0)
   );
 }
 
 /** The queue, in the order the PRs merge: verifying work the factory merges itself. */
-export function mergeQueue(ctx: FactoryContext, project: Project): FactoryItem[] {
+export function mergeQueue(
+  ctx: FactoryContext,
+  project: Project,
+  verified?: readonly FactoryItem[],
+): FactoryItem[] {
   if (!isFactoryMode(project.autonomyMode)) return [];
-  return ctx.store
-    .items(project.id, ["verifying"])
-    .filter((i) => i.pr && i.nudges[MERGE_QUEUED] && mayAutoMerge(i, project.factoryLimits))
-    .sort(compare);
+  return (verified ?? ctx.store.items(project.id, ["verifying"]))
+    .filter(
+      (i) =>
+        i.stage === "verifying" &&
+        i.pr &&
+        i.nudges[MERGE_QUEUED] &&
+        mayAutoMerge(i, project.factoryLimits),
+    )
+    .sort(compareQueue);
 }
 
 /**
@@ -128,21 +138,21 @@ const SETTLING_NOTE = "Every check passed; waiting for GitHub to work out the me
 export const UPDATE_NOTE = /^(Re-testing against|Updating it with) /;
 
 /** What one step did with a queued PR. */
-export interface Step {
-  /**
-   * - `merged`: it merged;
-   * - `updating`: GitHub is bringing it up to date (asked now or earlier), CI then runs again;
-   * - `unsettled`: GitHub hasn't worked out yet whether it merges (the default branch just moved);
-   * - `nothing`: the queue has nothing to do with it on this pass.
-   */
-  did: "merged" | "updating" | "unsettled" | "nothing";
-  loop: FactoryLoop;
-}
+export type Step =
+  | {
+      /**
+       * - `merged`: it merged;
+       * - `updating`: GitHub is bringing it up to date (asked now or earlier), CI then runs again;
+       * - `unsettled`: GitHub hasn't worked out yet whether it merges (the default branch just moved);
+       * - `nothing`: the queue has nothing to do with it on this pass.
+       */
+      did: "merged" | "updating" | "unsettled" | "nothing";
+      loop: FactoryLoop;
+    }
+  | { did: "conflict"; pr: FactoryPr; loop: FactoryLoop };
 
 /** What one pass over the queue keeps between its PRs. */
 export interface Pass {
-  /** Merges made so far. */
-  merges: number;
   /** Waits for GitHub that are left. */
   waits: number;
   /** CI on the default branch: read once per pass (our own merges only make it pending). */
@@ -162,7 +172,8 @@ export async function act(
   pass: Pass,
 ): Promise<Step> {
   const nothing: Step = { did: "nothing", loop };
-  if (!item.pr) return nothing;
+  if (!item.pr || ctx.settings.get().factory.killSwitch || ctx.projects.get(project.id).killSwitch)
+    return nothing;
   let pr: FactoryPr;
   try {
     pr = await ctx.github.prDetails(project.id, item.pr.number);
@@ -175,12 +186,23 @@ export async function act(
     return nothing;
   }
   const sha = pr.headSha;
-  if (!sha || sha !== trackedHead(item)) return nothing;
+  if (sha && sha !== trackedHead(item)) ctx.recheckSoon?.(project.id);
+  if (!sha || sha !== trackedHead(item) || pr.ref.state !== "open" || pr.mergeState === "draft")
+    return nothing;
+  if (pr.mergeable === "conflicting") return { did: "conflict", pr, loop };
   if (pr.mergeable === "unknown") {
     note(ctx, item, SETTLING_NOTE);
     return { did: "unsettled", loop };
   }
   if (pr.mergeable !== "mergeable" || !approvalCovers(item, sha)) return nothing;
+  // The head can stay the same while checks start, disappear or turn red.
+  const ci = item.checks.find((c) => c.name === "ci");
+  if (
+    pr.checks === "pending" ||
+    pr.checks === "failure" ||
+    (pr.checks === "none" && ci?.state !== "skipped")
+  )
+    return nothing;
   return mergeOrUpdate(ctx, project, loop, item, pr, sha, pass);
 }
 
@@ -212,12 +234,40 @@ async function mergeOrUpdate(
 ): Promise<Step> {
   let main: MainSince;
   try {
-    main = await ctx.github.mainSince(project.id, pr.ref.number, sha);
+    // The default branch can change after every merge. Never reuse the
+    // verification batch's CI policy at this final gate.
+    const [comparison, allowed] = await Promise.all([
+      ctx.github.mainSince(project.id, pr.ref.number, sha),
+      pr.checks === "none" && loop.tuning.requireCi
+        ? ctx.github.ciExpectation(project.id, pr).then(
+            (state) => state === "absent",
+            () => false,
+          )
+        : true,
+    ]);
+    if (!allowed) return { did: "nothing", loop };
+    main = comparison;
   } catch (error) {
     note(ctx, item, `Could not compare it with ${baseBranchOf(project)}: ${errorMessage(error)}`);
     return { did: "nothing", loop };
   }
+  if (ctx.settings.get().factory.killSwitch || ctx.projects.get(project.id).killSwitch)
+    return { did: "nothing", loop };
   if (main.behind === 0) {
+    if (pr.mergeState === "blocked") {
+      return {
+        did: "nothing",
+        loop: failed(
+          ctx,
+          loop,
+          item,
+          sha,
+          "GitHub blocked the merge",
+          "Check required status checks and reviews on the target branch",
+          true,
+        ),
+      };
+    }
     const path = item.nudges[QUEUE_UPDATED] ? "retested" : "current";
     const merged = await autoMerge(ctx, project, loop, item, pr, item.checks, { path });
     return afterMerge(ctx, loop, item, sha, merged);
@@ -324,6 +374,7 @@ async function updateWithMain(
     return { did: "updating", loop };
   try {
     await ctx.github.updateBranch(project.id, prNumber, sha);
+    ctx.recheckSoon?.(project.id);
   } catch (error) {
     const doing = `Could not update it with ${branch}`;
     const next = failed(ctx, loop, item, sha, doing, errorMessage(error), githubRefused(error));

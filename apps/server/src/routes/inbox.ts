@@ -18,8 +18,8 @@ export function inboxRoutes(s: AppServices) {
     .get("/", queryOf(ListInboxQuery), (c) => c.json(s.inbox.list(c.req.valid("query"))))
     .get("/counts", (c) => c.json(s.inbox.counts()))
     .post("/dismiss", jsonBody(DismissInboxRequest), (c) => {
-      const { ids, filter, note } = c.req.valid("json");
-      const scope = ids ? { ids } : { filter: filter ?? {} };
+      const { ids, filter, picked, note } = c.req.valid("json");
+      const scope = ids ? { ids, picked } : { filter: filter ?? {} };
       return c.json(s.inbox.dismissMany(scope, note));
     })
     .post("/restore", jsonBody(RestoreInboxRequest), (c) =>

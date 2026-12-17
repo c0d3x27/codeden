@@ -33,6 +33,8 @@ export const CODEX_PROVIDER_ID = "codex";
  * exists in the protocol but is not wired up. Fork is `thread/fork` (`forkConversation`).
  */
 const capabilities: ProviderCapabilities = {
+  boxLogin: "device",
+  runnerCredentials: ["OPENAI_API_KEY", "CODEX_API_KEY"],
   resume: true,
   steer: true,
   interrupt: true,
@@ -44,6 +46,7 @@ const capabilities: ProviderCapabilities = {
   images: true,
   planMode: false,
   reasoningEffort: true,
+  modelSpeed: true,
   mcp: true,
   skills: true,
   // Approval and sandbox policy are per turn (`turn/start` overrides): changes wait for it.

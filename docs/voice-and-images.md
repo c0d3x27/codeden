@@ -13,7 +13,7 @@ Both directions sit behind swappable engines. The defaults are free and run in y
 | Engine | Needs | Notes |
 |---|---|---|
 | Browser (default) | A browser with the Web Speech API (Chrome, Edge) | Free |
-| Local (Whisper) | A one-off download (about 58 MB for the default model) | Free, offline, works in any browser and the desktop app |
+| Local (Whisper) | A one-off download (57 MB to 547 MB, by model) | Free, offline, works in any browser and the desktop app; uses your graphics card |
 | ElevenLabs | An ElevenLabs API key | Scribe transcription |
 | OpenAI | An OpenAI API key (shared with OpenAI Images) | `gpt-4o-mini-transcribe` |
 
@@ -26,20 +26,24 @@ If your browser has no working speech recognition (Firefox, the desktop app), th
 
 ### Local Whisper
 
-Whisper runs on your own machine through the CodeDen server; your audio never leaves it.
+Whisper runs on your own machine through the CodeDen server; your audio never leaves it, and it's free.
 
-1. In **Settings → Voice**, choose **Local (Whisper)** (or turn on **Use local Whisper for dictation** during first-run setup).
-2. Pick a model and press **Download**. CodeDen downloads a small runtime for your platform (about 1.3 MB) and the model, checks both against pinned SHA-256 checksums and shows the progress. You can keep working meanwhile; an interrupted download resumes where it stopped.
-3. Press **Test**, say a sentence, and see the transcript and how long it took.
+1. In **Settings → Voice**, choose **Local (Whisper)** (or turn on **Use local Whisper for dictation** during first-run setup, which starts with the model recommended for your machine).
+2. Pick a model and press **Download**. CodeDen downloads the runtime for your platform (about 1.3 MB, plus 13 to 18 MB for the graphics card build on Windows and Linux) and the model, checks them against pinned SHA-256 checksums and shows the progress. You can keep working meanwhile; an interrupted download resumes where it stopped.
+3. CodeDen then checks where the model runs (a few seconds, once per model) and shows it under the model, for example "Runs on NVIDIA GeForce RTX 5090 · about 0.1 s per phrase".
+4. Press **Test**, say a sentence, and see the transcript and how long it took.
 
 | Model | Download | Speed and accuracy |
 |---|---|---|
 | Tiny / Tiny (English) | 31 MB | Fastest, lower accuracy |
-| **Base (English)** (default) / Base | 57 MB | Fast, good accuracy |
-| Small / Small (English) | 181 MB | Slower, best accuracy |
+| Base / Base (English) | 57 MB | Fast, good accuracy |
+| Small / Small (English) | 181 MB | Slower, better accuracy |
+| **Large v3 Turbo** | 547 MB | Most accurate by far, many languages; needs a graphics card to be fast |
 
-- "(English)" models only transcribe English and are the most accurate choice for it; the others handle many languages.
-- Files live in `~/.codeden/deps/whisper/` (runtime) and `~/.codeden/models/whisper/` (models). **Delete** in Settings removes a model.
+- **Your graphics card does the work.** Whisper runs on the graphics card when there is one it can use: Metal on Apple silicon, and on Windows and Linux any card with a Vulkan driver (NVIDIA, AMD, Intel; current graphics drivers include it). Without one, or if the card fails, it falls back to the processor, which is much slower: pick Base or Small there. The model marked **recommended** in the picker is the most accurate one that is fast enough on your machine.
+- **It knows your project's words.** Before each phrase, Whisper is told the project's name, its well-known packages (written properly, like "TanStack Query" or "Zod"), its scripts, common coding terms, identifiers and file names from the session's recent messages, and the text you've already written. Technical words come out spelled the way you write them.
+- "(English)" models only transcribe English; Large v3 Turbo and the models without "(English)" handle many languages.
+- Files live in `~/.codeden/deps/whisper/` (runtime, and `checks.json` with where each model runs) and `~/.codeden/models/whisper/` (models). **Delete** in Settings removes a model.
 - Supported on Windows, macOS and Linux (x64 and arm64). Linux needs glibc 2.34 or newer (Ubuntu 22.04+, Debian 12+) and `libgomp1`.
 - The runtime is whisper.cpp built as a Node add-on (from the npm registry); models come from Hugging Face. Neither needs an account.
 

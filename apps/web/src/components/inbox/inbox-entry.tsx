@@ -67,7 +67,22 @@ export const FOCUSED_ENTRY =
  * One inbox item: context line, title, body, links, and the in-place answer (§11.1). `focused`
  * highlights the item a toast's Open went to.
  */
-export function InboxEntry({ item, focused = false }: { item: InboxItem; focused?: boolean }) {
+/** An entry's checkbox while the inbox selects items (#733); disabled for one that needs an answer. */
+export interface EntrySelect {
+  checked: boolean;
+  disabled: boolean;
+  onChange: (checked: boolean) => void;
+}
+
+export function InboxEntry({
+  item,
+  focused = false,
+  select,
+}: {
+  item: InboxItem;
+  focused?: boolean;
+  select?: EntrySelect;
+}) {
   const project = useProject(item.projectId);
   const resolved = item.status !== "open";
   const mirrors = item.kind === "approval" || item.kind === "question";
@@ -79,6 +94,17 @@ export function InboxEntry({ item, focused = false }: { item: InboxItem; focused
       data-focused={focused || undefined}
     >
       <div className="mb-1.5 flex items-center gap-2 text-2xs text-muted-foreground">
+        {select && (
+          <input
+            type="checkbox"
+            className="size-3.5 accent-primary disabled:opacity-40"
+            aria-label={`Select ${item.title}`}
+            title={select.disabled ? "Needs an answer: answer or dismiss it below" : undefined}
+            checked={select.checked}
+            disabled={select.disabled}
+            onChange={(e) => select.onChange(e.target.checked)}
+          />
+        )}
         {project && <ProjectTile project={project} />}
         <span>{project?.name ?? "Global"}</span>
         <span className="text-muted-foreground/40">·</span>

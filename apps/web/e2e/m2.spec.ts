@@ -73,7 +73,7 @@ test("orchestrator and PM chats reply, with the status digest folded away", asyn
   await test.step("follow-ups from the session composer keep their text", async () => {
     // The Fake provider reacts to "[approval]" anywhere in its input, and the digest can name
     // earlier "[approval]" work: approve until the first turn is done.
-    const approve = page.getByRole("button", { name: "Approve", exact: true });
+    const approve = page.getByRole("button", { name: "Approve once", exact: true });
     await expect(async () => {
       if (await approve.isVisible()) await approve.click();
       await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0, { timeout: 1000 });

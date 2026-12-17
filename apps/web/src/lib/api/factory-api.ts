@@ -9,8 +9,10 @@ import {
   type FactoryLesson,
   FactoryLessonResponse,
   FactoryLoop,
+  FactoryPreview,
   type FactoryRetryOptions,
   FactoryScorecard,
+  FactoryScreenshots,
   type FactorySetTypeRequest,
   type FactorySpecDecisionRequest,
   type FactorySpotCheckRequestInit,
@@ -20,6 +22,7 @@ import {
   type KillSwitchMode,
   type KillSwitchRequestInit,
   KillSwitchResponse,
+  type PreviewAction,
   type ScorecardDays,
   type SetAutonomyModeRequestInit,
   SetAutonomyModeResponse,
@@ -35,8 +38,11 @@ import type { Fetcher } from "./http";
  */
 export interface FactoryApi {
   status(projectId: string): Promise<FactoryStatus>;
+  preview(projectId: string, action?: PreviewAction): Promise<FactoryPreview>;
   /** One work item with what it cost so far. */
   item(projectId: string, itemId: string): Promise<FactoryItemResponse>;
+  /** Recent browser captures for the factory floor. */
+  screenshots(projectId: string): Promise<FactoryScreenshots>;
   /**
    * The scorecard: first-pass merges, revise rounds, reverts, cost and time to merge by builder
    * and reviewer (provider and model) over the work that finished in the last `days`.
@@ -147,9 +153,14 @@ export function httpFactoryApi(http: Fetcher): FactoryApi {
   const p = (id: string) => `/projects/${enc(id)}`;
   const item = (v: unknown) => FactoryItemResponse.parse(v).item;
   return {
+    preview: (id, action) =>
+      action
+        ? post(`${p(id)}/factory/preview`, action, (v) => FactoryPreview.parse(v))
+        : get(`${p(id)}/factory/preview`, (v) => FactoryPreview.parse(v)),
     status: (id) => get(`${p(id)}/factory`, (v) => FactoryStatus.parse(v)),
     item: (id, itemId) =>
       get(`${p(id)}/factory/items/${enc(itemId)}`, (v) => FactoryItemResponse.parse(v)),
+    screenshots: (id) => get(`${p(id)}/factory/screenshots`, (v) => FactoryScreenshots.parse(v)),
     scorecard: (id, days) =>
       get(`${p(id)}/factory/scorecard?days=${days}`, (v) => FactoryScorecard.parse(v)),
     stepTimes: (id, range) =>

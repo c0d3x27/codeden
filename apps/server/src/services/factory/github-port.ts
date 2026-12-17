@@ -4,17 +4,21 @@ import {
   type GitHubPrRef,
   type GithubAuthorAssociation,
   type GithubIssue,
+  type GithubPrDetails,
   githubPrId,
   type Mergeable,
   type PrMergeState,
 } from "@codeden/contracts";
 import { errorMessage } from "../errors";
+import { GithubRateLimitError } from "../github/client";
 import { EVIDENCE_HEADING } from "../github/evidence";
 import type { GithubService } from "../github/github-service";
 import { authorAssociation } from "../github/graphql";
+import { type CiExpectation, ciExpectation, type PolicyReads } from "./ci-policy";
 import * as commentOps from "./github-port-comments";
 import * as prOps from "./github-port-prs";
 import * as revertOps from "./github-port-revert";
+import { emptyRollups } from "./github-port-watch";
 
 /** A pull request as the merge checks read it. */
 export interface FactoryPr {
@@ -23,6 +27,8 @@ export interface FactoryPr {
   body: string;
   headSha: string | null;
   headBranch: string;
+  baseBranch?: string;
+  reportedChecks?: number;
   /** Combined state of CI on the head commit. */
   checks: ChecksState;
   failedChecks: string[];
@@ -134,7 +140,15 @@ export interface FactoryGithub {
   mergedPrClosing(projectId: string, issueNumber: number): GitHubPrRef | null;
   /** The PR a session opened (or whose head is its branch), if known. */
   prForSession(projectId: string, sessionId: string, branch: string | null): GitHubPrRef | null;
+  ciExpectation(projectId: string, pr: FactoryPr, reads?: PolicyReads): Promise<CiExpectation>;
   prDetails(projectId: string, number: number): Promise<FactoryPr>;
+  /** Read-only hints for the verification pass. The merge queue always reads afresh. */
+  verificationReads?(
+    projectId: string,
+    numbers: number[],
+  ): Promise<Map<number, () => Promise<FactoryPr>>>;
+  /** Merged commits confirmed to have no checks, queried together. */
+  emptyRollups?(projectId: string, shas: string[]): Promise<Set<string>>;
   /** Screenshots and test output attached to the PR (or its issue) with `attach_evidence`. */
   evidence(projectId: string, prNumber: number, issueNumber: number | null): Promise<PrEvidence>;
   merge(
@@ -166,11 +180,6 @@ export interface FactoryGithub {
   updateBranch(projectId: string, number: number, expectedHeadSha: string): Promise<void>;
   /** Comment on a pull request, then close it (a rebuild replaced it). */
   closePr(projectId: string, number: number, comment: string): Promise<void>;
-  /**
-   * Whether CI can run on the repository: Actions enabled with an active workflow. Null when
-   * GitHub doesn't say.
-   */
-  actionsAvailable(projectId: string): Promise<boolean | null>;
   /**
    * Open a PR reverting a squash merge when it is still the head of the default branch;
    * null when main moved on (the loop then asks an agent to write the revert).
@@ -204,6 +213,20 @@ export class GithubFactoryPort implements FactoryGithub {
   private login: { value: string | null; at: number } | null = null;
   /** `diffKeyAt`'s fingerprints per head commit. */
   private readonly diffKeys = new Map<string, string | null>();
+  private limited?: GithubRateLimitError;
+
+  /** A throttled batch must not fan out into a request per PR or commit.
+   * Respect GitHub's reset time across factory passes on this connection. */
+  private async request<T>(run: () => Promise<T>): Promise<T> {
+    if (this.limited && Date.now() < this.limited.resetAt) throw this.limited;
+    try {
+      return await run();
+    } catch (error) {
+      if (error instanceof GithubRateLimitError && error.resetAt > (this.limited?.resetAt ?? 0))
+        this.limited = error;
+      throw error;
+    }
+  }
 
   constructor(private readonly github: GithubService) {}
 
@@ -288,8 +311,30 @@ export class GithubFactoryPort implements FactoryGithub {
     return pr ? { number: pr.number, url: pr.url, state: pr.state, title: pr.title } : null;
   }
 
+  ciExpectation(projectId: string, pr: FactoryPr, reads?: PolicyReads) {
+    return this.request(() => ciExpectation(this.github, projectId, pr, reads));
+  }
+
   async prDetails(projectId: string, number: number): Promise<FactoryPr> {
-    const pr = await this.github.getPrDetails(githubPrId(projectId, number));
+    return this.request(async () => {
+      const pr = await this.github.getPrDetails(githubPrId(projectId, number), { factory: true });
+      return this.factoryPr(projectId, pr);
+    });
+  }
+
+  async verificationReads(projectId: string, numbers: number[]) {
+    const reads = await this.request(() => this.github.factoryPrReads(projectId, numbers));
+    const batch = new Map<number, () => Promise<FactoryPr>>();
+    for (const [number, read] of reads)
+      batch.set(number, () => this.request(async () => this.factoryPr(projectId, await read())));
+    return batch;
+  }
+
+  emptyRollups(projectId: string, shas: string[]) {
+    return this.request(() => emptyRollups(this.github, projectId, shas));
+  }
+
+  private async factoryPr(projectId: string, pr: GithubPrDetails): Promise<FactoryPr> {
     // Read pinned to this read's head commit, so it is that head's (`diffKeyAt`).
     const diffKey = pr.headSha
       ? await prOps.diffKeyAt(this.github, projectId, pr.baseBranch, pr.headSha, this.diffKeys)
@@ -301,6 +346,8 @@ export class GithubFactoryPort implements FactoryGithub {
       body: pr.body,
       headSha: pr.headSha,
       headBranch: pr.headBranch,
+      baseBranch: pr.baseBranch,
+      reportedChecks: pr.checks.total,
       checks: pr.checks.state,
       failedChecks: pr.checks.checks
         .filter((c) => c.conclusion && !["success", "neutral", "skipped"].includes(c.conclusion))
@@ -351,15 +398,17 @@ export class GithubFactoryPort implements FactoryGithub {
   }
 
   async merge(projectId: string, number: number, opts: { sha: string | null; title: string }) {
-    return this.github.mergePr(githubPrId(projectId, number), {
-      method: "squash",
-      ...(opts.sha ? { sha: opts.sha } : {}),
-      commitTitle: opts.title,
-    });
+    return this.request(() =>
+      this.github.mergePr(githubPrId(projectId, number), {
+        method: "squash",
+        ...(opts.sha ? { sha: opts.sha } : {}),
+        commitTitle: opts.title,
+      }),
+    );
   }
 
   async commitChecks(projectId: string, sha: string): Promise<CommitChecks> {
-    return (await this.checksFor(projectId, sha)).state;
+    return this.request(async () => (await this.checksFor(projectId, sha)).state);
   }
 
   async failedChecks(projectId: string, sha: string): Promise<string[]> {
@@ -394,19 +443,15 @@ export class GithubFactoryPort implements FactoryGithub {
   }
 
   mainSince(projectId: string, _number: number, headSha: string): Promise<MainSince> {
-    return prOps.mainSince(this.github, projectId, headSha);
+    return this.request(() => prOps.mainSince(this.github, projectId, headSha));
   }
 
   updateBranch(projectId: string, number: number, expectedHeadSha: string): Promise<void> {
-    return prOps.updateBranch(this.github, projectId, number, expectedHeadSha);
+    return this.request(() => prOps.updateBranch(this.github, projectId, number, expectedHeadSha));
   }
 
   closePr(projectId: string, number: number, comment: string): Promise<void> {
     return prOps.closePr(this.github, projectId, number, comment);
-  }
-
-  actionsAvailable(projectId: string): Promise<boolean | null> {
-    return prOps.actionsAvailable(this.github, projectId);
   }
 
   async shareVision(projectId: string, path: string, contents: string) {
@@ -527,6 +572,7 @@ export class GithubFactoryPort implements FactoryGithub {
         return { state: "success" as const, failed };
       });
     } catch (error) {
+      if (error instanceof GithubRateLimitError) throw error;
       throw new Error(`checks for ${sha.slice(0, 7)}: ${errorMessage(error)}`);
     }
   }

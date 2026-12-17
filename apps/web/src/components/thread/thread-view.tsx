@@ -1,5 +1,6 @@
 import { Sparkles } from "lucide-react";
 import { useMemo } from "react";
+import { BoxLoginControls } from "@/components/box-login-controls";
 import { EmptyState } from "@/components/common/bits";
 import { SessionComposer } from "@/components/composer/composer";
 import { ArchivedRoleNotice, isArchivedRole } from "@/components/orchestration/start-fresh";
@@ -40,10 +41,12 @@ function TranscriptSkeleton() {
 export function ThreadView({
   sessionId,
   empty,
+  overview,
   focusItemId,
 }: {
   sessionId: string;
   empty?: React.ReactNode;
+  overview?: React.ReactNode;
   focusItemId?: string;
 }) {
   // An older archived session isn't in the snapshot: it is fetched by id.
@@ -96,8 +99,17 @@ export function ThreadView({
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div key={session.id} className="workspace-enter flex min-h-0 flex-1 flex-col">
       <ThreadHeader session={session} running={running} />
+      {session.workspace?.waiting?.login && !session.workspace.paused && (
+        <div className="border-b bg-muted/40 p-3">
+          <BoxLoginControls
+            recordId={session.workspace.waiting.login.name.replace(/^codeden-/, "")}
+            sessionId={session.id}
+          />
+        </div>
+      )}
+      {overview}
       <McpNotice session={session} />
       {error ? (
         <EmptyState icon={<Sparkles />} title="Couldn't load this session" className="flex-1">
@@ -105,6 +117,7 @@ export function ThreadView({
         </EmptyState>
       ) : hasItems && transcript && threadId ? (
         <Transcript
+          waiting={session.status === "waiting"}
           transcript={transcript}
           threadId={threadId}
           sessionId={sessionId}
@@ -126,7 +139,9 @@ export function ThreadView({
       ) : (
         <>
           {/* Shown while a turn runs too: a suggestion can be queued behind it (§7.5). */}
-          {!archived && <FollowupChips session={session} followups={followups} />}
+          {!archived && session.status !== "waiting" && (
+            <FollowupChips session={session} followups={followups} />
+          )}
           <QueuedMessages session={session} running={running} />
           <SessionComposer session={session} running={running} checking={checking} />
         </>

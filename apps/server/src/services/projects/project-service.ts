@@ -60,7 +60,10 @@ export function slugify(name: string): string {
 const samePath = (a: string, b: string) =>
   process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
 
-type DefaultAgent = Pick<Project, "defaultProvider" | "defaultModel" | "defaultEffort">;
+type DefaultAgent = Pick<
+  Project,
+  "defaultProvider" | "defaultModel" | "defaultEffort" | "defaultSpeed"
+>;
 
 /**
  * A project's default provider, model and effort after an update. A model id belongs to its
@@ -75,13 +78,24 @@ export function defaultAgent(current: DefaultAgent, patch: UpdateProjectRequest)
     patch.defaultModel !== undefined ? patch.defaultModel : keep ? current.defaultModel : null;
   const effort =
     patch.defaultEffort !== undefined ? patch.defaultEffort : keep ? current.defaultEffort : null;
-  if (provider === null && (model !== null || effort !== null)) {
+  const speed =
+    patch.defaultSpeed !== undefined
+      ? patch.defaultSpeed
+      : keep && current.defaultModel === model
+        ? current.defaultSpeed
+        : null;
+  if (provider === null && (model !== null || effort !== null || speed)) {
     throw badRequest(
       "A default model or effort needs a default provider",
       "default_provider_required",
     );
   }
-  return { defaultProvider: provider, defaultModel: model, defaultEffort: effort };
+  return {
+    defaultProvider: provider,
+    defaultModel: model,
+    defaultEffort: effort,
+    defaultSpeed: speed,
+  };
 }
 
 /** Projects: add from a local folder or a git clone, update, archive (§9, §14 step 5). */

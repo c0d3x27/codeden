@@ -46,9 +46,9 @@ export function awaitedProvider(
 }
 
 /** "Codex (not signed in)", "Codex (at its usage limit until Tue 06:00)". */
-function providerText(ctx: FactoryContext, provider: string | null): string {
+function providerText(ctx: FactoryContext, provider: string | null, projectId?: string): string {
   if (!provider) return "a provider that can take work";
-  const u = ctx.sessions.unavailable().find((p) => p.provider === provider);
+  const u = ctx.sessions.unavailable(projectId).find((p) => p.provider === provider);
   const why = u ? `${u.reason}${untilText(u.until)}` : "not available";
   return `${ctx.sessions.displayName(provider)} (${why})`;
 }
@@ -68,7 +68,7 @@ export function providerWaitText(
   if (waits.length === 0) return null;
   const parts = [...byProvider(waits)].map(([provider, items]) => {
     const one = items.length === 1;
-    return `${items.length} PR${one ? "" : "s"} ${one ? "waits" : "wait"} on ${providerText(ctx, provider)}`;
+    return `${items.length} PR${one ? "" : "s"} ${one ? "waits" : "wait"} on ${providerText(ctx, provider, items[0]?.projectId)}`;
   });
   return `${parts.join("; ")} and ${waits.length === 1 ? "doesn't" : "don't"} count`;
 }
@@ -101,7 +101,7 @@ export function noteProviderWaits(
     }
   }
   for (const [provider, items] of byProvider(due)) {
-    const what = providerText(ctx, provider);
+    const what = providerText(ctx, provider, project.id);
     const prs = items.flatMap((i) => (i.pr ? [`#${i.pr.number}`] : []));
     factoryNotice(ctx, {
       id: `factory.provider-wait:${project.id}:${provider ?? "any"}:${at}`,

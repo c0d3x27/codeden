@@ -57,7 +57,7 @@ function demoSessions(world: MockWorld): Session[] {
     }),
     make("s-demo-review-59", {
       title: "Review: Coupon total rounds the wrong way",
-      provider: "gemini",
+      provider: "antigravity",
       model: "gemini-3-pro",
       workKey: "factory:review:59",
       status: "running",

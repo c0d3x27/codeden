@@ -15,7 +15,14 @@ export class SettingsStore {
   constructor(private readonly file: string) {
     const existed = existsSync(file);
     const { value, reset } = loadUserJsonFile(file, Settings);
-    if (!existed) writeJsonFile(file, value);
+    const previous = existed
+      ? (readJsonFile(file) as { worktrees?: { policy?: unknown } } | null)
+      : null;
+    if (previous?.worktrees && previous.worktrees.policy !== 2) {
+      value.worktrees.cleanup = true;
+      value.worktrees.afterDays = 1;
+      writeJsonFile(file, value);
+    } else if (!existed) writeJsonFile(file, value);
     this.current = value;
     this.reset = reset;
   }

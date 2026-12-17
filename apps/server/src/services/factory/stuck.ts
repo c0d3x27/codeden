@@ -4,8 +4,8 @@ import { DECISION_INBOX_PREFIX } from "./unattended";
 
 /**
  * Truly stuck (§10.1): the few things the loop can't settle by itself reach the PM and the
- * inbox. They are an item that already used its rebuild, a protected area, and CI that can
- * never run on the repository. Everything else (conflicts, behind PRs, infrastructure
+ * inbox. They are an item that already used its rebuild, a protected area, and checks that
+ * remain blocked after retries. Everything else (conflicts, behind PRs, infrastructure
  * failures) the loop handles on its own. In a dark factory nobody is watching, so each one is a
  * recorded decision flagged for the user, listed in the daily digest: never a PR silently
  * waiting.

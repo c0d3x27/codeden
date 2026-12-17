@@ -8,10 +8,12 @@ import type { WhisperModelId } from "@codeden/contracts";
  *   platform, published to the npm registry as `@fugood/node-whisper-<platform>-<arch>`
  *   (MIT). CodeDen fetches the package tarball over HTTPS and extracts the addon itself, so
  *   no npm, compiler or system Node.js is needed, and Node-API keeps it loadable from any
- *   Node or Electron version.
+ *   Node or Electron version. The macOS builds use the GPU (Metal) on Apple silicon; Windows
+ *   and Linux get a second build, `-vulkan`, that runs on any graphics card with a Vulkan
+ *   driver (NVIDIA, AMD, Intel), with the processor build kept for machines without one.
  * - **Models:** the whisper.cpp GGML models from Hugging Face (MIT), at a fixed revision.
- *   The 5-bit quantised (`q5_1`) files are about 40% the size of the full ones with nearly
- *   the same accuracy.
+ *   The 5-bit quantised files (`q5_1`, `q5_0` for the large model) are about 40% the size
+ *   of the full ones with nearly the same accuracy.
  */
 
 /** One pinned download. */
@@ -34,7 +36,11 @@ export interface ModelPin extends PinnedFile {
   label: string;
   hint: string;
   englishOnly: boolean;
-  recommended: boolean;
+  /**
+   * Rough compute cost relative to `tiny` (the encoder dominates a short clip), to estimate
+   * how fast a model runs here from another model's check.
+   */
+  cost: number;
 }
 
 export const WHISPER_RUNTIME_VERSION = "1.1.3";
@@ -47,7 +53,7 @@ const runtime = (target: string, sha256: string, bytes: number): RuntimePin => (
   entry: "package/index.node",
 });
 
-/** Prebuilt runtimes by `process.platform-process.arch`. */
+/** Prebuilt runtimes by `process.platform-process.arch`: the processor builds (Metal on macOS). */
 export const RUNTIME_PINS: Record<string, RuntimePin> = {
   "win32-x64": runtime(
     "win32-x64",
@@ -81,6 +87,33 @@ export const RUNTIME_PINS: Record<string, RuntimePin> = {
   ),
 };
 
+/**
+ * Graphics card builds (Vulkan) by platform. macOS has none: its builds above already use the
+ * GPU where there is one.
+ */
+export const GPU_RUNTIME_PINS: Record<string, RuntimePin> = {
+  "win32-x64": runtime(
+    "win32-x64-vulkan",
+    "9ade1c7a94555693ec4de553aca29c47c99965eebe44924a317f509b30e37562",
+    12_950_211,
+  ),
+  "win32-arm64": runtime(
+    "win32-arm64-vulkan",
+    "c40320c2480ef06fdf0c3289dec0b320aca5e36b9488b5bb7ff3a3d3201a06c3",
+    12_829_682,
+  ),
+  "linux-x64": runtime(
+    "linux-x64-vulkan",
+    "2d6dbd3aa91e035ce3ff722ba7eefff60991fda0ac2441947f106230a76cc099",
+    17_597_074,
+  ),
+  "linux-arm64": runtime(
+    "linux-arm64-vulkan",
+    "88f98367573bb61601fea1504add1a143b2fc06c32d7503995240fadaec5d7d4",
+    17_444_582,
+  ),
+};
+
 /** Hugging Face revision of `ggerganov/whisper.cpp` the checksums below belong to. */
 const MODEL_REVISION = "5359861c739e955e79d9a303bcbc70fb988958b1";
 
@@ -88,9 +121,10 @@ const model = (
   id: WhisperModelId,
   sha256: string,
   bytes: number,
-  info: Pick<ModelPin, "label" | "hint" | "recommended">,
+  info: Pick<ModelPin, "label" | "hint" | "cost">,
+  quantisation = "q5_1",
 ): ModelPin => {
-  const file = `ggml-${id}-q5_1.bin`;
+  const file = `ggml-${id}-${quantisation}.bin`;
   return {
     id,
     file,
@@ -107,34 +141,45 @@ export const MODEL_PINS: ModelPin[] = [
   model("tiny.en", "c77c5766f1cef09b6b7d47f21b546cbddd4157886b3b5d6d4f709e91e66c7c2b", 32_166_155, {
     label: "Tiny (English)",
     hint: "Fastest, lower accuracy",
-    recommended: false,
+    cost: 1,
   }),
   model("tiny", "818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7", 32_152_673, {
     label: "Tiny",
     hint: "Fastest, lower accuracy, many languages",
-    recommended: false,
+    cost: 1,
   }),
   model("base.en", "4baf70dd0d7c4247ba2b81fafd9c01005ac77c2f9ef064e00dcf195d0e2fdd2f", 59_721_011, {
     label: "Base (English)",
     hint: "Fast, good accuracy",
-    recommended: true,
+    cost: 2,
   }),
   model("base", "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898", 59_707_625, {
     label: "Base",
     hint: "Fast, good accuracy, many languages",
-    recommended: false,
+    cost: 2,
   }),
   model(
     "small.en",
     "bfdff4894dcb76bbf647d56263ea2a96645423f1669176f4844a1bf8e478ad30",
     190_098_681,
-    { label: "Small (English)", hint: "Slower, best accuracy", recommended: false },
+    { label: "Small (English)", hint: "Slower, better accuracy", cost: 6 },
   ),
   model("small", "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb", 190_085_487, {
     label: "Small",
-    hint: "Slower, best accuracy, many languages",
-    recommended: false,
+    hint: "Slower, better accuracy, many languages",
+    cost: 6,
   }),
+  model(
+    "large-v3-turbo",
+    "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
+    574_041_195,
+    {
+      label: "Large v3 Turbo",
+      hint: "Most accurate, many languages; needs a graphics card",
+      cost: 30,
+    },
+    "q5_0",
+  ),
 ];
 
 /** `win32-x64` style key for the current process. */

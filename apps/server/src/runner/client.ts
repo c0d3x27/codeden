@@ -20,8 +20,10 @@ import { eq } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { runnerState } from "../db/schema";
 import { ingestRunnerEvent } from "../events/ingest";
+import { ingestRunnerEvents } from "../events/ingest-batch";
 import type { EventStore } from "../events/store";
 import type { McpHandler } from "../mcp/endpoint";
+import { RunnerEventIntake } from "./event-intake";
 import { journalIdRefusal } from "./identity";
 import type { RunnerLaunchConfig, RunnerStartTimeouts } from "./launcher";
 import { isProcessAlive } from "./lock";
@@ -190,6 +192,10 @@ export class RunnerClient {
   private runnerProcess: { pid: number; startedAt: string } | undefined;
   /** The runner process last asked to restart because its commands were stuck. */
   private askedToRestart: { pid: number; startedAt: string } | undefined;
+  /** Durable events waiting to be stored together (`onEvents`). */
+  private readonly intake = new RunnerEventIntake((batch) => this.onEvents(batch));
+  /** Connections let go in a row because an event could not be stored (`replayUnstored`). */
+  private storeFailures = 0;
 
   constructor(private readonly opts: RunnerClientOptions) {
     this.guard = opts.untrusted ? new UntrustedRunnerGuard(opts.db) : undefined;
@@ -271,6 +277,7 @@ export class RunnerClient {
    */
   async stop(): Promise<void> {
     this.stopped = true;
+    this.intake.flush();
     this.stopWatchdog();
     this.abort.abort();
     const transport = this.transport;
@@ -301,6 +308,10 @@ export class RunnerClient {
   }
 
   private async runConnectLoop(signal: AbortSignal): Promise<void> {
+    // After a connection let go because an event could not be stored, the replay waits a while.
+    if (this.storeFailures > 0) {
+      await pause(Math.min(250 * 2 ** (this.storeFailures - 1), 5_000), signal);
+    }
     while (!signal.aborted) {
       try {
         await this.connect(signal);
@@ -367,7 +378,11 @@ export class RunnerClient {
             return;
           }
           if (msg.type === "mcp.request" || msg.type === "mcp.cancel" || msg.type === "mcp.ack") {
-            if (welcomed) mcp?.receive(msg);
+            if (!welcomed) return;
+            // Events are stored before an MCP request that came after them is answered.
+            this.intake.flush();
+            if (transport && this.dropped.has(transport)) return;
+            mcp?.receive(msg);
             return;
           }
           this.handle(msg, settle);
@@ -450,6 +465,9 @@ export class RunnerClient {
     if (transport && this.dropped.has(transport) && reason === undefined) return;
     // A transport a newer one replaced changes nothing (`stop` clears it before closing).
     if (this.transport !== undefined && this.transport !== transport) return;
+    // Events the connection brought before it closed, or before it was let go for not answering,
+    // are stored (and acked) before anything about the close.
+    this.intake.flush();
     const wasConnected = this.current.state === "connected";
     this.transport = undefined;
     this.stopWatchdog();
@@ -475,6 +493,8 @@ export class RunnerClient {
   }
 
   private handle(msg: RunnerToServerMessage, settle: (error?: Error) => void): void {
+    // Events are stored before any message that came after them is handled.
+    if (msg.type !== "event") this.intake.flush();
     switch (msg.type) {
       case "welcome":
         this.onWelcome(msg);
@@ -495,7 +515,7 @@ export class RunnerClient {
         return;
       }
       case "event":
-        this.onEvent(msg);
+        this.intake.push(msg);
         return;
       case "stream":
         // An untrusted runner's stream for a pty or session that isn't its own is dropped.
@@ -605,10 +625,66 @@ export class RunnerClient {
     }
   }
 
-  /** Persist a durable event and its ack position atomically, then ack. */
-  private onEvent(msg: RunnerEventMessage): void {
+  /**
+   * Persist durable events that arrived together and their ack position in one transaction,
+   * then ack the highest. If the batch can't be stored, its events are stored one at a time
+   * (`onEvent`), in order, up to the first that fails: the runner's ack covers every seq up to
+   * it, so nothing after an event that wasn't stored may be acked (`replayUnstored`).
+   */
+  private onEvents(batch: RunnerEventMessage[]): void {
     const runnerId = this.runnerId;
     if (!runnerId) return;
+    const guard = this.guard;
+    let result: ReturnType<typeof ingestRunnerEvents>;
+    try {
+      result = ingestRunnerEvents(this.opts.db, this.opts.store, runnerId, batch, {
+        recordId: this.opts.recordId,
+        untrusted: !!guard,
+        ownsPty: guard && ((ptyId) => guard.ownsPty(ptyId)),
+      });
+    } catch (error) {
+      this.opts.log?.(`runner: storing ${batch.length} events together failed: ${String(error)}`);
+      for (const msg of batch) {
+        if (this.onEvent(msg)) continue;
+        this.replayUnstored();
+        return;
+      }
+      return;
+    }
+    for (const { msg, reason } of result.refused) {
+      this.opts.log?.(`runner: dropped event ${msg.seq} (${msg.event.kind}): ${reason}`);
+    }
+    for (const msg of result.stored) {
+      if (msg.event.kind === "pty.exited") guard?.ptyExited(msg.event.ptyId);
+    }
+    this.lastAckedSeq = Math.max(this.lastAckedSeq, result.ackSeq);
+    this.storeFailures = 0;
+    this.send({ type: "ack", seq: result.ackSeq });
+  }
+
+  /**
+   * An event could not be stored. The runner's ack covers every seq up to the one acked, so no
+   * later event may be acked before it is stored: what is queued is dropped, unacked, and the
+   * connection let go. On reconnect the runner replays its journal from the last stored event
+   * (`resume`), after a pause that grows while storing keeps failing.
+   */
+  private replayUnstored(): void {
+    this.intake.clear();
+    const transport = this.transport;
+    if (!transport) return;
+    this.storeFailures += 1;
+    this.dropped.add(transport);
+    this.onClosed(transport, undefined, "An event could not be stored; the runner sends it again");
+    void transport.close("event not stored").catch(() => undefined);
+  }
+
+  /**
+   * Persist a durable event and its ack position atomically, then ack. False when it could not
+   * be stored (not acked).
+   */
+  private onEvent(msg: RunnerEventMessage): boolean {
+    const runnerId = this.runnerId;
+    if (!runnerId) return true;
     if (msg.seq > this.lastAckedSeq) {
       try {
         const guard = this.guard;
@@ -626,11 +702,12 @@ export class RunnerClient {
       } catch (error) {
         // Not acked: the runner keeps it journaled and redelivers it after a reconnect.
         this.opts.log?.(`runner: failed to store event ${msg.seq}: ${String(error)}`);
-        return;
+        return false;
       }
       this.lastAckedSeq = msg.seq;
     }
     this.send({ type: "ack", seq: msg.seq });
+    return true;
   }
 
   /**

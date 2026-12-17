@@ -23,6 +23,7 @@ import {
   SecretsStatus,
   SkillSwitchDiff,
   SkillSwitchResponse,
+  STT_CONTEXT_MAX_CHARS,
   SttResponse,
   VoiceListResponse,
 } from "@codeden/contracts";
@@ -144,11 +145,19 @@ export function httpVoiceApi(http: Fetcher): VoiceApi {
       });
       return res.blob();
     },
-    async stt(audio, query) {
-      const res = await http.raw("POST", `/stt${qs(query)}`, {
+    async stt(audio, query, opts) {
+      let init: { body: BodyInit; contentType?: string } = {
         body: audio,
         contentType: audio.type || "audio/webm",
-      });
+      };
+      if (opts?.context) {
+        // Multipart, so the text never goes in the URL; the browser sets the boundary.
+        const form = new FormData();
+        form.append("file", audio, "speech.wav");
+        form.append("context", opts.context.slice(-STT_CONTEXT_MAX_CHARS));
+        init = { body: form };
+      }
+      const res = await http.raw("POST", `/stt${qs(query)}`, init);
       return SttResponse.parse(await res.json());
     },
     localStatus: () => http.get("/voice/local", (v) => LocalSttStatus.parse(v)),

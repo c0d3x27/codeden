@@ -2,7 +2,7 @@ import type { Session } from "@codeden/contracts";
 import { useEffect, useRef, useState } from "react";
 import { IssueBadge, PrBadge } from "@/components/common/bits";
 import { StatusDot } from "@/components/common/status-dot";
-import { ageShort, statusTone } from "@/lib/format";
+import { ageShort, statusLabel, statusTone } from "@/lib/format";
 import { useSessionActions } from "@/lib/session-actions";
 import { cn } from "@/lib/utils";
 import { childRow, NavRow, rowBase } from "./nav-row";
@@ -50,7 +50,7 @@ function RenameField({
 
 /**
  * A session in a project group. Right-click, the ⋯ button (on hover or focus) or Shift+F10
- * open its menu; the ⋯ takes the age's place while it shows.
+ * open its menu. The tooltip includes the last update and the latest progress.
  */
 export function SessionRow({ session }: { session: Session }) {
   const actions = useSessionActions(session);
@@ -83,27 +83,31 @@ export function SessionRow({ session }: { session: Session }) {
             href={`/sessions/${session.id}`}
             link={{ to: "/sessions/$sessionId", params: { sessionId: session.id } }}
             className={childRow}
-            title={session.progress?.text ?? session.purpose}
+            title={[
+              title,
+              statusLabel[session.status],
+              session.progress?.text,
+              ageShort(session.updatedAt),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           >
             <StatusDot status={session.status} />
             <span
-              className={cn("min-w-0 flex-1 truncate", settled && "text-sidebar-foreground/55")}
+              className={cn(
+                "min-w-0 flex-1 line-clamp-2 wrap-anywhere leading-snug",
+                settled && "text-muted-foreground",
+              )}
             >
               {title}
+              <span className="sr-only"> · {statusLabel[session.status]}</span>
             </span>
             {session.pr ? (
               <PrBadge pr={session.pr} />
             ) : session.issue ? (
               <IssueBadge issue={session.issue} />
             ) : null}
-            <span
-              className={cn(
-                "w-6 shrink-0 text-right text-3xs tabular-nums transition-opacity group-focus-within/session:opacity-0 group-hover/session:opacity-0 group-has-[[data-state=open]]/session:opacity-0 touch:opacity-0",
-                tone === "waiting" ? "font-medium text-status-waiting" : "text-muted-foreground/70",
-              )}
-            >
-              {tone === "waiting" ? "you" : ageShort(session.updatedAt)}
-            </span>
+            <span className="w-3 shrink-0 touch:w-7" aria-hidden />
           </NavRow>
         )}
         {!renaming && (

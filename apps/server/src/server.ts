@@ -1,4 +1,5 @@
 import { rmSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import {
   CODEDEN_VERSION,
   HOME_RUNNER_ID,
@@ -15,6 +16,7 @@ import { EventStore } from "./events/store";
 import type { ExecutionBackend } from "./execution/backend";
 import { DockerBackend } from "./execution/docker/backend";
 import { SandboxService } from "./execution/sandboxes";
+import { UpstashBackend } from "./execution/upstash";
 import { writeJsonFile } from "./json-file";
 import { createMcpHandler } from "./mcp/endpoint";
 import { NetworkAccess } from "./network/access";
@@ -151,7 +153,7 @@ export interface StartServerOptions {
    * Execution backends for projects whose sessions run in sandboxes (`docs/remote-runners.md`
    * §5): Docker through the `docker` CLI by default; tests script one.
    */
-  executionBackends?: { docker?: ExecutionBackend };
+  executionBackends?: { docker?: ExecutionBackend; box?: ExecutionBackend };
   /** How long a new sandbox's runner may take to answer (default 2 minutes). */
   sandboxConnectTimeoutMs?: number;
   /** Network interfaces for the address list (tests). */
@@ -184,8 +186,29 @@ export interface RunningServer {
  * platform-specific so a desktop shell can host it later (§17).
  */
 export async function startServer(opts: StartServerOptions): Promise<RunningServer> {
-  const log = opts.log ?? (() => {});
   const paths = ensureHome(opts.dataDir);
+  // A separate SQLite writer lock protects scheduling and migrations without
+  // holding a transaction on the event log. Process death releases the lock.
+  const owner = new DatabaseSync(`${paths.db}.owner`);
+  try {
+    owner.exec("BEGIN IMMEDIATE");
+  } catch {
+    owner.close();
+    throw new Error("CodeDen could not claim this server home. Check for another running server.");
+  }
+  try {
+    return await startOwnedServer(opts, paths, owner);
+  } catch (error) {
+    owner.close();
+    throw error;
+  }
+}
+async function startOwnedServer(
+  opts: StartServerOptions,
+  paths: ReturnType<typeof ensureHome>,
+  owner: DatabaseSync,
+): Promise<RunningServer> {
+  const log = opts.log ?? (() => {});
   const database = openDatabase(paths.db, opts.migrationsDir);
   const store = new EventStore(database.db);
   const settings = new SettingsStore(paths.settings);
@@ -228,12 +251,16 @@ export async function startServer(opts: StartServerOptions): Promise<RunningServ
   const builtin = opts.builtinProviders ?? process.env.CODEDEN_BUILTIN_PROVIDERS !== "0";
   const exec = opts.exec ?? runTool;
   const sandboxes = new SandboxService({
+    store,
+    providers: () => runners.home().providers(),
     db: database.db,
     hub: runners,
+    settings: () => settings.get().worktrees,
+    home: paths.home,
+    box: opts.executionBackends?.box ?? new UpstashBackend(paths.home),
     docker:
       opts.executionBackends?.docker ??
       new DockerBackend({ home: paths.home, exec, gitIdentity: () => gitIdentity(exec), log }),
-    // Sandboxes run only providers that need no credentials yet: Fake, when the server has it.
     fake: opts.enableFakeProvider === true,
     connectTimeoutMs: opts.sandboxConnectTimeoutMs,
     log,
@@ -288,6 +315,10 @@ export async function startServer(opts: StartServerOptions): Promise<RunningServ
   // Settles failed runs whose work moved on, including those left from before a restart.
   services.inboxSettler.start();
   const stopUpdateEvents = services.updates.onChange((status) => hub.broadcastUpdate(status));
+  // Every window hears when an agent starts using a session's browser, to show the panel.
+  const stopBrowserEvents = services.browser.agentActivity.onChange((sessionId, acting) =>
+    hub.broadcastBrowser(sessionId, acting),
+  );
   services.updates.start();
 
   let baseOrigins = new Set<string>();
@@ -445,6 +476,7 @@ export async function startServer(opts: StartServerOptions): Promise<RunningServ
       services.usage.stop();
       services.automations.stop();
       services.factory.stop();
+      await services.previews.close();
       services.worktreeCleanup.stop();
       services.unwatchedApprovals.stop();
       services.generatedImages.stop();
@@ -457,7 +489,9 @@ export async function startServer(opts: StartServerOptions): Promise<RunningServ
       await services.localStt.stop();
       await redetectorStopped;
       stopUpdateEvents();
+      stopBrowserEvents();
       stopTerminalEvents();
+      sandboxes.accounts.close();
       await runners.close({ stopHome: closeOpts.stopRunner });
       hub.close();
       wss.close();
@@ -465,6 +499,7 @@ export async function startServer(opts: StartServerOptions): Promise<RunningServ
       if ("closeAllConnections" in httpServer) httpServer.closeAllConnections();
       database.close();
       rmSync(paths.serverLock, { force: true });
+      owner.close();
     })();
     return closing;
   }

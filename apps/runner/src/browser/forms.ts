@@ -4,6 +4,7 @@ import type { BrowserSelectedOption, BrowserUploadVia } from "@codeden/contracts
 import type { FileChooser } from "playwright-core";
 import { CommandError } from "../errors";
 import { type ActionResult, target, withRef } from "./agent";
+import { indicate } from "./agent-pointer";
 import type { BrowserSession } from "./session";
 
 /**
@@ -178,6 +179,7 @@ export async function select(
   return withRef(tab.page, ref, async (locator) => {
     const info = await locator.evaluate(readSelect);
     const indexes = pickOptions(ref, info, values);
+    await indicate(session, tab.tabId, locator, "select");
     const result = await session.dialogs.race(tab.tabId, () =>
       locator.selectOption(indexes.map((index) => ({ index }))),
     );
@@ -231,10 +233,12 @@ export async function upload(
     const input = await locator.evaluate(readFileInput);
     if (input) {
       if (files.length > 1 && !input.multiple) throw single(`The file input ${ref}`);
+      await indicate(session, tab.tabId, locator, "upload");
       const result = await session.dialogs.race(tab.tabId, () => locator.setInputFiles(files));
       return { ...result, via: "input" };
     }
     const result = await session.dialogs.race(tab.tabId, async () => {
+      await indicate(session, tab.tabId, locator, "click");
       const opened = tab.page.waitForEvent("filechooser", { timeout: FILE_CHOOSER_WAIT_MS });
       // Settled below; a click that fails first must not leave it unhandled.
       opened.catch(() => undefined);

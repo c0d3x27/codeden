@@ -1,10 +1,12 @@
-import { useQuery } from "@tanstack/react-query";
-import { ArrowUp, ChevronRight, Folder, FolderGit2, Home } from "lucide-react";
-import { useState } from "react";
+import { FolderName } from "@codeden/contracts";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowUp, ChevronRight, Folder, FolderGit2, FolderPlus, Home } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useClient } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { useViewport } from "@/lib/viewport";
 
 /**
  * Server-side directory browser (§13): browsers can't return real paths, so the server lists
@@ -18,16 +20,34 @@ export function FolderBrowser({
   onChange: (path: string) => void;
 }) {
   const client = useClient();
+  const { coarse } = useViewport();
+  const queryClient = useQueryClient();
+  const [newName, setNewName] = useState<string | null>(null);
+  const create = useMutation({
+    mutationFn: (input: { parent: string; name: string }) => client.createDirectory(input),
+    onSuccess: ({ path: created }, input) => {
+      setNewName(null);
+      setPath(input.parent);
+      onChange(created);
+      void queryClient.invalidateQueries({ queryKey: ["fs"] });
+    },
+  });
   const [path, setPath] = useState<string | null>(null);
   const [showHidden, setShowHidden] = useState(false);
   const [typed, setTyped] = useState<string | null>(null);
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, isPlaceholderData, error } = useQuery({
     queryKey: ["fs", path, showHidden],
     queryFn: () => client.listDirectory(path, { showHidden }),
     placeholderData: (prev) => prev,
   });
   const current = data?.path ?? "";
   const crumbs = current.split(/[\\/]/).filter(Boolean);
+  // A long path scrolls the crumbs; keep the open folder (the last crumb) in view.
+  const crumbsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = crumbsRef.current;
+    if (el && current) el.scrollLeft = el.scrollWidth;
+  }, [current]);
   const sep = current.includes("\\") || /^[A-Za-z]:/.test(current) ? "\\" : "/";
   const entries = (data?.entries ?? []).filter((e) => showHidden || !e.hidden);
   const places = data
@@ -49,7 +69,10 @@ export function FolderBrowser({
         >
           <ArrowUp />
         </Button>
-        <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto font-mono text-2xs text-muted-foreground scroll-thin">
+        <div
+          ref={crumbsRef}
+          className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto font-mono text-2xs text-muted-foreground scroll-thin"
+        >
           {crumbs.map((c, i) => {
             const target = crumbs.slice(0, i + 1).join(sep) + (i === 0 && sep === "\\" ? "\\" : "");
             return (
@@ -68,6 +91,20 @@ export function FolderBrowser({
             );
           })}
         </div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          aria-label="New folder"
+          title="New folder"
+          disabled={!data?.path || isPlaceholderData || Boolean(error) || create.isPending}
+          onClick={() => {
+            create.reset();
+            setNewName("");
+          }}
+        >
+          <FolderPlus />
+        </Button>
         <label className="flex shrink-0 items-center gap-1 text-3xs text-muted-foreground">
           <input
             type="checkbox"
@@ -78,15 +115,64 @@ export function FolderBrowser({
           hidden
         </label>
       </div>
-      <div className="flex">
-        <div className="w-32 shrink-0 space-y-0.5 border-r border-border p-1.5">
+      {newName !== null && (
+        <div className="space-y-1 border-b border-border p-2">
+          <div className="flex items-center gap-2">
+            <input
+              aria-label="New folder name"
+              className="min-w-0 flex-1 rounded border border-border bg-background px-2 py-1 text-xs"
+              placeholder="Folder name"
+              value={newName}
+              disabled={create.isPending}
+              onChange={(e) => setNewName(e.target.value)}
+            />
+            <Button
+              type="button"
+              size="xs"
+              disabled={
+                !data?.path ||
+                isPlaceholderData ||
+                Boolean(error) ||
+                !FolderName.safeParse(newName).success ||
+                create.isPending
+              }
+              onClick={() => {
+                if (data?.path) create.mutate({ parent: data.path, name: newName });
+              }}
+            >
+              {create.isPending ? "Creating…" : "Create"}
+            </Button>
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              disabled={create.isPending}
+              onClick={() => {
+                create.reset();
+                setNewName(null);
+              }}
+            >
+              Cancel
+            </Button>
+          </div>
+          <div className="break-all text-2xs text-muted-foreground">Create in: {current}</div>
+          {create.error && (
+            <div role="alert" className="text-xs text-status-failed">
+              {create.error.message}
+            </div>
+          )}
+        </div>
+      )}
+      {/* Phones: the places become a row above the list instead of a side column. */}
+      <div className="flex flex-col sm:flex-row">
+        <div className="flex gap-1 overflow-x-auto border-b border-border p-1.5 scroll-thin sm:block sm:w-32 sm:shrink-0 sm:space-y-0.5 sm:border-r sm:border-b-0">
           {places.map((p) => (
             <button
               key={p.path}
               type="button"
               onClick={() => setPath(p.path)}
               className={cn(
-                "flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground",
+                "flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground pointer-coarse:min-h-8 sm:w-full",
                 current === p.path && "bg-accent text-foreground",
               )}
             >
@@ -160,7 +246,11 @@ export function FolderBrowser({
         <input
           value={typed ?? value ?? ""}
           onChange={(e) => setTyped(e.target.value)}
-          placeholder="Select a folder · double-click to open · or paste a path and press Enter"
+          placeholder={
+            coarse
+              ? "Tap to select · › to open"
+              : "Select a folder · double-click to open · or paste a path and press Enter"
+          }
           aria-label="Folder path"
           className="w-full bg-transparent px-3 py-1.5 font-mono text-2xs text-muted-foreground outline-none placeholder:text-muted-foreground/70 focus:text-foreground"
         />

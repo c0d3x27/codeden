@@ -15,7 +15,7 @@ import { GitHubPrRef, Id } from "./common";
  *   or CI never starting while Actions can run. The loop puts it back by itself on the next
  *   tick after the cause is gone, at most three times;
  * - `stuck`: it needs a person: it already used its rebuild (or its rebuild ended without a new
- *   PR), CI can never run on the repository (Actions off, no active workflow), or it touches a
+ *   PR), required checks remain blocked after retries, or it touches a
  *   protected area (an `escalated` item, which carries this kind too).
  *
  * Null on items that never failed or were escalated, and on failures recorded before this

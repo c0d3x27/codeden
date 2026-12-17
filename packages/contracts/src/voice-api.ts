@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { Id } from "./common";
 
 /**
  * Voice engines on the server (§11.3). The browser's speech APIs stay the default; these
@@ -48,18 +49,31 @@ export const SttEngine = z.enum(["elevenlabs", "openai", "local"]);
 export type SttEngine = z.infer<typeof SttEngine>;
 
 /**
- * `POST /api/stt?engine=&language=`: the body is the recorded audio (raw bytes with an
- * `audio/*` content type, or multipart with a `file` field), up to 25 MB. `engine` defaults
- * to `settings.voice.dictation.engine` (when that is `browser`, ElevenLabs). The `local`
- * engine only takes WAV, 16-bit PCM, mono at `LOCAL_STT_SAMPLE_RATE`, at most
+ * `POST /api/stt?engine=&language=&sessionId=&projectId=`: the body is the recorded audio (raw
+ * bytes with an `audio/*` content type, or multipart with a `file` field), up to 25 MB.
+ * `engine` defaults to `settings.voice.dictation.engine` (when that is `browser`, ElevenLabs).
+ * The `local` engine only takes WAV, 16-bit PCM, mono at `LOCAL_STT_SAMPLE_RATE`, at most
  * `LOCAL_STT_MAX_SECONDS` long (the UI converts the recording before uploading).
+ *
+ * Local Whisper is told what the user is likely to say, so project words come out spelled
+ * right: the project's name, branch and packages, identifiers from the session's recent
+ * messages (`sessionId`, or `projectId` before a session exists), and, in a multipart body,
+ * a `context` field with the text already written before this clip (its last
+ * `STT_CONTEXT_MAX_CHARS` characters are used).
  */
 export const SttQuery = z.object({
   engine: SttEngine.optional(),
   /** ISO 639-1 hint, e.g. `en`. */
   language: z.string().min(2).max(10).optional(),
+  /** The session being dictated into: its project, branch and recent messages. */
+  sessionId: Id.optional(),
+  /** The project, when there is no session yet (a new session's composer). */
+  projectId: Id.optional(),
 });
 export type SttQuery = z.infer<typeof SttQuery>;
+
+/** How much of the text written before a clip `POST /api/stt` reads from its `context` field. */
+export const STT_CONTEXT_MAX_CHARS = 1_000;
 
 export const SttResponse = z.object({
   text: z.string(),
@@ -83,7 +97,15 @@ export type DictationEngine = z.infer<typeof DictationEngine>;
  * Local Whisper models CodeDen can download. `.en` models are English-only (more accurate
  * for English at the same size); the others detect or take a language.
  */
-export const WhisperModelId = z.enum(["tiny", "tiny.en", "base", "base.en", "small", "small.en"]);
+export const WhisperModelId = z.enum([
+  "tiny",
+  "tiny.en",
+  "base",
+  "base.en",
+  "small",
+  "small.en",
+  "large-v3-turbo",
+]);
 export type WhisperModelId = z.infer<typeof WhisperModelId>;
 
 /** Audio format the local engine accepts: WAV, 16-bit PCM, mono, at this sample rate. */
@@ -111,13 +133,33 @@ const downloadFields = {
   error: z.string().nullable(),
 };
 
-/** The Whisper runtime: a prebuilt native library for this platform, downloaded on demand. */
+/**
+ * The Whisper runtime: prebuilt native libraries for this platform, downloaded on demand. On
+ * Windows and Linux that is two builds, one for the graphics card (Vulkan) and one for the
+ * processor; the sizes count both. On macOS one build does both.
+ */
 export const LocalSttRuntime = z.object({
   /** Runtime version CodeDen pins. */
   version: z.string(),
   ...downloadFields,
 });
 export type LocalSttRuntime = z.infer<typeof LocalSttRuntime>;
+
+/**
+ * Where a model runs on this machine, from a check CodeDen runs once per model in a separate
+ * process: on the graphics card when one works (Metal on Apple silicon, Vulkan elsewhere),
+ * otherwise on the processor.
+ */
+export const LocalSttPerformance = z.object({
+  processor: z.enum(["gpu", "cpu"]),
+  /** The graphics card, e.g. `NVIDIA GeForce RTX 5090`, when it runs on one and it is named. */
+  device: z.string().nullable(),
+  /** Why it runs on the processor, e.g. `No graphics card found`. */
+  reason: z.string().nullable(),
+  /** How long a short test clip took, in milliseconds; null when the check didn't finish. */
+  testMs: z.number().nonnegative().nullable(),
+});
+export type LocalSttPerformance = z.infer<typeof LocalSttPerformance>;
 
 /** One downloadable model, with a speed and accuracy hint for the picker. */
 export const LocalSttModel = z.object({
@@ -127,9 +169,16 @@ export const LocalSttModel = z.object({
   /** Speed and accuracy hint, e.g. `Fast, good accuracy`. */
   hint: z.string(),
   englishOnly: z.boolean(),
-  /** The suggested default. */
+  /**
+   * The suggested model for this machine: the most accurate one fast enough here, from the
+   * checks so far (before any, the large model when a graphics card is likely).
+   */
   recommended: z.boolean(),
   ...downloadFields,
+  /** True while CodeDen checks where the model runs (after its download, or before first use). */
+  checking: z.boolean(),
+  /** Where the model runs here, once checked. */
+  performance: LocalSttPerformance.nullable(),
 });
 export type LocalSttModel = z.infer<typeof LocalSttModel>;
 

@@ -3,6 +3,7 @@ import {
   AutonomyLevel,
   ErrorInfo,
   Id,
+  ModelSpeed,
   ProviderId,
   QuietHours,
   ReasoningEffort,
@@ -87,6 +88,8 @@ export const AutomationAction = z.discriminatedUnion("type", [
     provider: ProviderId.optional(),
     model: z.string().optional(),
     effort: ReasoningEffort.optional(),
+    /** Optional speed on the selected provider and model. */
+    speed: ModelSpeed.nullable().optional(),
     autonomy: AutonomyLevel.optional(),
   }),
   z.object({

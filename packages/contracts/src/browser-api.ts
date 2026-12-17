@@ -178,6 +178,26 @@ export const BrowserClientMessage = z.discriminatedUnion("type", [
 ]);
 export type BrowserClientMessage = z.infer<typeof BrowserClientMessage>;
 
+/** The last agent action in the browser panel. Never include keystrokes, paths or tool inputs. */
+export const BrowserAgentAction = z.enum([
+  "navigate",
+  "snapshot",
+  "screenshot",
+  "click",
+  "hover",
+  "drag",
+  "scroll",
+  "type",
+  "press",
+  "select",
+  "upload",
+  "dialog",
+  "wait",
+  "evaluate",
+  "logs",
+]);
+export type BrowserAgentAction = z.infer<typeof BrowserAgentAction>;
+
 /** Server -> client messages on `/ws/browser` (JSON text frames). */
 export const BrowserServerMessage = z.discriminatedUnion("type", [
   /** Sent once after connecting, and again when the browser opens or closes. */
@@ -223,7 +243,11 @@ export const BrowserServerMessage = z.discriminatedUnion("type", [
    * Whether an agent is driving the browser: true while an agent `browser_*` tool runs and for
    * a short while after the last one. Human input is never blocked either way.
    */
-  z.object({ type: z.literal("agent"), acting: z.boolean() }),
+  z.object({
+    type: z.literal("agent"),
+    acting: z.boolean(),
+    action: BrowserAgentAction.optional(),
+  }),
   /**
    * The page dialogs waiting for an answer (an `alert`, `confirm`, `prompt` or "Leave site?"),
    * at most one per tab: the whole list, empty included, after every `state` of an open browser

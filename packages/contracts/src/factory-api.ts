@@ -1,5 +1,13 @@
 import { z } from "zod";
-import { GitHubIssueRef, GitHubPrRef, Id, ProviderId, ReasoningEffort, Timestamp } from "./common";
+import {
+  GitHubIssueRef,
+  GitHubPrRef,
+  Id,
+  ModelSpeed,
+  ProviderId,
+  ReasoningEffort,
+  Timestamp,
+} from "./common";
 import { AutonomyMode, FactoryLimits, FactoryLoopState, MergePath } from "./factory";
 import { FactoryItemCost } from "./factory-cost";
 import { DigestFollowUps, FactoryFollowUp, ReviewFollowUps } from "./factory-follow-ups";
@@ -38,6 +46,22 @@ import {
  * `/api/.../factory`. Both modes are experimental. The pipelines themselves are in
  * `factory-pipeline.ts`.
  */
+
+/** Recent browser screenshots from the project's factory sessions, newest first.
+ * Image bytes stay behind the authenticated artifact route, including for archived sessions.
+ */
+export const FactoryScreenshots = z
+  .array(
+    z.object({
+      artifactId: Id,
+      sessionId: Id,
+      createdAt: Timestamp,
+      title: z.string(),
+      issueNumber: z.int().positive().nullable(),
+    }),
+  )
+  .max(24);
+export type FactoryScreenshots = z.infer<typeof FactoryScreenshots>;
 
 /** Modes in which the factory loop runs. */
 export const FACTORY_MODES = ["software_factory", "dark_factory"] as const satisfies AutonomyMode[];
@@ -200,6 +224,8 @@ export type ReviewVerdictSubmission = z.infer<typeof ReviewVerdictSubmission>;
 
 /** A work item of the factory loop. */
 export const FactoryItem = z.object({
+  /** Earlier GitHub issues this work needs to land first. */
+  dependsOn: z.array(z.int().positive()).max(12).optional(),
   id: Id,
   projectId: Id,
   /** `issue:<n>` once its issue exists (`factory:<slug>` before). */
@@ -362,7 +388,7 @@ const FactoryTuningFields = z.object({
   maxChangedLines: z.int().positive().nullable().default(5_000),
   /** Most files changed (same files not counted). `null` (the default): no limit. */
   maxChangedFiles: z.int().positive().nullable().default(null),
-  /** CI must report and pass; a repository without CI cannot auto-merge. */
+  /** Wait for CI to report when configured. Reported checks always gate the merge. */
   requireCi: z.boolean().default(true),
   /** Security/dependency scan run in the builder's worktree (e.g. `pnpm audit --prod`). */
   auditCommand: z.string().min(1).nullable().default(null),
@@ -402,7 +428,7 @@ const FactoryTuningFields = z.object({
    * classified or for an agent. 0 turns scheduled rounds off: only "Run scout now" starts one.
    */
   minBacklog: z.int().nonnegative().default(2),
-  /** Dark factory: minutes between the scout's review rounds. */
+  /** Dark factory: minutes between rounds after empty or inconclusive reviews. */
   discoveryIntervalMin: z.int().positive().default(360),
   /**
    * Dark factory: most review areas the scout may use per round, each with its own long-lived
@@ -420,6 +446,8 @@ const FactoryTuningFields = z.object({
   builderProvider: z.union([z.literal("auto"), ProviderId]).default("auto"),
   /** Model for builders on `builderProvider`; `null` (the default): that provider's default. */
   builderModel: z.string().min(1).nullable().default(null),
+  /** Speed only on the selected builder model. */
+  builderSpeed: ModelSpeed.nullable().optional(),
   /**
    * Reasoning effort for builders on `builderModel`; `null` (the default): the model's default.
    * Used only with a chosen `builderProvider` (not `auto`), and dropped when a build falls back
@@ -437,6 +465,8 @@ const FactoryTuningFields = z.object({
    * default. Ignored while `docsBuilderProvider` is null.
    */
   docsBuilderModel: z.string().min(1).nullable().default(null),
+  /** Speed only on the selected docsBuilder model. */
+  docsBuilderSpeed: ModelSpeed.nullable().optional(),
   /**
    * Reasoning effort for docs builders on `docsBuilderModel`; `null` (the default): the model's
    * default. Ignored while `docsBuilderProvider` is null; dropped when a docs build falls back to
@@ -453,6 +483,8 @@ const FactoryTuningFields = z.object({
   scoutProvider: z.union([z.literal("auto"), ProviderId]).default("auto"),
   /** Model for the scout and its area reviewers on `scoutProvider`; `null`: its default. */
   scoutModel: z.string().min(1).nullable().default(null),
+  /** Speed only on the selected scout model. */
+  scoutSpeed: ModelSpeed.nullable().optional(),
   /**
    * Provider for the independent reviewer. `auto` (the default): a provider other than the
    * builder's when one is available, which gives the most independent review.
@@ -460,6 +492,8 @@ const FactoryTuningFields = z.object({
   reviewerProvider: z.union([z.literal("auto"), ProviderId]).default("auto"),
   /** Model for reviewers on `reviewerProvider`; `null` (the default): that provider's default. */
   reviewerModel: z.string().min(1).nullable().default(null),
+  /** Speed only on the selected reviewer model. */
+  reviewerSpeed: ModelSpeed.nullable().optional(),
   /**
    * Reasoning effort for reviewers on `reviewerModel`; `null` (the default): the model's default.
    * Used only with a chosen `reviewerProvider` (not `auto`), and dropped when the review falls
@@ -525,7 +559,7 @@ export const FactoryTuningPatch = z.object(
           : (schema as z.ZodType);
       return [key, inner.optional()];
     }),
-  ) as unknown as { [K in keyof FactoryTuning]: z.ZodOptional<z.ZodType<FactoryTuning[K]>> },
+  ) as unknown as { [K in keyof FactoryTuning]-?: z.ZodOptional<z.ZodType<FactoryTuning[K]>> },
 );
 export type FactoryTuningPatch = z.infer<typeof FactoryTuningPatch>;
 
@@ -855,6 +889,8 @@ export function drainText(inFlight: number): string {
 
 /** A work item as the factory panel and its pipeline diagram show it. */
 export const FactoryWorkItem = z.object({
+  /** Earlier GitHub issues this work needs to land first. */
+  dependsOn: z.array(z.int().positive()).max(12).optional(),
   id: Id,
   title: z.string(),
   workKey: z.string(),
@@ -996,6 +1032,8 @@ export type FactoryWip = z.infer<typeof FactoryWip>;
 
 /** `GET /api/projects/:id/factory`: everything the factory panel shows. */
 export const FactoryStatus = z.object({
+  /** Active obstacle with an actionable next step, omitted while the factory is advancing. */
+  stallReason: z.string().optional(),
   projectId: Id,
   mode: AutonomyMode,
   experimental: z.boolean(),

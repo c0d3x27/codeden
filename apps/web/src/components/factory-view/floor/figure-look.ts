@@ -5,8 +5,7 @@ import type { BlockedOn, SceneAgent } from "../scene/agents";
  * How a crew figure shows its state (#476): the light on its tip, its mouth and its pose for
  * each of the seven statuses, and the small loops that keep it alive (breath, sway, blinking,
  * typing). All motion is procedural and sine-based, offset per figure by a phase from its seed
- * so neighbours never move in step; nothing squashes or wobbles. Pure: time comes in as seconds
- * on one clock, so every rule here is unit-tested and the crew only turns poses into matrices.
+ * so neighbours never move in step. The crew adds local reactions and spring motion.
  */
 
 /** The figure's status: the scene's six plus `failed` (its session or item failed). */
@@ -270,7 +269,7 @@ export const SELECT_HOP = { h: 0.07, s: 0.35 };
 /** A pose eases into the next over this long when the status changes. */
 export const POSE_EASE_S = 0.35;
 
-/** A hop's height at `age` seconds into it (a parabola; nothing squashes). */
+/** A hop's height at `age` seconds into it (a parabola). */
 export function hopAt(age: number, hop: { h: number; s: number }): number {
   if (!(age >= 0 && age < hop.s)) return 0;
   const k = age / hop.s;
@@ -291,6 +290,16 @@ export interface PoseInput {
   reduced: boolean;
   /** It has a desk in front and room beside it to step out to. */
   desk: boolean;
+}
+
+/** Both hands share one cycle. Their lowest points are a quarter and three
+ * quarters through it. The sound follows the same presses and reading pauses. */
+export function typingAt(t: number, phase: number) {
+  const beat = (t / (3.7 + phase) + phase) % 1;
+  const reading = smooth((beat - 0.65) * 12) * (1 - smooth((beat - 0.87) * 8));
+  // Vary the spacing a little within each run.
+  const cycle = t / (0.36 + 0.08 * phase) + phase + 0.09 * wave(t, 0.83, phase);
+  return { cycle, reading };
 }
 
 /** The figure's pose at `t`. */
@@ -316,18 +325,35 @@ export function poseAt(i: PoseInput): FigurePose {
   if (look.pose === "raise" && i.desk) step = { ...STEP_OUT };
   if (moving) {
     if (look.pose === "type" && i.desk) {
-      // Taps alternate between the hands, five a second in all.
-      const s = wave(t, 0.4, phase);
+      // Short runs of typing, then look up from the keyboard to read.
+      const { cycle, reading } = typingAt(t, phase);
+      const s = Math.sin(2 * Math.PI * cycle) * (1 - reading);
+      lean += 0.047 * Math.abs(s) - 0.12 * reading;
+      roll = 0.037 * s + 0.065 * reading;
+      handL[0] += 0.029 * wave(t, 1.7, phase);
+      handR[0] += 0.022 * wave(t, 1.4, phase);
       handL[1] -= 0.025 * Math.max(0, s);
       handR[1] -= 0.025 * Math.max(0, -s);
     }
     if (look.pose === "mug") {
+      const sip = Math.max(0, wave(t, 7 + phase * 2, phase)) ** 8;
+      handR = [0.15 - 0.105 * sip, 0.27 + 0.075 * sip, 0.17 + 0.065 * sip];
+      lean -= 0.14 * sip;
       roll = swayAt(t, phase);
       shift = 0.012 * wave(t, SWAY_S, phase);
     }
+    if (look.pose === "chin") {
+      const nod = Math.max(0, wave(t, 4.3 + phase, phase)) ** 6;
+      roll = 0.11 * wave(t, 5.3, phase);
+      lean += 0.13 * nod;
+      handR[1] += 0.025 * nod;
+    }
     if (look.pose === "raise") {
       // The raised hand waves a little.
-      handR[0] += 0.02 * wave(t, 1.2, phase);
+      const waveHand = wave(t, 0.64, phase) * (0.5 + 0.5 * wave(t, 3, phase));
+      handR[0] += 0.095 * waveHand;
+      handR[1] -= 0.14 + 0.04 * Math.abs(waveHand);
+      roll -= 0.06 * waveHand;
     }
     if (look.pose === "hop") {
       const age = t - i.since;

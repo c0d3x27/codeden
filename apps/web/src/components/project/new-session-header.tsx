@@ -24,7 +24,7 @@ export function NewSessionHeader({
 }) {
   const key = workKey.trim();
   return (
-    <header className="@container flex h-12 shrink-0 items-center gap-2.5 border-b border-border px-4">
+    <header className="@container flex h-[var(--page-bar)] shrink-0 items-center gap-2.5 border-b border-border px-4">
       <MobileNavButton />
       <ProjectTile project={project} />
       <div className="flex min-w-0 shrink items-baseline gap-2 overflow-hidden">
@@ -35,8 +35,7 @@ export function NewSessionHeader({
         >
           {project.name} <span className="text-muted-foreground/50">/</span>
         </Link>
-        <h1 className="min-w-0 truncate text-[14px] font-medium">New session</h1>
-        <span className="shrink-0 text-2xs text-muted-foreground">Not started</span>
+        <h1 className="min-w-0 truncate text-base font-semibold tracking-tight">New session</h1>
       </div>
       {key && (
         <span

@@ -118,6 +118,7 @@ export function ProjectGroup({
             onClick={() => toggle(project.id)}
             className="flex min-w-0 flex-1 items-center gap-2 text-left outline-none"
             aria-expanded={open}
+            title={project.name}
           >
             <ChevronRight
               className={cn(
@@ -139,7 +140,7 @@ export function ProjectGroup({
           {/* Actions never start a drag; the row around them does. */}
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="flex items-center opacity-0 transition-opacity group-hover/head:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100 touch:opacity-100"
+            className="flex max-w-0 items-center overflow-clip group-hover/head:max-w-none focus-within:max-w-none has-[[data-state=open]]:max-w-none touch:max-w-none"
           >
             <Link
               to="/projects/$projectId"

@@ -1,11 +1,27 @@
 import type { FactoryWorkItem, WorkType } from "@codeden/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { AlertTriangle, ArrowRight, RotateCcw, ShieldAlert } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowRight,
+  Bug,
+  CircleCheck,
+  ClipboardList,
+  CodeXml,
+  FileSearch,
+  FileText,
+  GitMerge,
+  Layers3,
+  RotateCcw,
+  ScanSearch,
+  ShieldAlert,
+  Tags,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { InfoHint } from "@/components/common/info-hint";
 import { StatusDot } from "@/components/common/status-dot";
 import type { Tone } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { FlowSignal } from "./flow-signal";
 import { LANE_HELP, REVISE_HELP, type StepOff, TYPE_LABEL } from "./meta";
 import { Badge, type Kind } from "./node-badge";
 
@@ -25,6 +41,16 @@ import { Badge, type Kind } from "./node-badge";
  */
 
 const MAX_CHIPS = 4;
+const stepIcons = {
+  issue: ClipboardList,
+  intake: Tags,
+  reproduce: ScanSearch,
+  analyze: FileSearch,
+  implement: CodeXml,
+  review: CircleCheck,
+  merge: GitMerge,
+};
+const laneIcons = { bug: Bug, feature: Layers3, docs: FileText };
 
 export function Chip({
   w,
@@ -91,6 +117,8 @@ export function Chip({
  * it. A slim row on a phone, a box from 36rem up.
  */
 export function Node({
+  step,
+  location,
   kind,
   title,
   hint,
@@ -102,6 +130,8 @@ export function Node({
   footer,
   off,
 }: {
+  step: keyof typeof stepIcons;
+  location: string;
   kind: Kind;
   title: string;
   /** What happens at this step, from the title (a tooltip). */
@@ -117,27 +147,52 @@ export function Node({
 }) {
   const shown = [...items, ...queued];
   const extra = shown.length - MAX_CHIPS;
-  const active = items.length > 0;
+  const Icon = stepIcons[step];
+  const waiting = items.some((w) => toneOf(w) === "waiting" || toneOf(w) === "failed");
+  const running = items.some((w) => toneOf(w) === "running");
   return (
     <div
       className={cn(
-        "relative flex min-h-11 min-w-0 items-center justify-between gap-2 rounded-lg border px-3 pt-3 pb-2 text-left",
-        "@[36rem]:min-h-[56px] @[36rem]:flex-col @[36rem]:justify-start @[36rem]:gap-1 @[36rem]:px-1.5 @[36rem]:pt-3.5 @[36rem]:text-center",
-        off
-          ? "border-dashed border-border bg-muted/40 text-muted-foreground"
-          : active
-            ? "border-primary/50 bg-card shadow-[0_0_0_3px] shadow-primary/10"
-            : "border-border bg-card",
+        "flow-node relative flex min-h-14 min-w-0 items-center justify-between gap-2 rounded-xl border px-3 pt-3 pb-2 text-left",
+        "@[36rem]:min-h-[94px] @[36rem]:flex-col @[36rem]:justify-start @[36rem]:gap-1.5 @[36rem]:px-1.5 @[36rem]:pt-3.5 @[36rem]:text-center",
+        off ? "border-dashed border-border bg-muted/40 text-muted-foreground" : "border-border",
         className,
       )}
       data-testid="pipeline-node"
       data-node={title}
+      data-transfer={location}
+      data-busy={running && !off ? "" : undefined}
+      data-attention={waiting && !running && !off ? "" : undefined}
       data-off={off ? "" : undefined}
       // Hovering anywhere on a greyed-out step says why.
       title={off?.title}
     >
+      {running && !off && (
+        <span aria-hidden className="flow-rail absolute inset-x-2 bottom-0 rounded-full" />
+      )}
       <Badge kind={kind} />
       <div className="flex min-w-0 shrink-0 flex-col @[36rem]:items-center">
+        <span className="mb-1 hidden items-center gap-1.5 @[36rem]:flex">
+          <Icon
+            aria-hidden
+            className={cn(
+              "size-4",
+              off
+                ? "text-muted-foreground"
+                : running
+                  ? "text-status-running"
+                  : waiting
+                    ? "text-status-waiting"
+                    : "flow-label",
+            )}
+          />
+          {running && !off && (
+            <>
+              <FlowSignal />
+              <span className="sr-only">Active</span>
+            </>
+          )}
+        </span>
         {/* An empty title keeps the node's from doubling the name's own tooltip. */}
         <span className="text-[12px] leading-tight font-medium" title={off ? "" : undefined}>
           <InfoHint label={title} term={title}>
@@ -233,13 +288,15 @@ export function Fan({ side, className }: { side: "out" | "in"; className?: strin
 /** A work type's lane: its steps in a column on a phone, across from 36rem up. */
 export function Lane({ type, children }: { type: WorkType; children: ReactNode }) {
   const label = TYPE_LABEL[type];
+  const Icon = laneIcons[type];
   return (
     <div
-      className="relative flex flex-col items-stretch gap-1 rounded-lg border border-border bg-[repeating-linear-gradient(135deg,transparent,transparent_6px,var(--color-muted)_6px,var(--color-muted)_7px)] px-2 pt-7 pb-2 @[36rem]:flex-row @[36rem]:items-center @[36rem]:pt-5"
+      className="flow-lane relative flex flex-col items-stretch gap-1.5 rounded-2xl border px-2.5 pt-9 pb-4 @[36rem]:flex-row @[36rem]:items-center"
       data-testid="pipeline-lane"
       data-lane={type}
     >
-      <span className="absolute top-1 left-2 flex items-center gap-1 font-mono text-[9.5px] tracking-widest text-muted-foreground uppercase">
+      <span className="flow-label absolute top-1.5 left-3 flex items-center gap-1.5 text-2xs font-semibold">
+        <Icon className="size-3.5" aria-hidden />
         {label}
         <InfoHint label={`the ${label} lane`} side="right">
           {LANE_HELP[type]}

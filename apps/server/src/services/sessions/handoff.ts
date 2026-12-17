@@ -8,6 +8,7 @@ import type {
 } from "@codeden/contracts";
 import { badRequest, conflict, type ServiceError } from "../errors";
 import type { ProjectService } from "../projects/project-service";
+import { supportedSpeed } from "../providers/model-speed";
 import { type RunnerPort, toServiceError } from "../runner-port";
 import type { UtilityService } from "../utility";
 import { freezeChecks } from "./checks";
@@ -188,6 +189,15 @@ export function handoffPlan(
     provider: target.id,
     model: req.model ?? (same ? source.model : null),
     effort: req.effort ?? (same ? source.effort : null),
+    speed: supportedSpeed(
+      target,
+      req.model ?? (same ? source.model : null),
+      req.speed !== undefined
+        ? req.speed
+        : same && (!req.model || req.model === source.model)
+          ? source.speed
+          : null,
+    ),
     autonomy: source.autonomy,
     planMode: source.planMode ?? false,
     // Read again from the project's own folder, never the source's worktree (§9 Project checks).

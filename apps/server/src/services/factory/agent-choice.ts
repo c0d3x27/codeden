@@ -2,6 +2,7 @@ import type {
   FactoryItem,
   FactoryTuning,
   ModelInfo,
+  ModelSpeed,
   Project,
   ProviderInfo,
   ReasoningEffort,
@@ -25,6 +26,7 @@ export interface AgentWanted {
   model: string | null;
   /** Null or absent: the model's default. Like the model, only with a chosen provider. */
   effort?: ReasoningEffort | null;
+  speed?: ModelSpeed | null;
 }
 
 /** Where a session starts: `auto` lets the session service pick, as it always has. */
@@ -37,6 +39,7 @@ export interface AgentChoice {
    * doesn't offer when the session starts.
    */
   effort: ReasoningEffort | null;
+  speed?: ModelSpeed | null;
 }
 
 /** No provider can take new work: the note to show while it waits. */
@@ -52,9 +55,11 @@ export function builderWanted(
     | "builderProvider"
     | "builderModel"
     | "builderEffort"
+    | "builderSpeed"
     | "docsBuilderProvider"
     | "docsBuilderModel"
     | "docsBuilderEffort"
+    | "docsBuilderSpeed"
   >,
 ): AgentWanted {
   if (item.type === "docs" && tuning.docsBuilderProvider) {
@@ -62,12 +67,14 @@ export function builderWanted(
       provider: tuning.docsBuilderProvider,
       model: tuning.docsBuilderModel,
       effort: tuning.docsBuilderEffort,
+      speed: tuning.docsBuilderSpeed,
     };
   }
   return {
     provider: tuning.builderProvider,
     model: tuning.builderModel,
     effort: tuning.builderEffort,
+    speed: tuning.builderSpeed,
   };
 }
 
@@ -81,9 +88,13 @@ export interface ScoutAgent {
 export function scoutAgent(
   ctx: FactoryContext,
   project: Project,
-  tuning: Pick<FactoryTuning, "scoutProvider" | "scoutModel">,
+  tuning: Pick<FactoryTuning, "scoutProvider" | "scoutModel" | "scoutSpeed">,
 ): ScoutAgent {
-  const wanted = { provider: tuning.scoutProvider, model: tuning.scoutModel };
+  const wanted = {
+    provider: tuning.scoutProvider,
+    model: tuning.scoutModel,
+    speed: tuning.scoutSpeed,
+  };
   return { wanted, choice: chooseAgent(ctx, project, wanted, "scout") };
 }
 
@@ -99,14 +110,25 @@ export function chooseAgent(
   project: Project,
   wanted: AgentWanted,
   what: string,
+  trustedBuilder = false,
 ): AgentChoice | AgentWait {
-  const available = ctx.sessions.providers();
-  const blocked = ctx.sessions.unavailable();
+  const providers = ctx.sessions.providers(project.id);
+  const slots = providers.map((id) => ({
+    id,
+    ...ctx.sessions.placement(project, id, trustedBuilder),
+  }));
+  const available = slots.filter((s) => !s.reason).map((s) => s.id);
+  if (providers.length && !available.length)
+    return { waiting: `Waiting for ${what} capacity. ${slots[0]?.reason}` };
+  const blocked = ctx.sessions.unavailable(project.id);
   const chosen = wanted.provider !== "auto";
-  if (blocked.length === 0) {
+  const warm = slots.find((s) => s.warm && !s.reason);
+  if (!chosen && warm) return { provider: warm.id, model: null, effort: null };
+  if (blocked.length === 0 && providers.length === available.length) {
     return {
       provider: wanted.provider,
       model: chosen ? wanted.model : null,
+      speed: chosen ? wanted.speed : undefined,
       effort: chosen ? (wanted.effort ?? null) : null,
     };
   }
@@ -116,7 +138,12 @@ export function chooseAgent(
     };
   }
   if (chosen && available.includes(wanted.provider)) {
-    return { provider: wanted.provider, model: wanted.model, effort: wanted.effort ?? null };
+    return {
+      provider: wanted.provider,
+      model: wanted.model,
+      speed: wanted.speed,
+      effort: wanted.effort ?? null,
+    };
   }
   const roleDefault = ctx.settings.get().providers.agent.provider;
   const order = [wanted.provider, project.defaultProvider, roleDefault, ...available];
@@ -158,12 +185,17 @@ export function supportedEffort(
  * on the fallback is kept instead of replaced each round.
  */
 export function needsFreshSession(
-  session: Pick<Session, "provider" | "model">,
+  session: Pick<Session, "provider" | "model" | "speed">,
   { wanted, choice }: ScoutAgent,
   models: readonly ModelInfo[],
 ): boolean {
   if (wanted.provider === "auto" || "waiting" in choice || choice.provider === "auto") return false;
   if (session.provider !== choice.provider) return true;
+  const model = choice.model
+    ? models.find((m) => m.id === choice.model || m.resolvedId === choice.model)
+    : (models.find((m) => m.isDefault) ?? models[0]);
+  const speed = model?.speeds?.some((s) => s.id === choice.speed) ? choice.speed : null;
+  if ((session.speed ?? null) !== speed) return true;
   return choice.model !== null && !modelMatches(models, choice.model, session.model);
 }
 

@@ -82,6 +82,7 @@ export function draftFromSession(session: Session, items: readonly ItemRecord[])
       ...(name ? { title: name } : {}),
       provider: session.provider,
       ...(session.model ? { model: session.model } : {}),
+      ...(session.speed ? { speed: session.speed } : {}),
       ...(session.effort ? { effort: session.effort } : {}),
       autonomy: session.autonomy,
     },

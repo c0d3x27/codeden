@@ -69,7 +69,11 @@ async function main(): Promise<number> {
 }
 
 main().then(
-  (code) => process.exit(code),
+  (code) => {
+    // Allow pending HTTP handles to close on Windows after a health probe.
+    if (process.argv.slice(2).includes("status")) process.exitCode = code;
+    else process.exit(code);
+  },
   (error: unknown) => {
     console.error(error instanceof Error ? error.message : error);
     process.exit(1);

@@ -1,5 +1,6 @@
 import type {
   FactoryTuning,
+  ModelSpeed,
   ProviderInfo,
   ReasoningEffort,
   ReviewerFallback,
@@ -23,12 +24,15 @@ export type AgentsDraft = Pick<
   | "builderProvider"
   | "builderModel"
   | "builderEffort"
+  | "builderSpeed"
   | "docsBuilderProvider"
   | "docsBuilderModel"
   | "docsBuilderEffort"
+  | "docsBuilderSpeed"
   | "reviewerProvider"
   | "reviewerModel"
   | "reviewerEffort"
+  | "reviewerSpeed"
   | "reviewerFallback"
 >;
 
@@ -47,7 +51,7 @@ const REVIEWS_MEANWHILE: Record<ReviewerFallback, string> = {
 
 /** How a chosen effort behaves, for the roles that have one. */
 const EFFORT_NOTE =
-  "The effort applies only on the provider and model chosen here: work that falls back to another provider runs at that model's default.";
+  "Effort and speed apply only on the provider and model chosen here: work that falls back to another provider runs at that model's default.";
 
 /**
  * Builder, docs builder and reviewer provider, model and reasoning effort (§10.1), from the
@@ -81,10 +85,11 @@ export function AgentsTuning({
         provider={value.builderProvider}
         model={value.builderModel}
         effort={value.builderEffort}
+        speed={value.builderSpeed}
         autoDescription="Automatic: the project's provider"
         meanwhile="builders start on another available provider"
-        onChange={(builderProvider, builderModel, builderEffort) =>
-          onChange({ ...value, builderProvider, builderModel, builderEffort })
+        onChange={(builderProvider, builderModel, builderEffort, builderSpeed) =>
+          onChange({ ...value, builderProvider, builderModel, builderEffort, builderSpeed })
         }
       />
       <AgentPicker
@@ -95,16 +100,18 @@ export function AgentsTuning({
         provider={value.docsBuilderProvider ?? ""}
         model={value.docsBuilderModel}
         effort={value.docsBuilderEffort}
+        speed={value.docsBuilderSpeed}
         autoValue=""
         autoLabel="Same as builder"
         autoDescription="Same as builder"
         meanwhile="docs builds start on another available provider"
-        onChange={(provider, docsBuilderModel, docsBuilderEffort) =>
+        onChange={(provider, docsBuilderModel, docsBuilderEffort, docsBuilderSpeed) =>
           onChange({
             ...value,
             docsBuilderProvider: provider || null,
             docsBuilderModel,
             docsBuilderEffort,
+            docsBuilderSpeed,
           })
         }
       />
@@ -116,10 +123,11 @@ export function AgentsTuning({
         provider={value.reviewerProvider}
         model={value.reviewerModel}
         effort={value.reviewerEffort}
+        speed={value.reviewerSpeed}
         autoDescription="Automatic: a different provider from the builder's"
         meanwhile={REVIEWS_MEANWHILE[value.reviewerFallback]}
-        onChange={(reviewerProvider, reviewerModel, reviewerEffort) =>
-          onChange({ ...value, reviewerProvider, reviewerModel, reviewerEffort })
+        onChange={(reviewerProvider, reviewerModel, reviewerEffort, reviewerSpeed) =>
+          onChange({ ...value, reviewerProvider, reviewerModel, reviewerEffort, reviewerSpeed })
         }
       />
       <FactoryRow
@@ -161,6 +169,7 @@ export function AgentPicker({
   provider,
   model,
   effort,
+  speed,
   autoValue = "auto",
   autoLabel = "Automatic",
   autoDescription,
@@ -175,6 +184,7 @@ export function AgentPicker({
   model: string | null;
   /** The reasoning effort (null: the model's default); left out, the picker offers none. */
   effort?: ReasoningEffort | null;
+  speed?: ModelSpeed | null;
   /** The provider value that keeps the default ("auto"). */
   autoValue?: string;
   /** The picker's text while the default is chosen. */
@@ -183,7 +193,12 @@ export function AgentPicker({
   autoDescription: string;
   /** What happens while the chosen provider can't run, e.g. "reviews wait". */
   meanwhile: string;
-  onChange: (provider: string, model: string | null, effort: ReasoningEffort | null) => void;
+  onChange: (
+    provider: string,
+    model: string | null,
+    effort: ReasoningEffort | null,
+    speed: ModelSpeed | null,
+  ) => void;
 }) {
   const providers = useSnapshotData((s) => s.runner.providers, []);
   const checks = useSetupStatus({ staleTime: 60_000 }).data?.checks;
@@ -203,19 +218,20 @@ export function AgentPicker({
         align="end"
         effort={effort !== undefined}
         placeholder={autoLabel}
-        value={auto ? null : { provider, model, effort: effort ?? null }}
+        value={auto ? null : { provider, model, effort: effort ?? null, speed: speed ?? null }}
         onChange={(next) =>
           onChange(
             next.provider,
             next.model === DEFAULT_MODEL_ID ? null : next.model,
             effort === undefined ? null : next.effort,
+            next.speed ?? null,
           )
         }
         footer={(close) => (
           <PickerFooterChoice
             active={auto}
             onClick={() => {
-              onChange(autoValue, null, null);
+              onChange(autoValue, null, null, null);
               close();
             }}
           >
@@ -239,7 +255,7 @@ function ProviderNote({
 }): ReactNode {
   const availability = provider ? providerAvailability(provider.id, checks) : null;
   if (!provider || !availability || availability.ready) return null;
-  // A CLI too old says which version it needs: "Gemini CLI 0.36.0 is too old (needs 0.68.0+)".
+  // A CLI too old says which version it needs: "Antigravity CLI 1.5.20 is too old (needs 1.5.30+)".
   const why =
     availability.reason === TOO_OLD && availability.detail
       ? availability.detail

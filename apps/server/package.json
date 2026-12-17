@@ -23,6 +23,7 @@
     "@modelcontextprotocol/sdk": "1.32.2",
     "@napi-rs/keyring": "^2.1.2",
     "@octokit/rest": "^22.0.1",
+    "@upstash/box": "0.8.3",
     "croner": "^11.0.0",
     "diff": "9.0.0",
     "drizzle-orm": "1.0.0-rc.5",

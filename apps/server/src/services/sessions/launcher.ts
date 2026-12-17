@@ -10,11 +10,12 @@ import {
   type UserInput,
   type WorkspaceRequest,
 } from "@codeden/contracts";
+import { remoteEnv } from "../../execution/limits";
 import type { SandboxService } from "../../execution/sandboxes";
 import { codedenSystemPrompt, MCP_SERVER_NAME } from "../../mcp/prompt";
 import type { McpTokenStore } from "../../mcp/tokens";
 import type { ArtifactService } from "../artifacts";
-import { errorMessage, ServiceError } from "../errors";
+import { errorMessage, RunnerLoginRequired, ServiceError } from "../errors";
 import type { GitBroker } from "../git-broker";
 import type { InboxService } from "../inbox-service";
 import type { ProjectService } from "../projects/project-service";
@@ -63,7 +64,10 @@ export interface LauncherDeps extends RunnerDeps {
   /** Clone URLs and brokered credentials for runners that don't share this disk (§9). */
   git?: GitBroker;
   /** Sandboxes for projects whose sessions run in containers (`docs/remote-runners.md` §8). */
-  sandboxes?: Pick<SandboxService, "wants" | "place" | "release">;
+  beforeAllocate?: () => Promise<void>;
+  allocated?: (path: string) => void;
+  sandboxes?: Pick<SandboxService, "wants" | "place" | "release" | "target"> &
+    Partial<Pick<SandboxService, "deviceCredentials" | "power" | "recordFor">>;
   /** The token saver settings (`Settings.tokenSaver`, #602); absent means off. */
   tokenSaver?: () => TokenSaverSettings;
 }
@@ -112,6 +116,56 @@ export class SessionLauncher {
     try {
       await this.start(sessionId, opts);
     } catch (error) {
+      if (
+        !opts.fork &&
+        error instanceof ServiceError &&
+        ["runner_limit", "workspace_limit", "backend_unavailable", "runner_login"].includes(
+          error.code,
+        ) &&
+        error.status === 503
+      ) {
+        const repo = this.deps.repo;
+        const current = repo.get(sessionId);
+        if (current.status !== "starting") return;
+        let expired = false;
+        if (error instanceof RunnerLoginRequired && current.runnerId) {
+          const since = current.workspace?.loginSince;
+          if (since && Date.now() - Date.parse(since) > 15 * 60000) {
+            const paused = await this.deps.sandboxes?.power?.(current, false).then(
+              () => true,
+              () => false,
+            );
+            expired = !!paused;
+          }
+        }
+        repo.setStartMeta(sessionId, (m) => ({
+          ...defaultMeta(opts.workspace),
+          ...m,
+          pending: { workspace: opts.workspace, input: opts.input },
+        }));
+        repo.update(sessionId, (s) => ({
+          ...s,
+          status: "queued",
+          workspace: {
+            ...s.workspace,
+            ...(expired ? { paused: true } : {}),
+            loginSince:
+              !expired && error instanceof RunnerLoginRequired
+                ? (s.workspace?.loginSince ?? new Date().toISOString())
+                : undefined,
+            waiting: {
+              reason: expired
+                ? "Sign-in paused. Resume this Box to continue with the original request."
+                : error.message,
+              retryAt: new Date(
+                Date.now() + (error instanceof RunnerLoginRequired ? 15000 : 60000),
+              ).toISOString(),
+              ...(error instanceof RunnerLoginRequired ? { login: error.login } : {}),
+            },
+          },
+        }));
+        return;
+      }
       const code = unansweredCode(error);
       if (code) setUnanswered(this.deps.repo, sessionId, { code, at: new Date().toISOString() });
       this.fail(sessionId, "start", error);
@@ -128,17 +182,41 @@ export class SessionLauncher {
     const session = this.deps.repo.get(sessionId);
     const project = session.projectId ? this.deps.projects.get(session.projectId) : null;
     const sandboxes = this.deps.sandboxes;
-    if (!project || !sandboxes?.wants(session, project, { fork: opts.fork !== undefined })) {
+    if (!sandboxes?.wants(session, project, { fork: opts.fork !== undefined })) {
       return this.startOn(session, project, opts);
+    }
+    // Creating a role conversation is a read path. Provision on its first message.
+    if (!opts.input && session.role !== "agent") {
+      this.deps.repo.update(sessionId, (s) => ({
+        ...s,
+        status: "idle",
+        workspace: { ...s.workspace, backend: sandboxes.target(project), dormant: true },
+      }));
+      return;
     }
     const home = this.deps.runner.providers().find((p) => p.id === session.provider);
     const runnerId = await sandboxes.place(session, project, home);
-    const placed = this.deps.repo.update(sessionId, (s) => ({ ...s, runnerId }));
+    this.deps.repo.update(sessionId, (s) => ({ ...s, runnerId }));
+    const backend = runnerForSession(this.deps, sessionId).remote?.().backend;
+    this.deps.repo.workspaceUpdate([sessionId], (s) => ({
+      ...s,
+      workspace: { ...s.workspace, backend, paused: false, dormant: false },
+    }));
     try {
-      await this.startOn(placed, project, opts);
+      await this.startOn(this.deps.repo.get(sessionId), project, opts);
     } catch (error) {
-      await sandboxes.release(this.deps.repo.get(sessionId), { force: true }).catch(() => null);
-      this.deps.repo.update(sessionId, (s) => ({ ...s, runnerId: null }));
+      if (error instanceof ServiceError && error.code === "runner_login") throw error;
+      // A lost acknowledgement after preparation may hide a running turn. Never tear down that disk.
+      if (
+        !this.deps.repo.find(sessionId)?.startMeta?.workspaceStart ||
+        sandboxes.recordFor?.(this.deps.repo.get(sessionId))?.pool
+      )
+        throw error;
+      const released = await sandboxes
+        .release(this.deps.repo.get(sessionId), { force: true })
+        .catch(() => null);
+      if (released?.status !== "removed") throw error;
+      this.deps.repo.update(sessionId, (s) => ({ ...s, runnerId: null, workspace: undefined }));
       throw error;
     }
   }
@@ -153,11 +231,41 @@ export class SessionLauncher {
     const sessionId = session.id;
     const runner = runnerForSession(this.deps, sessionId);
     await this.requireRunner(runner);
+    const runnerEnv = await this.credentials(runner, session);
+    if (session.workspace?.loginSince)
+      repo.workspaceUpdate([session.id], (s) => ({
+        ...s,
+        workspace: { ...s.workspace, loginSince: undefined },
+      }));
     const ws = await this.prepareWorkspace(runner, session, project, opts.workspace, opts.fork);
+    if (ws.worktreePath) this.deps.allocated?.(ws.worktreePath);
+    const owner =
+      opts.workspace.mode === "existing" && !clonesWorkspaces(runner)
+        ? repo.inFolder(ws.cwd).find((s) => s.worktreePath && !s.worktreeRemovedAt)
+        : undefined;
+    if (
+      owner &&
+      (repo.moving(owner.id) ||
+        owner.workspace?.releasing ||
+        ["running", "waiting", "starting"].includes(owner.status))
+    )
+      throw new ServiceError(409, "workspace_busy", "The checkout is being released");
     repo.update(sessionId, (s) => ({
       ...s,
       cwd: ws.cwd,
       worktreePath: ws.worktreePath,
+      workspace: ws.worktreePath
+        ? {
+            ...s.workspace,
+            backend: "local",
+            generated:
+              !!ws.newBranch &&
+              (!opts.workspace.branch || opts.workspace.branch.startsWith("codeden/review-")) &&
+              !!ws.branch?.startsWith("codeden/"),
+          }
+        : owner
+          ? { ...s.workspace, owner: owner.id, backend: "local" }
+          : s.workspace,
       branch: ws.branch,
       baseBranch: ws.baseBranch,
     }));
@@ -180,6 +288,7 @@ export class SessionLauncher {
         baseBranch: ws.baseBranch,
       },
       withSetupNote(input, ws.setupNote),
+      runnerEnv,
     );
     if (brief) this.briefDelivered(sessionId);
     repo.update(sessionId, (s) => ({
@@ -206,7 +315,10 @@ export class SessionLauncher {
     }
     // A container session whose start failed has none: it gets one now, never runs elsewhere.
     const project = session.projectId ? this.deps.projects.get(session.projectId) : null;
-    if (project && this.deps.sandboxes?.wants(session, project)) {
+    if (session.worktreeRemovedAt && session.workspace?.backup) {
+      session = (await this.restoreWorktree(session)).session;
+    }
+    if (this.deps.sandboxes?.wants(session, project)) {
       await this.start(session.id, {
         workspace: { mode: "worktree" },
         ...(input ? { input } : {}),
@@ -232,9 +344,46 @@ export class SessionLauncher {
    * running the project's setup again. A no-op for sessions that still have their worktree.
    */
   async restoreWorktree(session: Session): Promise<{ session: Session; setupNote: string | null }> {
+    if (!session.worktreeRemovedAt) return { session, setupNote: null };
+    const { repo } = this.deps;
+    if (session.workspace?.backup) {
+      const { sandboxes, projects, runner } = this.deps;
+      const project = session.projectId ? projects.get(session.projectId) : null;
+      if (!sandboxes || !project || sandboxes.target(project) !== "upstash-box")
+        throw new ServiceError(409, "runner_required", "Restore this workspace on Upstash Box.");
+      return repo.exclusive([session.id], async () => {
+        const s = repo.get(session.id);
+        if (!s.worktreeRemovedAt || s.runnerId || !s.workspace?.backup || s.workspace.releasing)
+          throw new ServiceError(409, "workspace_busy", "Box workspace state changed.");
+        const provider = runner.providers().find((p) => p.id === s.provider);
+        const runnerId = await sandboxes.place(s, project, provider);
+        const restored = repo.update(s.id, (current) => ({
+          ...current,
+          runnerId,
+          resumeToken: null,
+          worktreeRemovedAt: null,
+          workspace: { ...current.workspace, paused: false, releasing: false },
+        }));
+        return { session: restored, setupNote: null };
+      });
+    }
+    const owner = repo.get(session.workspace?.owner ?? session.id);
+    if (!owner.worktreePath || !owner.worktreeRemovedAt)
+      throw new Error("The shared checkout cannot be restored safely");
+    const ids = repo
+      .inFolder(owner.worktreePath)
+      .filter((s) => s.id === owner.id || s.workspace?.owner === owner.id)
+      .map((s) => s.id);
+    return repo.exclusive(ids, async () => {
+      const result = await this.restoreOwner(owner);
+      return { session: repo.get(session.id), setupNote: result.setupNote };
+    });
+  }
+  private async restoreOwner(session: Session) {
     if (!session.worktreeRemovedAt || !session.worktreePath || !session.projectId) {
       return { session, setupNote: null };
     }
+    await this.deps.beforeAllocate?.();
     const project = this.deps.projects.get(session.projectId);
     const runner = runnerForSession(this.deps, session.id);
     const result = await runner.request(
@@ -244,6 +393,8 @@ export class SessionLauncher {
         repoPath: project.path,
         strategy: "worktree",
         path: session.worktreePath,
+        recovery: session.workspace?.recovery,
+        requireExistingBranch: !session.workspace?.recovery,
         branch: session.branch ?? undefined,
         baseRef: session.baseBranch ?? project.defaultBranch ?? undefined,
         setupCommands: [],
@@ -252,13 +403,21 @@ export class SessionLauncher {
       PREPARE_TIMEOUT_MS,
     );
     this.deps.log?.(`session ${session.id}: recreated worktree ${result.cwd}`);
-    const updated = this.deps.repo.update(session.id, (s) => ({
+    const ids = this.deps.repo
+      .inFolder(session.worktreePath)
+      .filter((s) => s.id === session.id || s.workspace?.owner === session.id)
+      .map((s) => s.id);
+    this.deps.repo.workspaceUpdate(ids, (s) => ({
       ...s,
       cwd: result.cwd,
-      worktreePath: result.cwd,
+      worktreePath: s.id === session.id ? result.cwd : null,
       branch: result.branch ?? s.branch,
       worktreeRemovedAt: null,
+      updatedAt: new Date().toISOString(),
+      workspace: { ...s.workspace, releasing: false, retired: false },
     }));
+    this.deps.allocated?.(result.cwd);
+    const updated = this.deps.repo.get(session.id);
     return {
       session: updated,
       setupNote: await settleSetup(this.gate(runner), updated, project, result),
@@ -287,6 +446,30 @@ export class SessionLauncher {
     this.deps.inbox.raiseRunFailed(session, key, message);
   }
 
+  private async credentials(runner: RunnerPort, session: Session) {
+    if (!clonesWorkspaces(runner)) return undefined;
+    const remote = runner.providers().find((p) => p.id === session.provider)?.capabilities;
+    if (remote?.credentialFree) return undefined;
+    // A remote hello cannot expand the server's allowlist for a provider.
+    const capabilities = this.deps.runner
+      .providers()
+      .find((p) => p.id === session.provider)?.capabilities;
+    const identity =
+      this.deps.sandboxes?.recordFor?.(session)?.pool?.identity ?? session.boxIdentity;
+    const env =
+      (identity === "subscription" ? undefined : remoteEnv(session.provider, capabilities)) ??
+      (identity !== "delegated" && capabilities
+        ? await this.deps.sandboxes?.deviceCredentials?.(session, capabilities)
+        : undefined);
+    if (!env)
+      throw new ServiceError(
+        400,
+        "sandbox_credentials_unavailable",
+        "This runner needs a supported delegated credential or an enabled device sign-in.",
+      );
+    return env;
+  }
+
   /**
    * Open the provider session on the runner (`session.start`) with a freshly minted MCP token,
    * then retire the tokens no running process holds (§8.3). Started: the session's other
@@ -301,7 +484,13 @@ export class SessionLauncher {
    * (its events came first), did open it: it counts as opened, with the resume token its events
    * carry, rather than failing a session that is working.
    */
-  private async open(runner: RunnerPort, session: Session, input: UserInput | undefined) {
+  private async open(
+    runner: RunnerPort,
+    session: Session,
+    input: UserInput | undefined,
+    supplied?: Record<string, string>,
+  ) {
+    const env = supplied ?? (await this.credentials(runner, session));
     const token = runner.mcpProxyUrl()
       ? this.deps.tokens.mint({
           role: session.role,
@@ -317,7 +506,10 @@ export class SessionLauncher {
           name: "session.start",
           sessionId: session.id,
           providerId: session.provider,
-          options: this.sessionOptions(session, token),
+          options: {
+            ...this.sessionOptions(session, token),
+            ...(env ? { env } : {}),
+          },
           input,
         },
         START_TIMEOUT_MS,
@@ -381,6 +573,7 @@ export class SessionLauncher {
       ...(project && !clonesWorkspaces(runner) ? { projectDir: project.path } : {}),
       model: session.model ?? undefined,
       effort: session.effort ?? undefined,
+      speed: session.speed ?? undefined,
       autonomy: session.autonomy,
       planMode: session.planMode ?? false,
       resumeToken: session.resumeToken ?? undefined,
@@ -388,8 +581,12 @@ export class SessionLauncher {
       // The orchestrator and PMs never write project code (§11.2). Agent sessions at the
       // `read_only` level carry it in `autonomy`, so it can change live.
       readOnly: session.role !== "agent",
-      codedenHome: this.deps.home,
-      artifactsDir: this.deps.artifacts?.sessionDir(session.id),
+      ...(clonesWorkspaces(runner)
+        ? {}
+        : {
+            codedenHome: this.deps.home,
+            artifactsDir: this.deps.artifacts?.sessionDir(session.id),
+          }),
       mcpServers,
       ...(ownBranch(session) ? { ownBranch: ownBranch(session) } : {}),
       ...(project?.agentCiEnv === false ? { ciEnv: false } : {}),
@@ -482,6 +679,8 @@ export class SessionLauncher {
     fork?: LaunchFork,
   ): Promise<PreparedWorkspace> {
     if (!project) {
+      if (clonesWorkspaces(runner))
+        return plain((await runner.request({ name: "workspace.role" })).cwd);
       mkdirSync(this.deps.orchestratorDir, { recursive: true });
       return plain(this.deps.orchestratorDir);
     }
@@ -492,8 +691,16 @@ export class SessionLauncher {
         gate: this.gate(runner),
       });
     }
+    if (req.mode === "worktree") await this.deps.beforeAllocate?.();
     if (req.mode === "repo_root") return plain(project.path);
     if (req.mode === "existing") {
+      if (
+        req.path &&
+        this.deps.repo
+          .inFolder(req.path)
+          .some((s) => this.deps.repo.moving(s.id) || s.workspace?.releasing)
+      )
+        throw new ServiceError(409, "workspace_busy", "Workspace is changing");
       if (!req.path || !existsSync(req.path)) {
         throw new ServiceError(400, "workspace_missing", `Folder not found: ${req.path ?? ""}`);
       }
@@ -532,6 +739,7 @@ export class SessionLauncher {
       return {
         cwd: result.cwd,
         worktreePath: req.mode === "worktree" ? result.cwd : null,
+        newBranch: result.newBranch,
         branch: result.branch,
         baseBranch: fork ? fork.baseBranch : (baseRef ?? null),
         fallback: null,

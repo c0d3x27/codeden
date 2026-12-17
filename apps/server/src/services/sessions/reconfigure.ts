@@ -10,6 +10,7 @@ import type { SessionRepo, StoredStartMeta } from "./repo";
 export type PendingConfig = {
   model?: string | null;
   effort?: Session["effort"];
+  speed?: Session["speed"];
   autonomy?: AutonomyLevel;
   planMode?: boolean;
 };
@@ -58,10 +59,12 @@ export async function updateSession(
   const change: PendingConfig = {};
   if (req.model !== undefined) change.model = req.model;
   if (req.effort !== undefined) change.effort = req.effort;
+  if (req.speed !== undefined) change.speed = req.speed;
   const session = repo.update(id, (s) => ({
     ...s,
     ...(change.model !== undefined ? { model: change.model } : {}),
     ...(change.effort !== undefined ? { effort: change.effort } : {}),
+    ...(change.speed !== undefined ? { speed: change.speed } : {}),
     ...(req.autonomy !== undefined ? { autonomy: req.autonomy } : {}),
     ...(req.planMode !== undefined ? { planMode: req.planMode } : {}),
     // The loop setting only: the frozen commands never change (§9 Project checks).

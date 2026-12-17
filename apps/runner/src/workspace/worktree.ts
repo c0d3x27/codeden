@@ -11,7 +11,8 @@ import type { ProcessSupervisor } from "../process/supervisor";
 import { endProcessesInside } from "../process/worktree-processes";
 import { prepareClone } from "./clone";
 import { PROJECT_CONFIG_PATH, readProjectConfig } from "./project-config";
-import { pruneWorktrees, removeWorkspace, worktreeState } from "./removal";
+import { recoverCheckout } from "./recovery";
+import { forgetWorktree, removeWorkspace, worktreeState } from "./removal";
 import { runSetup, type SetupStep } from "./setup";
 import { discardFolder, isManagedWorktreePath } from "./trash";
 
@@ -122,7 +123,7 @@ async function clearTarget(
   } else if (info.state !== "missing" && !isEmptyDir(path)) {
     throw new CommandError("path_exists", `${path} exists and is not a worktree`);
   }
-  if (info.registered) await pruneWorktrees(repo);
+  if (info.registered) await forgetWorktree(repo, path);
   return null;
 }
 
@@ -137,6 +138,12 @@ async function createWorktree(
   const short = sessionShort(cmd.sessionId);
   const slug = cmd.projectSlug ?? slugFromPath(repo);
   const path = resolve(cmd.path ?? join(ctx.home, "wt", slug, short));
+  if (cmd.recovery) {
+    if (!isManagedWorktreePath(ctx.home, path) || cmd.branch !== cmd.recovery.branch)
+      throw new CommandError("path_exists", "Unexpected recovery target");
+    await forgetWorktree(repo, path);
+    return recoverCheckout(repo, path, cmd.sessionId, cmd.recovery);
+  }
   const reuse = await clearTarget(repo, path, ctx);
   if (reuse) return reuse;
   await mkdir(dirname(path), { recursive: true });
@@ -145,6 +152,11 @@ async function createWorktree(
     await git(repo, ["worktree", "add", path, cmd.branch], { timeoutMs: 10 * 60_000 });
     return { cwd: path, branch: cmd.branch, created: true };
   }
+  if (cmd.requireExistingBranch)
+    throw new CommandError(
+      "branch_missing",
+      "The original branch is missing. Select a recovery point before continuing.",
+    );
   const branch = cmd.branch ?? (await uniqueBranch(repo, `codeden/${short}`));
   await git(repo, ["worktree", "add", "--no-track", "-b", branch, path, base], {
     timeoutMs: 10 * 60_000,

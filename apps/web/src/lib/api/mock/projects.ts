@@ -9,6 +9,9 @@ type MockProjectApi = Pick<
   CodeDenClient,
   | "createProject"
   | "updateProject"
+  | "storage"
+  | "workspaceAction"
+  | "boxAccount"
   | "executionBackends"
   | "reorderProjects"
   | "refreshProject"
@@ -110,6 +113,25 @@ export function mockProjectApi(world: MockWorld): MockProjectApi {
       );
     },
 
+    async storage() {
+      return {
+        rows: [],
+        freeBytes: 0,
+        databaseBytes: 0,
+        branches: 0,
+        checkpoints: 0,
+        unknown: [],
+        trashBytes: 0,
+        artifactBytes: 0,
+        usage: [],
+      };
+    },
+    async boxAccount() {
+      throw new Error("Connect to your CodeDen server to manage accounts.");
+    },
+    async workspaceAction() {
+      return { ok: false, message: "Unavailable in the demo" };
+    },
     async executionBackends({ projectId } = {}) {
       return later({ backends: mockBackends(projectId ? find(projectId) : undefined) }, 120);
     },

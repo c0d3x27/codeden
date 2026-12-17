@@ -49,12 +49,18 @@ export class SessionLifecycle {
 
   constructor(private readonly deps: LifecycleDeps) {}
 
+  private admissionTimer?: NodeJS.Timeout;
   start(): void {
+    this.admissionTimer = setInterval(() => {
+      if (this.deps.repo.queued().some((s) => s.workspace?.waiting)) this.scheduleDrain();
+    }, 30000);
+    this.admissionTimer.unref?.();
     this.unsubscribe = this.deps.store.subscribe((events) => this.onEvents(events));
     this.scheduleDrain();
   }
 
   stop(): void {
+    clearInterval(this.admissionTimer);
     this.unsubscribe?.();
   }
 
@@ -62,6 +68,9 @@ export class SessionLifecycle {
   drainQueue(): void {
     const queued = this.deps.repo.queued();
     queued.forEach((session, index) => {
+      if (session.workspace?.paused || this.deps.repo.moving(session.id)) return;
+      if (session.workspace?.waiting && Date.parse(session.workspace.waiting.retryAt) > Date.now())
+        return;
       const later = new Set(queued.slice(index + 1).map((s) => s.id));
       const others = this.deps.repo
         .activeWork(session.projectId)

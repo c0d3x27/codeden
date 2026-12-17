@@ -150,6 +150,7 @@ function ReviewForm({
       {
         provider: choice.provider,
         ...(choice.model ? { model: choice.model } : {}),
+        speed: choice.speed ?? null,
         ...(choice.effort ? { effort: choice.effort } : {}),
         ...(focus.trim() ? { focus: focus.trim() } : {}),
       },

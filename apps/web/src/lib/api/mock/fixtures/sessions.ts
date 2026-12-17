@@ -241,6 +241,14 @@ function inbox(i: Partial<InboxItem> & Pick<InboxItem, "id" | "kind" | "title">)
 
 export const inboxItems: InboxItem[] = [
   inbox({
+    id: "cf-audit",
+    kind: "conflict",
+    notify: "needs_you",
+    title: "Weekly security audit already running",
+    projectId: "p-storefront",
+    createdAt: ago(3),
+  }),
+  inbox({
     id: "ib-approval",
     kind: "approval",
     priority: "high",

@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import {
   type FactoryDigest,
   type FactoryItem,
@@ -21,6 +22,15 @@ import { type Harness, startHarness, waitUntil } from "./support/harness";
 describe("factory pipelines with the Fake provider (§10.1)", () => {
   let h: Harness;
   const gh = new FakeFactoryGithub();
+  // A separate reviewer must be able to check out the candidate advertised by GitHub.
+  const openPr = (options: Parameters<FakeFactoryGithub["openPr"]>[0]) => {
+    const pr = gh.openPr(options);
+    const builder = options.sessionId && h.server.services.sessionRepo.get(options.sessionId);
+    if (builder)
+      pr.headSha = execFileSync("git", ["-C", builder.cwd, "rev-parse", "HEAD"], {
+        encoding: "utf8",
+      }).trim();
+  };
 
   const call = async (role: Role, name: string, args: unknown, sessionId: string) => {
     const res = await h.server.services.tools.call(name, args, {
@@ -185,7 +195,7 @@ describe("factory pipelines with the Fake provider (§10.1)", () => {
     expect(gh.comments.some((c) => c.body.includes("reproduced"))).toBe(true);
     expect(pipelineStep(item(itemId))).toBe("implement");
 
-    gh.openPr({
+    openPr({
       sessionId: builder,
       title: item(itemId).title,
       files: ["src/save.ts", "test/save.test.ts"],
@@ -196,6 +206,7 @@ describe("factory pipelines with the Fake provider (§10.1)", () => {
     // Only the Fake provider is available: the review falls back to it, with a note.
     expect(item(itemId).reviewerNote).toMatch(/same provider/);
     await idle(reviewer);
+    expect((await h.detail(reviewer)).session.cwd).not.toBe((await h.detail(builder)).session.cwd);
     expect((await approve(reviewer, "Validation message")).recorded).toBe(true);
     await tick();
     expect(gh.merges).toHaveLength(1);
@@ -242,7 +253,7 @@ describe("factory pipelines with the Fake provider (§10.1)", () => {
       builder,
     );
     expect(analysis.next).toMatch(/Implement feature/);
-    gh.openPr({
+    openPr({
       sessionId: builder,
       title: "Add dark mode",
       files: ["src/theme.ts", "test/theme.test.ts"],
@@ -268,7 +279,7 @@ describe("factory pipelines with the Fake provider (§10.1)", () => {
       { reproduced: true, summary: "reset() throws" },
       builder,
     );
-    gh.openPr({
+    openPr({
       sessionId: builder,
       title: "Reset button crashes",
       files: ["src/reset.ts", "test/reset.test.ts"],
@@ -302,7 +313,7 @@ describe("factory pipelines with the Fake provider (§10.1)", () => {
       (await h.api("GET", `/projects/${h.projectId}/factory`)).body,
     ).consecutiveFailures;
     // 6,000 lines of code over the 5,000 default; the 9,000 lockfile lines don't count.
-    gh.openPr({
+    openPr({
       sessionId: builder,
       title: "Scaffold the app",
       files: ["src/app.ts", "test/app.test.ts", "package-lock.json"],

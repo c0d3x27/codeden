@@ -5,6 +5,7 @@ import { AlertTriangle, Factory, FileText, Newspaper, Play, SlidersHorizontal } 
 import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
 import { IconAction } from "@/components/common/icon-action";
+import { AppPreviewButton } from "@/components/factory/app-preview";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useClient } from "@/lib/api";
@@ -150,6 +151,7 @@ export function FactoryPanel({ project }: { project: Project }) {
           </div>
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-1">
+          <AppPreviewButton projectId={projectId} />
           <OpenFactoryViewButton projectId={projectId} variant="outline" />
           {f.loopState === "paused" && !f.drain && (
             <Button size="sm" onClick={() => resume.mutate()} disabled={resume.isPending}>
@@ -184,6 +186,14 @@ export function FactoryPanel({ project }: { project: Project }) {
       </div>
 
       <div className="space-y-4 px-4 py-4">
+        {f.stallReason && (
+          <p
+            role="status"
+            className="rounded-lg border border-status-waiting/30 bg-status-waiting/[0.06] px-3 py-2 text-xs"
+          >
+            <strong>Factory needs attention</strong> · {f.stallReason}
+          </p>
+        )}
         {(f.globalKillSwitch || f.pausedReason || !f.visionExists) && (
           <div className="flex flex-wrap items-center gap-2 rounded-lg border border-status-waiting/30 bg-status-waiting/[0.06] px-3 py-2 text-2xs">
             <AlertTriangle className="size-3.5 text-status-waiting" />
@@ -311,7 +321,7 @@ export function FactoryPanel({ project }: { project: Project }) {
           · auto-merge {f.limits.autoMerge ? "on" : "off"} · protected:{" "}
           {f.limits.protectedPaths.join(", ") || "from the vision"} · deploys{" "}
           {f.limits.allowDeploys ? "allowed" : "off"} · CI{" "}
-          {f.tuning.requireCi ? "required" : "optional"} ·{" "}
+          {f.tuning.requireCi ? "auto-detected" : "optional"} ·{" "}
           {f.tuning.maxChangedLines !== null
             ? `up to ${f.tuning.maxChangedLines.toLocaleString()} changed lines`
             : "no size limit"}

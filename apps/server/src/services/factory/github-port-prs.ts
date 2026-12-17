@@ -1,4 +1,4 @@
-import { errorMessage, ServiceError } from "../errors";
+import { ServiceError } from "../errors";
 import type { GithubService } from "../github/github-service";
 import { prDiffKey } from "./diff-key";
 import type { MainSince } from "./github-port";
@@ -6,8 +6,7 @@ import type { MainSince } from "./github-port";
 /**
  * The GitHub calls behind the factory's merge queue and PR ownership (§10.1): how far a PR is
  * behind the default branch and what changed there since, what the default branch's head was at
- * an earlier time, bringing a PR up to date without an agent, closing a PR a rebuild replaced,
- * and whether CI can run on the repository at all.
+ * an earlier time, bringing a PR up to date without an agent, closing a PR a rebuild replaced.
  */
 
 /** Commits the default branch has that the PR's head doesn't (0: up to date). */
@@ -95,7 +94,7 @@ export async function mainSince(
 }
 
 /** Fingerprints kept per port (a commit's own change never changes, so they never go stale). */
-const DIFF_KEYS_KEPT = 64;
+const DIFF_KEYS_KEPT = 256;
 
 /**
  * The fingerprint of what the PR at `headSha` itself changes (`prDiffKey`, §10.1 Review). It is
@@ -193,30 +192,4 @@ export async function closePr(
     o.rest.pulls.update({ owner, repo, pull_number: number, state: "closed" }),
   );
   github.sync.soon(projectId);
-}
-
-/**
- * Whether CI can run on the repository: GitHub Actions are enabled and at least one workflow is
- * active. Null when GitHub doesn't say (no permission to read the settings, a network error).
- */
-export async function actionsAvailable(
-  github: GithubService,
-  projectId: string,
-  log?: (message: string) => void,
-): Promise<boolean | null> {
-  const { owner, repo } = github.githubRepo(projectId);
-  try {
-    return await github.client.run(async (o) => {
-      const permissions = await o.rest.actions.getGithubActionsPermissionsRepository({
-        owner,
-        repo,
-      });
-      if (!permissions.data.enabled) return false;
-      const workflows = await o.rest.actions.listRepoWorkflows({ owner, repo, per_page: 100 });
-      return workflows.data.workflows.some((w) => w.state === "active");
-    });
-  } catch (error) {
-    log?.(`factory: reading the Actions settings: ${errorMessage(error)}`);
-    return null;
-  }
 }

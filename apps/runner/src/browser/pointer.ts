@@ -2,6 +2,7 @@ import type { BrowserModifierKey, BrowserMouseAction } from "@codeden/contracts"
 import type { Page } from "playwright-core";
 import { CommandError } from "../errors";
 import { type ActionResult, target } from "./agent";
+import { indicate } from "./agent-pointer";
 import type { ViewportSize } from "./input";
 import type { BrowserSession } from "./session";
 
@@ -140,11 +141,17 @@ async function releasingOnFailure(
   }
 }
 
-async function drag(page: PointerPage, from: Point, to: Point, button: MouseCommand["button"]) {
+async function drag(
+  page: PointerPage,
+  from: Point,
+  to: Point,
+  button: MouseCommand["button"],
+  show?: (point: Point) => Promise<void>,
+) {
   await page.mouse.move(from.x, from.y);
   await releasingOnFailure(page, button, async () => {
     await page.mouse.down({ button });
-    await page.mouse.move(to.x, to.y, { steps: dragSteps(from, to) });
+    await Promise.all([show?.(to), page.mouse.move(to.x, to.y, { steps: dragSteps(from, to) })]);
   });
   await page.mouse.up({ button });
 }
@@ -167,10 +174,12 @@ export async function mouseAction(
   page: PointerPage,
   command: MouseCommand,
   viewport: ViewportSize,
+  show?: (point: Point) => Promise<void>,
 ): Promise<void> {
   const points = pointsOf(command);
   for (const point of points) assertInViewport(point, viewport);
   const [at, end] = points as [Point, Point | undefined];
+  await show?.(at);
   try {
     await withModifiers(page, command.modifiers ?? [], async () => {
       switch (command.action) {
@@ -186,7 +195,7 @@ export async function mouseAction(
           await page.mouse.move(at.x, at.y);
           return;
         case "drag":
-          await drag(page, at, end ?? at, command.button);
+          await drag(page, at, end ?? at, command.button, show);
           return;
         case "scroll":
           await page.mouse.move(at.x, at.y);
@@ -216,5 +225,9 @@ export async function mouse(
   const { tabId, page } = target(session, command.tabId);
   // The bounds are the target tab's own: a native view in the background may differ in size.
   const viewport = await session.currentViewport(tabId);
-  return session.dialogs.race(tabId, () => mouseAction(page, command, viewport));
+  return session.dialogs.race(tabId, () =>
+    mouseAction(page, command, viewport, (point) =>
+      indicate(session, tabId, point, command.action),
+    ),
+  );
 }

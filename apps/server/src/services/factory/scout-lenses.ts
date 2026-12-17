@@ -9,7 +9,7 @@ import { errorMessage } from "../errors";
 import { needsFreshSession, type ScoutAgent } from "./agent-choice";
 import type { FactoryContext } from "./context";
 import { wakeForRoundInBackground } from "./scout-compact";
-import { isBusy } from "./sessions";
+import { isBusy, LENS_WORK_KEY_PREFIX, SCOUT_WORK_KEY } from "./sessions";
 import { claimSlot, SCOUT_SLOT } from "./slots";
 
 /**
@@ -54,7 +54,17 @@ export async function startPlannedLenses(
   const waiting: DiscoveryArea[] = [];
   const failed: DiscoveryArea[] = [];
   for (const lens of plan.lenses.filter((l) => plan.pending.includes(l.area))) {
-    const { reuse, replaces } = scoutSessionPlan(ctx, lensSessions[lens.area], agent);
+    const { reuse, replaces } = scoutSessionPlan(
+      ctx,
+      lensSessions[lens.area],
+      agent,
+      project.id,
+      `${LENS_WORK_KEY_PREFIX}${lens.area}`,
+    );
+    if (!reuse && "waiting" in agent.choice) {
+      waiting.push(lens.area);
+      continue;
+    }
     if (!claimSlot(ctx, project, "scout", SCOUT_SLOT, { wake: reuse?.id })) {
       waiting.push(lens.area);
       continue;
@@ -107,8 +117,10 @@ export function scoutSessionPlan(
   ctx: FactoryContext,
   sessionId: string | null | undefined,
   agent: ScoutAgent,
+  projectId: string,
+  workKey = SCOUT_WORK_KEY,
 ): ScoutSessionPlan {
-  const session = ctx.sessions.reusable(sessionId);
+  const session = ctx.sessions.reusable(sessionId, projectId, workKey);
   const models = session ? ctx.sessions.models(session.provider) : [];
   if (!session || isBusy(session) || !needsFreshSession(session, agent, models)) {
     return { reuse: session, replaces: undefined };

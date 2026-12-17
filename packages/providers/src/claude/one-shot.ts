@@ -32,6 +32,7 @@ export class ClaudeUtilityModel implements UtilityModel {
         options: {
           ...executableOptions(exe),
           cwd: tmpdir(),
+          ...(request.speed ? { settings: { fastMode: request.speed === "fast" } } : {}),
           model: explicitModel(request.model) ?? CLAUDE_UTILITY_MODEL,
           maxTurns: 1,
           tools: [],

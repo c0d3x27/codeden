@@ -7,7 +7,7 @@ import {
 } from "@codeden/contracts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Check, ChevronDown, X } from "lucide-react";
+import { Check, X } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { CheckRemoteButton } from "@/components/github/remote-check";
@@ -105,7 +105,7 @@ export function AutonomyDialog({
       }),
     onSuccess: (res) => {
       toast.success(
-        same ? "Settings saved" : `${project.name} is now a ${MODE_LABEL[res.mode].toLowerCase()}`,
+        same ? "Settings saved" : `${project.name} switched to ${MODE_LABEL[res.mode]}`,
       );
       void queryClient.invalidateQueries({ queryKey: factoryKeys.all });
       onOpenChange(false);
@@ -117,7 +117,7 @@ export function AutonomyDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[90vh] flex-col sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Autonomy</DialogTitle>
+          <DialogTitle>Project mode</DialogTitle>
           <DialogDescription>
             How much {project.name} runs on its own. Protected areas always come back to you.
           </DialogDescription>
@@ -225,26 +225,5 @@ export function AutonomyDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  );
-}
-
-/** The project's mode as a button that opens the autonomy dialog. */
-export function AutonomyModeButton({ project }: { project: Project }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="flex items-center gap-1 rounded-full border border-border px-1.5 py-px hover:border-primary/40 hover:text-foreground pointer-coarse:min-h-10 pointer-coarse:px-3"
-        aria-label={`Autonomy mode: ${MODE_LABEL[project.autonomyMode]}`}
-        data-testid="autonomy-mode-button"
-      >
-        {MODE_LABEL[project.autonomyMode]}
-        {isFactoryMode(project.autonomyMode) && <span className="text-primary">· exp</span>}
-        <ChevronDown className="size-3 opacity-60" />
-      </button>
-      <AutonomyDialog project={project} open={open} onOpenChange={setOpen} />
-    </>
   );
 }

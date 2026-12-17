@@ -23,7 +23,7 @@ const loginScript: Record<string, string[]> = {
     "Opening browser to sign in…",
     `${c.green}✓ Connected Anthropic${c.reset}`,
   ],
-  gemini: [
+  "agy login": [
     `${c.dim}How would you like to authenticate for this project?${c.reset}`,
     `${c.cyan}› Sign in with Google${c.reset}`,
     "Opening browser to sign in…",

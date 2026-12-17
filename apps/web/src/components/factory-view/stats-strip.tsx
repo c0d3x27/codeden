@@ -23,23 +23,19 @@ export function StatsStrip({ f }: { f: FactoryStatus }) {
   const tiles = viewStats(f);
   return (
     <dl
-      className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6"
+      className="grid shrink-0 grid-cols-2 gap-y-3 rounded-2xl bg-muted/40 py-3 sm:grid-cols-3 xl:grid-cols-6"
       aria-label="Factory figures"
       data-testid="factory-view-stats"
     >
       {tiles.map((t) => (
-        <div
-          key={t.id}
-          className="min-w-0 rounded-lg border border-border bg-card px-3 py-2"
-          data-stat={t.id}
-        >
+        <div key={t.id} className="min-w-0 px-3" data-stat={t.id}>
           <dt className="truncate text-3xs tracking-wider text-muted-foreground uppercase">
             {t.label}
           </dt>
-          <dd className="mt-0.5 flex items-baseline gap-1.5">
+          <dd className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5">
             <span
               className={cn(
-                "shrink-0 text-[17px] leading-6 font-semibold whitespace-nowrap tabular-nums",
+                "shrink-0 text-lg leading-6 font-semibold whitespace-nowrap tabular-nums",
                 t.alert && "text-status-failed",
               )}
             >

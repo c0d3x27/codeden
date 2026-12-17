@@ -12,7 +12,14 @@ import { ApprovalBroker } from "../approvals";
 import { AsyncQueue } from "../async-queue";
 import { explicitModel } from "../util/model";
 import { answerPermission } from "./approvals";
-import { acpMcpServers, agentCan, modelsOf, skippedNotice } from "./config";
+import {
+  acpMcpServers,
+  agentCan,
+  findOption,
+  modelsOf,
+  optionValues,
+  skippedNotice,
+} from "./config";
 import { exitedOutcome, failedPrompt, stopNotice, stopOutcome } from "./errors";
 import { type AcpExtensionHost, type AcpSessionConfig, extensionHost } from "./extensions";
 import { promptBlocks, withInstructions } from "./items";
@@ -29,7 +36,7 @@ import type {
   AcpSessionSetup,
 } from "./protocol";
 import { type AcpRpc, AcpRpcError, METHOD_NOT_FOUND } from "./rpc";
-import { currentMode, openOrLoad, setMode, setModel } from "./setup";
+import { currentMode, openOrLoad, setMode, setModel, setOption } from "./setup";
 import { AcpSubagents } from "./subagents";
 
 /**
@@ -60,6 +67,10 @@ export class AcpSession implements ProviderSession {
   private interrupted = false;
   private model: string | undefined;
   private nextModel: string | null | undefined;
+  private effort: SessionConfigChange["effort"];
+  private nextEffort: SessionConfigChange["effort"];
+  private defaultModel: string | undefined;
+  private defaultEffort: string | undefined;
   private instructions: string | undefined;
   private mode: string | undefined;
   private planning: boolean;
@@ -101,6 +112,7 @@ export class AcpSession implements ProviderSession {
     this.planning = opts.planMode && !!config.spec.modes.plan;
     this.policy.planning = this.planning;
     this.model = explicitModel(opts.model);
+    this.effort = opts.effort;
     this.acpSession = opts.resumeToken;
   }
 
@@ -117,6 +129,7 @@ export class AcpSession implements ProviderSession {
 
   async configure(change: SessionConfigChange): Promise<void> {
     if (change.model !== undefined) this.nextModel = change.model;
+    if (change.effort !== undefined) this.nextEffort = change.effort;
   }
 
   /** Applies from the next permission request; read-only also switches to the read-only mode. */
@@ -147,6 +160,7 @@ export class AcpSession implements ProviderSession {
     try {
       rpc = await this.ensureAgent();
       if (!pending.stopped) {
+        if (this.config.spec.requireMode) await this.applyMode();
         await this.applyModelChange(rpc);
         prompt = promptBlocks(
           withInstructions(input, this.instructions),
@@ -316,13 +330,14 @@ export class AcpSession implements ProviderSession {
     if (!opened.resumed) this.instructions = this.opts.systemPrompt?.trim() || undefined;
     this.setup = opened.setup;
     this.mode = currentMode(opened.setup);
-    this.config.onSetup?.(opened.setup, this.info);
+    this.defaultModel = modelsOf(opened.setup)?.current;
     await this.applyMode();
     if (this.model) {
-      const setup = this.setup;
-      this.setup = await setModel(rpc, opened.sessionId, setup, this.model).catch(() => setup);
+      this.setup = await setModel(rpc, opened.sessionId, this.setup, this.model);
     }
-    const model = this.model ?? modelsOf(opened.setup)?.current;
+    await this.applyEffort(rpc, opened.sessionId, true);
+    this.config.onSetup?.(this.setup, this.info);
+    const model = this.model ?? this.defaultModel;
     this.events.push({
       type: "session.updated",
       resumeToken: opened.sessionId,
@@ -330,32 +345,74 @@ export class AcpSession implements ProviderSession {
     });
   }
 
-  /** Put the agent in the mode the session needs: planning, read-only, or full tools. */
+  /**
+   * Put the agent in the mode the session needs: planning, read-only, or full tools. Read-only
+   * roles (orchestrator, PMs) keep full tools: they act through CodeDen's tools, which a
+   * read-only mode such as Cursor's `ask` tells the model not to call. The policy still refuses
+   * their edits and writing commands.
+   */
   private async applyMode(): Promise<void> {
     const { modes } = this.config.spec;
     const want =
       this.planning && modes.plan
         ? modes.plan
-        : this.policy.isReadOnly && modes.readOnly
+        : this.policy.isReadOnly && !this.opts.readOnly && modes.readOnly
           ? modes.readOnly
           : modes.agent;
     const rpc = this.rpc;
     if (!rpc || !this.acpSession || want === this.mode) return;
     const next = await setMode(rpc, this.acpSession, this.setup, want);
-    if (!next) return;
+    if (!next) {
+      if (this.config.spec.requireMode) {
+        throw new ProviderSessionError(
+          "unsupported",
+          `${this.config.spec.label} did not offer the required ${want} mode`,
+          "setup",
+        );
+      }
+      return;
+    }
     this.setup = next;
     this.mode = want;
   }
 
   private async applyModelChange(rpc: AcpRpc): Promise<void> {
-    const next = this.nextModel;
-    if (next === undefined || !this.acpSession) return;
+    const id = this.acpSession;
+    if (!id || (this.nextModel === undefined && this.nextEffort === undefined)) return;
+    const model = this.nextModel === undefined ? this.model : explicitModel(this.nextModel);
+    const changed = model !== this.model;
+    const target = model ?? this.defaultModel;
+    if (changed && target) {
+      this.setup = await setModel(rpc, id, this.setup, target);
+      this.model = model;
+      this.events.push({ type: "session.updated", model: target });
+    }
     this.nextModel = undefined;
-    const model = explicitModel(next);
-    if (!model || model === this.model) return;
-    this.setup = await setModel(rpc, this.acpSession, this.setup, model);
-    this.model = model;
-    this.events.push({ type: "session.updated", model });
+    await this.applyEffort(rpc, id, changed);
+    this.config.onSetup?.(this.setup, this.info);
+  }
+
+  /** A model change can replace the list of valid levels. Apply effort after it. */
+  private async applyEffort(rpc: AcpRpc, id: string, changed: boolean): Promise<void> {
+    const key = this.config.spec.effortOption;
+    if (!key) return;
+    const option = findOption(this.setup.configOptions, key);
+    if (changed)
+      this.defaultEffort =
+        typeof option?.currentValue === "string" ? option.currentValue : undefined;
+    const effort = this.nextEffort === undefined ? this.effort : this.nextEffort;
+    const value = effort ?? this.defaultEffort;
+    if (value && option?.currentValue !== value) {
+      if (!option || !optionValues(option).some((o) => o.value === value)) {
+        throw new ProviderSessionError(
+          "unsupported",
+          `${this.config.spec.label} does not offer ${value} effort for this model`,
+        );
+      }
+      this.setup = (await setOption(rpc, id, this.setup, key, value)) ?? this.setup;
+    }
+    this.effort = effort;
+    this.nextEffort = undefined;
   }
 
   private onAgentMode(mode: string): void {

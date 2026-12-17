@@ -75,7 +75,7 @@ const modelOption = (current = "auto") => ({
   ],
 });
 const modes = {
-  currentModeId: "agent",
+  currentModeId: process.env.FAKE_ACP_MODE ?? "agent",
   availableModes: [{ id: "agent" }, { id: "plan" }, { id: "ask" }],
 };
 
@@ -172,7 +172,7 @@ function handle(msg) {
       );
       update({ sessionUpdate: "subagent_state_update", subagentSessionId: "sub-old", state: "completed" });
       // The replay includes the mode the old session ended in.
-      update({ sessionUpdate: "current_mode_update", currentModeId: "agent" });
+      update({ sessionUpdate: "current_mode_update", currentModeId: modes.currentModeId });
       return send({ id: msg.id, result: { modes, configOptions: [modelOption()] } });
     case "session/set_mode":
       send({ id: msg.id, result: {} });

@@ -5,9 +5,11 @@ import {
   type FactoryItemResponse,
   type FactoryItemStepTimes,
   type FactoryLessonResponse,
+  FactoryPreview,
   FactoryRetryOptions,
   type FactoryScorecard,
   FactoryScorecardQuery,
+  FactoryScreenshots,
   FactorySetTypeRequest,
   FactorySpecDecisionRequest,
   FactorySpotCheckRequest,
@@ -15,6 +17,7 @@ import {
   type FactoryStepTimes,
   FactoryStepTimesQuery,
   KillSwitchRequest,
+  PreviewAction,
   PutVisionRequest,
   SetAutonomyModeRequest,
 } from "@codeden/contracts";
@@ -45,6 +48,12 @@ import { jsonBody, queryOf } from "./validate";
 export function projectFactoryRoutes(s: AppServices) {
   const f = s.factory;
   return new Hono()
+    .get("/:id/factory/preview", (c) =>
+      c.json(FactoryPreview.parse(s.previews.status(c.req.param("id")))),
+    )
+    .post("/:id/factory/preview", jsonBody(PreviewAction), async (c) =>
+      c.json(FactoryPreview.parse(await s.previews.act(c.req.param("id"), c.req.valid("json")))),
+    )
     .get("/:id/factory", async (c) => c.json(await f.status(c.req.param("id"))))
     .put("/:id/autonomy", jsonBody(SetAutonomyModeRequest), async (c) =>
       c.json(await f.setMode(c.req.param("id"), c.req.valid("json"))),
@@ -71,6 +80,9 @@ export function projectFactoryRoutes(s: AppServices) {
       return c.json(await f.status(c.req.param("id")));
     })
     .post("/:id/factory/digest", async (c) => c.json(await f.digestNow(c.req.param("id"))))
+    .get("/:id/factory/screenshots", (c) =>
+      c.json(FactoryScreenshots.parse(s.artifacts.factoryScreenshots(c.req.param("id")))),
+    )
     .get("/:id/factory/scorecard", queryOf(FactoryScorecardQuery), async (c) =>
       c.json<FactoryScorecard>(await f.scorecard(c.req.param("id"), c.req.valid("query").days)),
     )

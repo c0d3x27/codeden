@@ -22,7 +22,22 @@ export async function startAppServer(
   handlers: CodexRpcHandlers,
   opts: { env?: Record<string, string>; cwd?: string; signal?: AbortSignal } = {},
 ): Promise<{ rpc: CodexRpc; info: InitializeResponse }> {
-  const child = spawnResolved(exe, ["app-server"], {
+  // A sandbox has no local login. Pass only the environment variable's name on
+  // argv. The app-server reads its value without writing an account to disk.
+  const key = opts.env?.OPENAI_API_KEY
+    ? "OPENAI_API_KEY"
+    : opts.env?.CODEX_API_KEY
+      ? "CODEX_API_KEY"
+      : null;
+  const args = ["app-server"];
+  if (key)
+    args.push(
+      "-c",
+      'model_provider="codeden_remote"',
+      "-c",
+      `model_providers.codeden_remote={name="OpenAI",base_url="https://api.openai.com/v1",wire_api="responses",env_key="${key}"}`,
+    );
+  const child = spawnResolved(exe, args, {
     stdio: ["pipe", "pipe", "pipe"],
     env: agentEnv(opts.env),
     ...(opts.cwd ? { cwd: opts.cwd } : {}),

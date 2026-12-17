@@ -359,9 +359,9 @@ export const setupChecks: SetupCheck[] = [
     message: "Signed in",
   }),
   check({
-    id: "gemini",
-    label: "Gemini CLI",
-    version: "0.68.0",
+    id: "antigravity",
+    label: "Antigravity CLI",
+    version: "1.5.30",
     loggedIn: true,
     authMethod: "oauth-personal",
     account: "leon@example.com",

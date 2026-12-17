@@ -1,4 +1,4 @@
-import { type InboxItem, inboxRestorable, inboxWaitsOnYou } from "@codeden/contracts";
+import { type InboxItem, inboxBulkDismissable, inboxRestorable } from "@codeden/contracts";
 import type { CodeDenClient } from "../client";
 import type { MockWorld } from "./world";
 
@@ -14,13 +14,14 @@ export function mockInboxBulkApi(world: MockWorld): MockInboxBulkApi {
   const find = (id: string) => world.snapshot.inbox.find((i) => i.id === id);
 
   return {
-    async dismissInbox(itemIds) {
+    async dismissInbox(itemIds, opts = {}) {
+      const picked = opts.picked ?? false;
       const ids: string[] = [];
       let kept = 0;
       for (const id of new Set(itemIds)) {
         const item = find(id);
         if (item?.status !== "open") continue;
-        if (inboxWaitsOnYou(item)) {
+        if (!inboxBulkDismissable(item, picked)) {
           kept++;
           continue;
         }
@@ -28,7 +29,7 @@ export function mockInboxBulkApi(world: MockWorld): MockInboxBulkApi {
         update({
           ...item,
           status: "dismissed",
-          resolution: { bulk: true },
+          resolution: picked ? { bulk: true, picked: true } : { bulk: true },
           resolvedAt: now,
           updatedAt: now,
         });

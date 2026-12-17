@@ -13,6 +13,7 @@ import {
   type UserInput,
 } from "@codeden/contracts";
 import { errorMessage, ServiceError } from "../errors";
+import { supportedSpeed } from "../providers/model-speed";
 import type { RunnerPort } from "../runner-port";
 import type { SessionRepo } from "../sessions/repo";
 import type { SessionService } from "../sessions/session-service";
@@ -32,7 +33,7 @@ export { FACTORY_STARTER, isFactorySession };
 /** A provider the runner offers, as a choice for new work (`FactorySessions.choices`). */
 export interface ProviderChoice extends ProviderRunnable {
   id: string;
-  /** Its name for people ("Gemini CLI"). */
+  /** Its name for people ("Antigravity CLI"). */
   name: string;
   /** False while providers haven't been detected yet, so `runnable` isn't known to be true. */
   checked: boolean;
@@ -47,7 +48,12 @@ function brief(text: string): UserInput {
 }
 
 /** Where a factory session starts: a provider, and a model and effort when one is chosen. */
-type StartOn = { provider: string; model: string | null; effort?: ReasoningEffort | null };
+type StartOn = {
+  provider: string;
+  model: string | null;
+  effort?: ReasoningEffort | null;
+  speed?: AgentChoice["speed"];
+};
 
 /** Statuses of sessions the kill switch stops: working ones, and those between turns. */
 const LIVE_STATUSES = new Set([...ACTIVE_SESSION_STATUSES, "idle", "interrupted"]);
@@ -78,6 +84,12 @@ export interface FactorySessionsDeps {
   sessions: SessionService;
   repo: SessionRepo;
   runner: RunnerPort;
+  placement?: (
+    p: import("@codeden/contracts").Project,
+    provider: string,
+    trusted: boolean,
+  ) => { warm: boolean; reason?: string };
+  remoteReady?: (id: string, projectId?: string) => boolean | undefined;
   availability: ProviderAvailability;
   /** Providers turned off in Settings (`settings.providers.disabled`): never chosen for new work. */
   disabled: () => readonly string[];
@@ -104,6 +116,9 @@ export class FactorySessions {
     return this.list(projectId).filter((s) => s.id !== except && isActiveSession(s)).length;
   }
 
+  placement(project: import("@codeden/contracts").Project, provider: string, trusted: boolean) {
+    return this.deps.placement?.(project, provider, trusted) ?? { warm: false };
+  }
   /** Providers the runner offers (the Fake provider only when nothing else is there). */
   registered(): string[] {
     const ids = this.deps.runner.providers().map((p) => p.id);
@@ -115,23 +130,24 @@ export class FactorySessions {
    * Providers new factory sessions may use: offered by the runner, not turned off in Settings,
    * installed, signed in and not at a usage limit (see `ProviderAvailability`).
    */
-  providers(): string[] {
-    return this.registered().filter((id) => !this.blocked(id));
+  providers(projectId?: string): string[] {
+    return this.registered().filter((id) => !this.blocked(id, projectId));
   }
 
   /** Registered providers that can't take new work, and why. */
-  unavailable(): Array<{ provider: string } & Unavailable> {
+  unavailable(projectId?: string): Array<{ provider: string } & Unavailable> {
     return this.registered().flatMap((provider) => {
-      const u = this.blocked(provider);
+      const u = this.blocked(provider, projectId);
       return u ? [{ provider, ...u }] : [];
     });
   }
 
   /** Why `provider` can't take new work: turned off in Settings, else what availability says. */
-  private blocked(provider: string): Unavailable | null {
-    return this.deps.disabled().includes(provider)
-      ? TURNED_OFF
-      : this.deps.availability.unavailable(provider);
+  private blocked(provider: string, projectId?: string): Unavailable | null {
+    if (this.deps.disabled().includes(provider)) return TURNED_OFF;
+    const remote = this.deps.remoteReady?.(provider, projectId);
+    if (remote === false) return { reason: "missing a supported runner credential", until: null };
+    return this.deps.availability.unavailable(provider, remote);
   }
 
   /**
@@ -158,7 +174,17 @@ export class FactorySessions {
         message: `${name} is ${reason}`,
       };
     }
-    return this.deps.availability.runnable(provider, name, opts);
+    const remote = this.deps.remoteReady?.(provider);
+    if (remote === false)
+      return {
+        runnable: false,
+        reason: "missing a supported runner credential",
+        detail: null,
+        message: `${name} needs a runner credential`,
+        until: null,
+        fix: null,
+      };
+    return this.deps.availability.runnable(provider, name, { ...opts, remote });
   }
 
   /**
@@ -200,12 +226,19 @@ export class FactorySessions {
    * A start request's provider, and its model and effort only when chosen. An effort the model
    * doesn't offer is dropped (`supportedEffort`): the session runs at the model's default.
    */
-  private on(agent: StartOn): Pick<StartSessionRequestInit, "provider" | "model" | "effort"> {
+  private on(
+    agent: StartOn,
+  ): Pick<StartSessionRequestInit, "provider" | "model" | "effort" | "speed"> {
     const info = this.deps.runner.providers().find((p) => p.id === agent.provider);
     const effort = supportedEffort(info, agent.model, agent.effort);
+    const speed = supportedSpeed(info, agent.model, agent.speed);
+    const model =
+      agent.model ??
+      (speed ? (info?.models.find((m) => m.isDefault) ?? info?.models[0])?.id : null);
     return {
       provider: agent.provider,
-      ...(agent.model ? { model: agent.model } : {}),
+      ...(agent.provider !== "auto" ? { speed } : {}),
+      ...(model ? { model } : {}),
       ...(effort ? { effort } : {}),
     };
   }
@@ -253,10 +286,26 @@ export class FactorySessions {
    * A long-lived session the scout uses round after round, if it can take another message:
    * it exists, isn't archived and didn't fail.
    */
-  reusable(sessionId: string | null | undefined): Session | undefined {
+  reusable(
+    sessionId: string | null | undefined,
+    projectId: string,
+    workKey: string,
+  ): Session | undefined {
     if (!sessionId) return undefined;
     const s = this.deps.repo.find(sessionId)?.session;
-    if (!s || s.status === "failed" || s.archivedAt) return undefined;
+    if (
+      !s ||
+      s.status === "failed" ||
+      s.archivedAt ||
+      !isFactorySession(s) ||
+      s.projectId !== projectId ||
+      s.workKey !== workKey ||
+      s.workspace?.releasing ||
+      s.worktreeRemovedAt ||
+      s.boxIdentity === "subscription" ||
+      this.deps.remoteReady?.(s.provider, projectId) === false
+    )
+      return undefined;
     return s;
   }
 
@@ -327,7 +376,7 @@ export class FactorySessions {
     reviewer: StartOn,
     note: string | null,
     /** The PR's head to review in a fresh worktree; null to use the builder's worktree. */
-    pr: { headBranch: string; baseBranch: string } | null,
+    pr: { headBranch: string; headSha?: string | null; baseBranch: string } | null,
     autoMerge: boolean,
     /** A brief of its own instead of the whole review (a conflict resolution's re-check). */
     text?: string,
@@ -348,7 +397,10 @@ export class FactorySessions {
       workspace = {
         mode: "worktree",
         branch: `codeden/review-${label}-${item.id.slice(0, 4)}-${randomUUID().slice(0, 6)}`,
-        baseRef: `origin/${pr.headBranch}`,
+        baseRef:
+          pr.headSha && /^[0-9a-f]{40,64}$/.test(pr.headSha)
+            ? pr.headSha
+            : `origin/${pr.headBranch}`,
         fetch: true,
       };
       localBase = `origin/${pr.baseBranch}`;
@@ -414,6 +466,22 @@ export class FactorySessions {
       title: `Revert #${merge.prNumber}`,
       input: brief(revertPrompt(merge)),
     });
+  }
+
+  /** Live, best-effort guidance. SessionService.steer checks that the provider
+   * supports steering and the turn is still active. It never queues a follow-up. */
+  async steerMerge(sessionId: string, number: number): Promise<boolean> {
+    try {
+      await this.deps.sessions.steer(
+        sessionId,
+        brief(
+          `PR #${number} merged while you worked and may overlap your edits. At the next safe point before opening your PR, fetch the latest default branch and compare the overlapping changes. Preserve your work and theirs. Integrate only if necessary, then rerun affected tests. Never discard edits or force-push.`,
+        ),
+      );
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /** Send a follow-up to a session (queued behind a running turn). */

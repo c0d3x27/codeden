@@ -27,6 +27,7 @@ import { ClaudeSession } from "./session";
 export const CLAUDE_PROVIDER_ID = "claude";
 
 const capabilities: ProviderCapabilities = {
+  runnerCredentials: ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"],
   resume: true,
   steer: true,
   interrupt: true,
@@ -39,6 +40,7 @@ const capabilities: ProviderCapabilities = {
   images: true,
   planMode: true,
   reasoningEffort: true,
+  modelSpeed: true,
   mcp: true,
   skills: true,
   // CodeDen's policy gates every tool call, so a change applies from the next one.

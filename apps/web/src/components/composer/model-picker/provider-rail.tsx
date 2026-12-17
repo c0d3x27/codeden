@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import type { PickerTab } from "./logic";
 
 function tabLabel(tab: PickerTab): string {
-  if (tab.kind === "favorites") return "Favourites";
+  if (tab.kind === "favorites") return "Favourites and recent models";
   if (tab.lockedReason) return tab.lockedReason;
   const { availability, provider } = tab;
   if (availability.ready) return provider.displayName;
@@ -83,7 +83,7 @@ export function ProviderRail({
       aria-label="Providers"
       aria-orientation="vertical"
       data-picker-rail
-      className="flex w-11 shrink-0 flex-col gap-1 overflow-y-auto border-r border-border bg-muted/20 p-1 no-scrollbar"
+      className="flex w-20 md:w-40 shrink-0 flex-col gap-1 overflow-y-auto border-r border-border bg-muted/20 p-1 no-scrollbar"
       onKeyDown={(e) => onRailKeyDown(e, tabs, selectedId, onSelect, onFocusSearch, onHandoff)}
     >
       {tabs.map((tab) => {
@@ -109,7 +109,7 @@ export function ProviderRail({
                     else if (!locked) onSelect(tab.id);
                   }}
                   className={cn(
-                    "relative flex aspect-square w-full items-center justify-center rounded-md outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50",
+                    "relative flex shrink-0 min-h-10 w-full gap-2 max-md:flex-col max-md:gap-1 max-md:py-1.5 md:justify-start md:px-2 pointer-coarse:min-h-11 items-center justify-center rounded-md outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50",
                     selected && "bg-accent",
                     locked && "cursor-not-allowed opacity-40 hover:bg-transparent",
                     handoff && "opacity-60 hover:opacity-100",
@@ -120,9 +120,22 @@ export function ProviderRail({
                   ) : (
                     <ProviderMark
                       provider={tab.provider.id}
-                      className={cn("size-6 text-[11px]", !tab.availability.ready && "opacity-50")}
+                      className={cn(
+                        "size-5 shrink-0 text-[11px]",
+                        !tab.availability.ready && "opacity-50",
+                      )}
                     />
                   )}
+                  <span className="text-xs font-medium max-md:text-[11px] max-md:leading-tight text-center wrap-anywhere">
+                    {tab.kind === "favorites" ? (
+                      <>
+                        <span className="md:hidden">Quick picks</span>
+                        <span className="hidden md:inline">Favourites & recent</span>
+                      </>
+                    ) : (
+                      tab.provider.displayName
+                    )}
+                  </span>
                   {tab.kind === "provider" && !tab.availability.ready && !tab.lockedReason && (
                     <span
                       aria-hidden
@@ -157,8 +170,9 @@ export function ProviderRail({
               aria-busy={refresh.busy || undefined}
               disabled={refresh.busy}
               onClick={refresh.onRefresh}
-              className="mt-auto flex aspect-square w-full shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-wait"
+              className="mt-auto flex min-h-10 w-full gap-2 md:justify-start md:px-2 pointer-coarse:min-h-11 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-wait"
             >
+              <span className="hidden md:inline text-xs">Refresh models</span>
               <RefreshCw className={cn("size-3.5", refresh.busy && "animate-spin")} aria-hidden />
             </button>
           </TooltipTrigger>

@@ -1,136 +1,98 @@
-<div align="center">
-
 # CodeDen
 
-**The agentic coding tool that grows with you.**
+**CodeDen is a desktop and browser app for running AI coding agents side by side.**
 
-Start with one agent session. Run many at once, across agents and projects. When you're ready, hand the work to a software factory, or let a dark factory find the work and do it on its own while you step away.
+Ask Codex to fix a checkout bug while Claude Code checks the product page for accessibility. Review the code changes beside each conversation and handle questions from all your projects in one inbox.
 
-[![Website](https://img.shields.io/badge/website-codeden.app-e8a33d)](https://www.codeden.app)
-[![npm](https://img.shields.io/npm/v/codeden?color=e8a33d&label=npm)](https://www.npmjs.com/package/codeden)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-![Node 24+](https://img.shields.io/badge/node-%3E%3D24-339933)
-![Windows, macOS, Linux](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-555)
+You choose how much to hand off. Work directly with one agent, have a second agent review its changes, or let a team take GitHub issues through testing and review. CodeDen can even look for improvements based on goals you set.
 
-</div>
+[Download the desktop app](https://github.com/leonvanzyl/codeden/releases/latest) · [Website](https://www.codeden.app) · [npm](https://www.npmjs.com/package/codeden) · [Getting started](docs/getting-started.md)
 
-![A CodeDen session: the conversation on the left, the agent's changes on the right](docs/images/session.png)
+![CodeDen showing a product page accessibility review, with before and after screenshots beside the changes to the page’s colors](docs/images/session.png)
 
-## Start in one line
+## Install CodeDen
+
+The desktop and browser versions share your projects and sessions. Pick either one.
+
+- **Desktop** — [Download CodeDen](https://github.com/leonvanzyl/codeden/releases/latest) for Windows, macOS or Linux and follow the [installation steps](docs/desktop.md#install). The app includes Node.js.
+- **Browser** — Install [Node.js 24 or newer](https://nodejs.org/) and run this command in a terminal.
 
 ```sh
 npx codeden
 ```
 
-CodeDen runs on your computer with the coding agent of your choice, using the logins you already have. No account, no API keys, no cloud service, no tracking.
+### Start your first task
 
-Prefer a regular app? **[Download the desktop app](https://github.com/leonvanzyl/codeden/releases/latest)** for Windows, macOS or Linux. It's the same CodeDen in its own window, it updates itself, and it doesn't need Node.js.
+1. **Check your tools.** The setup checklist helps you install [Git](https://git-scm.com/) and sign in to at least one coding agent.
+2. **Add a project.** Click **+** beside **Projects** and choose **Local folder** or **Clone from GitHub**.
+3. **Pick an agent** in **New session** and send a request. Try *“Give me a tour of this project and show me how to run the tests. Leave the files as they are.”*
 
-**You need:** [Node.js 24+](https://nodejs.org) (not for the desktop app), [git](https://git-scm.com), and at least one coding agent signed in. The first screen checks everything and offers a one-click fix for anything missing. The [Getting started guide](docs/getting-started.md) walks through it.
+CodeDen works with **Claude Code, Codex, OpenCode, Cursor CLI and Antigravity CLI**. It uses your [local setup](docs/getting-started.md#1-check-the-requirements), including existing subscriptions where supported. You don't need a CodeDen account.
 
-## From one session to a dark factory
+## How the software factory loop works
 
-You don't have to decide how big to go up front. Start with one agent, and move up a level when you're ready. At every level you can see what each agent is doing, what it changed and what it cost.
+A **software factory** turns GitHub issues into pull requests. Say you file a bug because the cart sometimes shows the wrong total after a shopper changes the quantity.
 
-### 1. One agent session
+1. **Assign the issue.** CodeDen checks who filed it and assigns the bug to an available agent. By default, it only accepts issues from trusted authors.
+2. **Reproduce and fix it.** The agent writes a test that catches the wrong total, fixes the code and runs the test again.
+3. **Review and revise.** The agent opens a pull request with test results and screenshots for interface changes. A second agent can review it. The first agent gets another pass to fix problems.
+4. **Merge the change.** Once the required checks pass, you merge it or let CodeDen handle eligible changes with **auto-merge**. If retries run out, CodeDen flags the task for you.
 
-Open a project, start a **session** and say what you want built. You watch the agent work and see every file it changes, turn by turn.
+The loop repeats as issues arrive. For a feature, the agent writes a plan first. For documentation, it goes straight to editing. The board shows every task and where you're needed.
 
-- **Your code is safe.** Each session works on its own copy of your project, on its own branch. Your own files are never touched.
-- **Undo anything.** Roll back to any earlier turn.
-- **Everything beside the chat:** the changes, your files, a terminal, and a browser where the agent can open your app and show you screenshots.
-- **Plan first** if you like: the agent proposes a plan and waits for your OK.
+![CodeDen Factory board for a sample store, with tasks moving from intake through building, review and the merge queue to merged](docs/images/factory-board.png)
 
-### 2. Many sessions, one place
+## How a dark factory finds work
 
-Run as many sessions as you like, side by side, with different agents on different projects. Put Claude Code on one task and Codex on another, ask a second agent to review the first one's work, or hand a session to another agent when one hits its usage limit.
+A **dark factory** can find work on its own. It starts with your project vision, which might include a goal like this one.
 
-- **One inbox** for everything that needs you: questions, approvals and finished work to review.
-- **A project manager for each project** that sorts incoming work, starts sessions, keeps an eye on them and checks with you when it's unsure.
-- **An orchestrator** you can ask about all your projects at once: "What's going on?", "Fix the login bug in the shop."
-- **Automations** that run in the background on a schedule or when something happens: a weekly security check, dependency updates, a design review. Each is a short Markdown file you can change or write yourself, and all of them start switched off.
+> Customers should be able to complete checkout without a mouse.
 
-### 3. A software factory
+A **scout** periodically compares the app with your vision and asks agents to inspect specific areas. If an agent finds that pressing Tab leaves shoppers stuck in the cart, the scout can file a GitHub issue. The same factory loop takes it from there.
 
-You describe the work; a team of agents does it. Each task is sorted into a bug, a feature or a docs change and goes through its own pipeline: bugs are reproduced with a failing test and fixed, features are planned and built to a spec with tests, and docs are written and checked. A second agent, usually on a different provider, reviews every change before it reaches you, and each one arrives as a pull request with its test results and screenshots. You merge, or let the factory merge once every check passes.
+The project manager uses your vision to answer routine questions and records its decisions. You still choose whether to enable auto-merge. Changes to protected files always need human review.
 
-You stay in charge of the limits: a daily budget, how many agents work at once, who can hand it work, and the areas agents must never touch. It pauses itself after repeated failures, and one click stops everything.
+### Try a factory
 
-### 4. A dark factory
+Both modes are **experimental**. Start with a test repository.
 
-A dark factory doesn't wait to be told what to do. You write down your vision for the app, and a scout regularly reviews the app against it, finds what's missing or broken, and hands that to the factory, which builds it. The agents do everything; you set the direction and the limits, then step away. Reviewers note the rules of your codebase as they go, so later agents get them right the first time.
+1. Sign in to the [GitHub CLI](https://cli.github.com/) with `gh auth login` and open your GitHub project in CodeDen.
+2. Write the project's goals under **Vision**. Both modes need this before they can start.
+3. In the project header, choose **Software factory** or **Dark factory**. Set a daily budget, limit how many agents work at once and choose which files to protect.
 
-Both factory levels are **experimental**: try them on a test repository first, and read [the factory guide](docs/software-factory.md) before you start.
+Projects start in **Assisted** mode. Once a factory is running, you can stop it with the **Kill switch**.
 
-![The factory panel: live pipelines, the agent pool and today's budget](docs/images/factory-panel.png)
+[Set up a factory](docs/software-factory.md) · [Follow the loop step by step](docs/factory-loop.md)
 
-## Bring the agent you prefer
+## Where the work happens
 
-Use whichever coding agent and provider you like, with the logins you already have, subscriptions included. Mix and match: each session picks its own agent and model, and the factory can build with one and review with another. Support for more providers keeps growing; today CodeDen works with:
+The CodeDen server coordinates your agents and keeps their history on your computer by default. You can free up disk space after a task and still see why a change was made.
 
-| Agent | What you need |
-|---|---|
-| [Claude Code](https://docs.claude.com/en/docs/claude-code) | `claude`, signed in with a Claude plan or an API key |
-| [Codex](https://developers.openai.com/codex/cli) | `codex`, signed in with ChatGPT or an API key |
-| [OpenCode](https://opencode.ai) | `opencode` 2.2+, including models that run on your own machine |
-| [Cursor](https://cursor.com/docs/cli/overview) | The Cursor CLI (`agent`), signed in |
-| [Gemini CLI](https://geminicli.com) | `gemini` 0.68+, signed in with Google |
+- A **session** is the record of a task, including the conversation, decisions and results.
+- A **workspace** holds the files the agent edits. By default, each local coding task gets a separate branch and folder (a Git worktree), so agents can work in parallel without switching your branch.
+- A **runner** is where the agent uses its tools. By default, that's your computer. For GitHub projects, a session can have its own Docker container or an Upstash Box in the cloud.
+- An **identity** is the account the agent uses. For example, you can use your subscription for a personal Codex task and keep separate credentials for the factory.
 
-## Also built in
+CodeDen can clean up idle workspaces and pause unused runners. In **Settings → Storage & runners**, pin work you want to keep or back up an eligible Box before deleting it. You can restore the code on a fresh Box later.
 
-- **Costs at a glance:** tokens and spend per provider, model and project, with budgets and alerts.
-- **Your agents' setup in one editor:** memory files, skills, MCP servers and hooks for every provider.
-- **Issues and pull requests:** review, merge and follow checks without leaving CodeDen.
-- **System usage:** your computer's CPU, memory and GPU load beside your sessions.
-- **Images and voice:** any agent can generate images; dictate instead of typing, and hear replies read aloud.
-- **From your phone:** turn on network access, scan a QR code, and answer your agents from your phone or tablet.
+Each cloud task gets its own Box by default. For a project you trust, you can reuse private Boxes. Sign in to Codex on the Box once. After you archive a clean task, CodeDen can save a backup, clear the checkout and pause the Box. The next compatible task starts with a fresh checkout. Other files and the login can stay on that disk.
 
-## Private and safe by default
+The factory uses separate server credentials. You can give trusted builds their own pool. Scouts, reviewers and untrusted work stay on dedicated Boxes.
 
-- **Everything stays on your computer.** Your code and conversations never leave it, except your agents talking to their own providers.
-- **Only you can reach it.** CodeDen listens on your own machine only, and every request needs a key unique to your install. Phone access is opt-in and password protected.
-- **Risky actions ask first.** Agents edit and run ordinary commands freely in their own copy of the code. Anything risky, like force-pushing or touching files outside the project, waits for your approval.
-- **No stored logins.** CodeDen uses your agents' own sign-ins.
+To keep the factory running when you close the desktop, start [a self-hosted server](docs/workspace-lifecycle.md#operating-a-server) with `codeden serve`. You can connect from another device after you enable network access.
 
-The full picture is in [Security](docs/security.md). To report a vulnerability, see [SECURITY.md](SECURITY.md).
+[Workspace cleanup, backups and sign-in](docs/workspace-lifecycle.md) · [Architecture](docs/architecture.md) · [Security](docs/security.md)
 
-## FAQ
+## Explore CodeDen
 
-**Do I need API keys?** No. CodeDen uses your agents' own logins, including Claude, ChatGPT, Cursor and Google plans. Check your provider's terms for unattended use, such as the factories.
-
-**Will it mess up my code?** No. Agents work on their own copies of your project, on their own branches.
-
-**Where does my code need to live?** Sessions, project managers, the orchestrator and automations work on any folder on your computer. The factories need a hosted repository for their issues and pull requests; today that's GitHub.
-
-**What if I close the terminal?** Agents in the middle of a task keep going, and `npx codeden` picks up where you left off. `npx codeden stop` stops everything. `npx codeden doctor` checks your setup.
-
-**How do I update?** CodeDen tells you when a new version is out and updates with one click.
-
-## Documentation
-
-| Guide | |
-|---|---|
-| [Getting started](docs/getting-started.md) | Install, setup, your first project and session |
-| [The desktop app](docs/desktop.md) | Install, notifications and updates |
-| [Orchestration](docs/orchestration.md) | The orchestrator, project managers and sessions |
-| [Workbench](docs/workbench.md) | Changes, undo, forks, hand-offs, files, terminal and browser |
-| [The software factory and the dark factory](docs/software-factory.md) | Modes, settings, the scout, the vision and the stop button |
-| [How the factory loop works](docs/factory-loop.md) | What the factory does, step by step |
-| [Automations](docs/automations.md) | Background jobs and writing your own |
-| [GitHub](docs/github.md) | Issues, pull requests, checks and reviews |
-| [Agent configuration](docs/agent-config.md) | Memory, skills, subagents, MCP servers and hooks |
-| [Voice and images](docs/voice-and-images.md) | Dictation, read-aloud and image generation |
-| [Usage and costs](docs/usage-and-costs.md) | Reports, budgets and rate limits |
-| [Phones, tablets and network access](docs/remote-access.md) | Using CodeDen from your phone |
-| [Security](docs/security.md) | The security model in detail |
-| [Troubleshooting](docs/troubleshooting.md) | `doctor`, logs and common problems |
-| [Reference](docs/reference.md) | Settings, data folder, command-line options and updates |
-| [Architecture](docs/architecture.md) | How CodeDen is built |
+- [Review changes, undo edits and hand work to another agent](docs/workbench.md)
+- [Coordinate projects with the orchestrator and project managers](docs/orchestration.md)
+- [Schedule automations](docs/automations.md) · [Connect GitHub](docs/github.md) · [Configure agents](docs/agent-config.md)
+- [Track usage and costs](docs/usage-and-costs.md) · [Use voice and images](docs/voice-and-images.md) · [Connect your phone](docs/remote-access.md)
+- [Troubleshooting](docs/troubleshooting.md) · [Commands and settings](docs/reference.md) · [Report a security issue](SECURITY.md)
 
 ## Contributing
 
-Bug reports, ideas and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) to get set up, and [CHANGELOG.md](CHANGELOG.md) for what's new.
+Bug reports, ideas and pull requests are welcome. See the [contributing guide](CONTRIBUTING.md) and [changelog](CHANGELOG.md).
 
-## License
-
-[MIT](LICENSE) © 2026 Leon van Zyl
+[MIT license](LICENSE) © 2026 Leon van Zyl

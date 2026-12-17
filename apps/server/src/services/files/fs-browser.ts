@@ -1,8 +1,13 @@
-import { type Dirent, existsSync, readdirSync, statSync } from "node:fs";
+import { type Dirent, existsSync, mkdirSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, parse, resolve } from "node:path";
-import type { FsListResponse } from "@codeden/contracts";
-import { badRequest, forbidden, notFound } from "../errors";
+import { dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
+import {
+  FolderName,
+  type FsCreateDirectoryRequest,
+  type FsCreateDirectoryResponse,
+  type FsListResponse,
+} from "@codeden/contracts";
+import { badRequest, conflict, forbidden, notFound } from "../errors";
 
 const MAX_ENTRIES = 2000;
 
@@ -70,4 +75,53 @@ export function listDirectories(
     entries,
     truncated: entries.length >= MAX_ENTRIES,
   };
+}
+
+/** Create a single child of an existing directory, as the authenticated user requested. */
+export function createDirectory(
+  input: FsCreateDirectoryRequest,
+  dataHome: string,
+): FsCreateDirectoryResponse {
+  if (!FolderName.safeParse(input.name).success || !isAbsolute(input.parent)) {
+    throw badRequest("Choose an absolute parent path and a valid folder name", "invalid_folder");
+  }
+  let parent: string;
+  try {
+    parent = realpathSync(input.parent);
+    if (!statSync(parent).isDirectory()) {
+      throw badRequest("The parent must be a directory", "not_a_folder");
+    }
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") {
+      throw notFound("The parent folder no longer exists", "folder_not_found");
+    }
+    if (code === "EACCES" || code === "EPERM") {
+      throw forbidden("Cannot access the parent folder", "folder_unreadable");
+    }
+    throw error;
+  }
+  const rel = relative(realpathSync(dataHome), parent);
+  if (
+    (!isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${sep}`)) ||
+    parent.split(sep).some((part) => part.toLowerCase() === ".git")
+  ) {
+    throw forbidden("Cannot create folders in CodeDen's data or Git metadata", "protected_folder");
+  }
+  const path = join(parent, input.name);
+  try {
+    // No recursive mkdir: an existing directory, file or link must never count as success.
+    mkdirSync(path);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "EEXIST") throw conflict("That name is already in use", "folder_exists");
+    if (code === "ENOENT" || code === "ENOTDIR") {
+      throw notFound("The parent folder no longer exists", "folder_not_found");
+    }
+    if (code === "EACCES" || code === "EPERM" || code === "EROFS") {
+      throw forbidden("Cannot write to the parent folder", "folder_unwritable");
+    }
+    throw error;
+  }
+  return { path };
 }

@@ -126,6 +126,7 @@ export function buildQueryOptions(input: QueryOptionsInput): Options {
     additionalDirectories: session.additionalDirectories,
     ...(explicitModel(session.model) ? { model: explicitModel(session.model) } : {}),
     ...(effort ? { effort } : {}),
+    ...(session.speed ? { settings: { fastMode: session.speed === "fast" } } : {}),
     permissionMode,
     ...(bypass ? { allowDangerouslySkipPermissions: true } : {}),
     includePartialMessages: true,

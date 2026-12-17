@@ -98,6 +98,7 @@ describe("browser panel contracts", () => {
       mine: true,
     });
     roundTrip(BrowserServerMessage, { type: "agent", acting: true });
+    roundTrip(BrowserServerMessage, { type: "agent", acting: true, action: "type" });
     roundTrip(BrowserViewportRequest, { width: 1280, height: 800, deviceScaleFactor: 2 });
     roundTrip(BrowserViewportRequest, { width: 390, height: 844 });
   });

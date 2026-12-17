@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils";
 import type { StoreyFocus, StoreyTab } from "./scene/storeys";
 
 /**
- * Floor mode's storey tabs (#476), beside the mode toggle in a dark factory: Workshop, Lookout
+ * Floor mode's storey tabs (#476), in the controls menu in a dark factory: Workshop, Lookout
  * and Both, each with its agent count and an amber dot when someone there waits on a person.
  * One radio group: arrow keys move between them, and only the chosen one is a Tab stop.
  */

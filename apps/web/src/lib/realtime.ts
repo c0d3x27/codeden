@@ -20,6 +20,15 @@ type EnvelopeListener = (env: EventEnvelope) => void;
 const GITHUB_EVENTS = new Set<string>(GITHUB_EVENT_TYPES);
 const listeners = new Set<EnvelopeListener>();
 
+type BrowserListener = (sessionId: string, acting: boolean) => void;
+const browserListeners = new Set<BrowserListener>();
+
+/** Hear when an agent starts or stops driving a session's browser (§12.2). */
+export function onAgentBrowser(listener: BrowserListener): () => void {
+  browserListeners.add(listener);
+  return () => browserListeners.delete(listener);
+}
+
 /** Subscribe to every parsed live event (toasts, notifications, cache invalidation). */
 export function onLiveEvent(listener: EnvelopeListener): () => void {
   listeners.add(listener);
@@ -103,6 +112,9 @@ export function startRealtime(client: CodeDenClient, queryClient: QueryClient): 
           break;
         case "update":
           queryClient.setQueryData(updatesKey, msg.update);
+          break;
+        case "browser":
+          for (const l of browserListeners) l(msg.sessionId, msg.acting);
           break;
         case "events":
           for (const e of msg.events) apply(e);

@@ -2,8 +2,10 @@ import { createReadStream, statSync } from "node:fs";
 import { Readable } from "node:stream";
 import {
   attachmentLimitBytes,
+  CliUpdateRequest,
   FileReadQuery,
   FileWriteRequest,
+  FsCreateDirectoryRequest,
   HideProviderHistoryRequest,
   type HideProviderHistoryResponse,
   LoginToolId,
@@ -19,7 +21,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AppServices } from "../services/container";
 import { badRequest } from "../services/errors";
-import { listDirectories } from "../services/files/fs-browser";
+import { createDirectory, listDirectories } from "../services/files/fs-browser";
 import { projectProviderModels } from "../services/providers/project-models";
 import { refreshProviderModels } from "../services/runner-port";
 import { contentDisposition } from "./content-disposition";
@@ -28,6 +30,14 @@ import { jsonBody, queryOf } from "./validate";
 /** `/api/setup`: first-run detection, login commands, Claude Code support, completion (§14). */
 export function setupRoutes(s: AppServices) {
   return new Hono()
+    .get(
+      "/cli-updates",
+      queryOf(z.object({ refresh: z.enum(["1", "true"]).optional() })),
+      async (c) => c.json(await s.cliUpdates.status(c.req.valid("query").refresh !== undefined)),
+    )
+    .post("/cli-updates", jsonBody(CliUpdateRequest), async (c) =>
+      c.json(await s.cliUpdates.install(c.req.valid("json"))),
+    )
     .get("/status", queryOf(z.object({ refresh: z.enum(["1", "true"]).optional() })), async (c) =>
       c.json(await s.setup.status({ refresh: c.req.valid("query").refresh !== undefined })),
     )
@@ -96,6 +106,9 @@ export function fileRoutes(s: AppServices) {
           listDirectories(q.path, { showHidden: q.showHidden !== undefined, home: s.userHome }),
         );
       },
+    )
+    .post("/fs/mkdir", jsonBody(FsCreateDirectoryRequest), (c) =>
+      c.json(createDirectory(c.req.valid("json"), s.paths.home)),
     )
     .get("/files", queryOf(FileReadQuery), (c) => c.json(s.configFiles.read(c.req.valid("query"))))
     .put("/files", jsonBody(FileWriteRequest), (c) =>
