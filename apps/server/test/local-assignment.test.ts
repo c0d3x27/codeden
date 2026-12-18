@@ -716,6 +716,68 @@ describe("native drain", () => {
   });
 });
 
+describe("native dark factory", () => {
+  it.each([true, false])("files a scout report only when evidence is real (%s)", async (valid) => {
+    await env.close();
+    setupEnv(false);
+    const id = env.project.id;
+    env.updateProject({ autonomyMode: "assisted" });
+    env.localEndpointEvidence = { state: "configured", reason: "loopback_config" };
+    await env.factory.setMode(id, {
+      mode: "dark_factory",
+      localActivation: true,
+      limits: env.factory.ctx.projects.get(id).factoryLimits,
+      tuning: {
+        builderProvider: agent.provider,
+        builderModel: agent.model,
+        reviewerProvider: agent.provider,
+        reviewerModel: agent.model,
+        scoutProvider: agent.provider,
+        scoutModel: agent.model,
+        minBacklog: 0,
+      },
+    });
+    await env.factory.runScout(id);
+    const scout = env.factory.ctx.sessions.list(id)[0];
+    if (!scout) throw new Error("Missing scout");
+    expect(scout.autonomy).toBe("read_only");
+    const round = env.factory.data.loop(id)?.localScout;
+    if (!round) throw new Error("Missing round");
+    attachWorktree(scout.id, "local-scout", round.baseSha);
+    const finding = {
+      path: "check.cjs",
+      excerpt: valid ? 'console.log("real pipeline check");' : "invented source excerpt",
+      title: "Strengthen check",
+      summary: "Exercise the actual implementation",
+      acceptanceCriteria: ["Check detects a regression"],
+    };
+    expect(env.factory.canReportLocalScout(scout.id)).toBe(true);
+    env.factory.reportLocalScout(scout.id, { findings: [finding, finding] });
+    expect(() => env.factory.reportLocalScout(scout.id, { findings: [] })).toThrow();
+    expect(env.factory.localForge.issues.list(id)).toHaveLength(0);
+    env.ranTurn(scout.id);
+    await env.setStatus(scout.id, "idle");
+    env.restart();
+    await env.factory.tick(id);
+    const issues = env.factory.localForge.issues.list(id);
+    if (!valid) {
+      expect(issues).toHaveLength(0);
+      expect(env.factory.data.loop(id)?.localScout?.state).toBe("aborted");
+      await env.factory.tick(id);
+      expect(env.starts).toHaveLength(1);
+      return;
+    }
+    expect(issues).toHaveLength(1);
+    expect(issues[0]?.discovery).toMatchObject({ roundId: round.id, baseSha: round.baseSha });
+    expect(env.factory.data.loop(id)?.localScout?.filed).toBe(1);
+    env.restart();
+    await env.factory.tick(id);
+    expect(env.factory.localForge.issues.list(id)).toHaveLength(1);
+    expect(env.starts).toHaveLength(2);
+    expect(env.starts[1]?.workKey).toBe("factory:local:issue:1");
+  });
+});
+
 describe("interrupted native review recovery", () => {
   it.each([true, false])("resumes once after a budget pause (settles: %s)", async (settles) => {
     const work = issue();

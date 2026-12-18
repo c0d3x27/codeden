@@ -98,7 +98,7 @@ export function AutonomyDialog({
   const budgetOk = hasBudget(limits);
   const local = status.data?.local;
   const localReady = Boolean(
-    (local?.previewAvailable || local?.activationAvailable) && mode === "software_factory",
+    (local?.previewAvailable || local?.activationAvailable) && isFactoryMode(mode),
   );
   const needsConsent = Boolean(
     factory &&

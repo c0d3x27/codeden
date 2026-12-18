@@ -20,6 +20,7 @@ export async function localActivationBlocker(
   project: Project,
   limits: FactoryLimits,
   tuning: FactoryTuning,
+  dark = false,
 ): Promise<string | null> {
   if (
     project.kind !== "local" ||
@@ -85,6 +86,19 @@ export async function localActivationBlocker(
     if (!parsed.success || !checksOf(parsed.data).length) return "Configure committed local checks";
   } catch {
     return "The committed local check configuration is invalid";
+  }
+  if (dark) {
+    const scout = {
+      provider: tuning.scoutProvider,
+      model: tuning.scoutModel,
+      effort: null,
+      speed: tuning.scoutSpeed,
+    };
+    if (scout.provider !== "opencode" || !scout.model || scout.model === "default") {
+      return "Select an explicit OpenCode scout model";
+    }
+    const blocker = await localModelBlocker(ctx, runner, project, scout, scout);
+    if (blocker) return blocker;
   }
   return localModelBlocker(
     ctx,

@@ -30,6 +30,37 @@ export const LocalIssuePatch = LocalIssueDraft.partial().extend({
 });
 export type LocalIssuePatch = z.infer<typeof LocalIssuePatch>;
 
+/** Provenance from a verified committed source excerpt, never agent-supplied identity. */
+export const LocalScoutEvidence = z.object({
+  path: z.string().min(1).max(500),
+  excerpt: z.string().trim().min(12).max(500),
+});
+export const LocalScoutFinding = LocalScoutEvidence.extend({
+  title: z.string().trim().min(3).max(200),
+  summary: z.string().trim().min(1).max(4000),
+  acceptanceCriteria: z.array(z.string().trim().min(1).max(500)).min(1).max(12),
+});
+export const LocalScoutReport = z.object({
+  findings: z.array(LocalScoutFinding).max(10),
+});
+export type LocalScoutReport = z.infer<typeof LocalScoutReport>;
+
+/** One persisted round, with intent recorded before dispatch and a single report. */
+export const LocalScoutRound = z.object({
+  id: Id,
+  sequence: z.int().positive().optional(),
+  baseSha: z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/),
+  model: z.string().min(1),
+  startedAt: Timestamp,
+  finishedAt: Timestamp.nullable(),
+  state: z.enum(["running", "completed", "aborted"]),
+  report: LocalScoutReport.nullable(),
+  reportedBy: Id.nullable(),
+  filed: z.int().nonnegative(),
+  detail: z.string().nullable(),
+});
+export type LocalScoutRound = z.infer<typeof LocalScoutRound>;
+
 export const LocalIssue = LocalIssueDraft.extend({
   ref: LocalIssueRef,
   state: LocalIssueState,
@@ -40,6 +71,10 @@ export const LocalIssue = LocalIssueDraft.extend({
   updatedAt: Timestamp,
   replaces: z.int().positive().optional(),
   supersededBy: z.int().positive().optional(),
+  discovery: LocalScoutEvidence.extend({
+    roundId: Id,
+    baseSha: LocalScoutRound.shape.baseSha,
+  }).optional(),
 });
 export type LocalIssue = z.infer<typeof LocalIssue>;
 
@@ -246,6 +281,8 @@ export const LocalFactoryStatus = z.object({
   previewAvailable: z.boolean(),
   activationAvailable: z.boolean().optional(),
   pipeline: LocalPipelineStep.nullable(),
+  scout: LocalScoutRound.nullable().optional(),
+  scoutSessionId: Id.nullable().optional(),
   assignments: z
     .array(
       z.object({

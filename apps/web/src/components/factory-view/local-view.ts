@@ -122,7 +122,7 @@ export function localViewPipeline(
         type: null,
         trust: "trusted",
         author: issue.author.kind === "owner" ? "Owner" : issue.author.sessionId,
-        source: "issue",
+        source: issue.discovery ? "discovery" : "issue",
         specApproval: null,
         attempts: (revision?.generation ?? 1) - 1,
         agentReview: Boolean(evidence?.reviews.length),

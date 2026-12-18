@@ -15,6 +15,7 @@ import type { LocalForge } from "./local-forge";
 import { localModelBlocker } from "./local-model-readiness";
 import { advanceLocalPipeline } from "./local-pipeline";
 import { localGit } from "./local-revision";
+import { localScoutBusy, settleLocalScout, startLocalScout } from "./local-scout";
 import { budgetExceeded, hasBudget, localDay } from "./policy";
 
 /**
@@ -88,8 +89,8 @@ async function localTick(
     return save({ state: "stopped", issue: null, detail: "Factory is stopped" }, "stopped");
   }
   if (!enabled) return blocked("Explicit local factory activation is required");
-  if (project.autonomyMode === "dark_factory") {
-    return blocked("Native Dark Factory is not available");
+  if (project.autonomyMode === "dark_factory" && !loop.localActivatedAt) {
+    return blocked("Explicit Local Dark Factory activation is required");
   }
   if (loop.enabledAt) {
     const limits = project.factoryLimits;
@@ -160,6 +161,30 @@ async function localTick(
     if (JSON.stringify(current) !== JSON.stringify(project)) {
       return blocked("Project changed during local readiness checks");
     }
+    if (project.autonomyMode === "dark_factory" && !loop.drain) {
+      const scout = {
+        provider: tuning.scoutProvider,
+        model: tuning.scoutModel,
+        effort: null,
+        speed: tuning.scoutSpeed,
+      };
+      if (scout.provider !== "opencode" || !scout.model || scout.model === "default") {
+        return blocked("Select an explicit local scout model");
+      }
+      const scoutBlocker = await localModelBlocker(ctx, runner, project, scout, scout);
+      if (scoutBlocker) return blocked(scoutBlocker);
+      if (
+        (await settleLocalScout(ctx, forge, project)) ||
+        (await startLocalScout(ctx, forge, runner, project, false))
+      ) {
+        const round = ctx.store.loop(id)?.localScout;
+        return save(
+          { state: "idle", issue: null, detail: round?.detail ?? "Local scout reviewing" },
+          round?.state === "running" ? "discovering" : "idle",
+        );
+      }
+    }
+    if (localScoutBusy(ctx, id)) return blocked("Wait for the local scout to stop");
     const step = await advanceLocalPipeline(db, ctx, forge, id, builder, reviewer);
     activeIssue = step.issue;
     if (step.state === "ready" && step.issue && project.factoryLimits.autoMerge) {

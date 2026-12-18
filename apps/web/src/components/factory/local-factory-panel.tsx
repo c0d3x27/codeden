@@ -48,6 +48,11 @@ export function LocalFactoryPanel({
     onSuccess: (next) => queryClient.setQueryData(factoryKeys.status(project.id), next),
     onError: fail,
   });
+  const scout = useMutation({
+    mutationFn: () => client.factory.runScout(project.id),
+    onSuccess: refresh,
+    onError: fail,
+  });
   const stop = useMutation({
     mutationFn: () => client.factory.killSwitch({ projectId: project.id }, !status.killSwitch),
     onSuccess: refresh,
@@ -109,6 +114,24 @@ export function LocalFactoryPanel({
               >
                 Check now
               </Button>
+              {status.mode === "dark_factory" && local.previewAvailable && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={
+                    stopped ||
+                    Boolean(status.drain) ||
+                    scout.isPending ||
+                    status.loopState === "paused" ||
+                    local.scout?.state === "running" ||
+                    local.issues.some((issue) => issue.state === "open") ||
+                    status.activeSessions > 0
+                  }
+                  onClick={() => scout.mutate()}
+                >
+                  Run scout now
+                </Button>
+              )}
               {local.previewAvailable && !stopped && status.loopState === "paused" && (
                 <Button
                   size="sm"
@@ -175,6 +198,12 @@ export function LocalFactoryPanel({
           {status.activeSessions} active agents · {status.spendToday.tokens.toLocaleString()} tokens
           today · {status.mergesToday} merges today
         </p>
+        {local.scout && (
+          <p className="mt-1 text-xs">
+            Scout: {local.scout.state} · {local.scout.filed} issues filed
+            {local.scout.detail ? ` · ${local.scout.detail}` : ""}
+          </p>
+        )}
         {status.drain && (
           <p className="text-status-waiting">
             Draining {status.drain.inFlight} assigned issues. No new builds will start.

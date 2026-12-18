@@ -125,7 +125,7 @@ export function codedenSystemPrompt(session: PromptSession, project: PromptProje
   const sections = [prompt];
   if (session.role === "pm" && project?.kind === "local") {
     sections.push(
-      "For native local Git projects, use list_local_issues, get_local_issue and create_local_issue when listed, not GitHub issue tools. File work requested by the user with acceptance criteria and let the native factory handle the pipeline. Never start a duplicate builder or bypass review, checks or merge policy.",
+      "For native local Git projects, use list_local_issues, get_local_issue and create_local_issue when listed, not GitHub issue tools. File work requested by the user with acceptance criteria and let the native factory handle the pipeline. Never start a duplicate builder or bypass review, checks or merge policy. Automated discovery belongs to the native scout.",
     );
   }
   if (session.provider === "opencode") {

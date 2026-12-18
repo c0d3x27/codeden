@@ -39,7 +39,7 @@ import {
   SpotCheck,
   SpotCheckPercent,
 } from "./factory-spot-checks";
-import { LocalFactoryStatus, LocalPipelineStep } from "./local-forge";
+import { LocalFactoryStatus, LocalPipelineStep, LocalScoutRound } from "./local-forge";
 
 /**
  * The factory loop of software-factory and dark-factory projects (§10.1): work items, merge
@@ -683,6 +683,7 @@ export const FactoryLoop = z.object({
   /** Explicit owner consent for native execution; absent on legacy and GitHub loops. */
   localActivatedAt: Timestamp.nullable().optional(),
   /** Native discovery is separate from the GitHub scout and never creates remote work. */
+  localScout: LocalScoutRound.nullable().optional(),
   updatedAt: Timestamp,
 });
 export type FactoryLoop = z.infer<typeof FactoryLoop>;

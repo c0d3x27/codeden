@@ -3,6 +3,7 @@ import { budgetSpend, type FactoryContext, visionOf } from "./context";
 import { localDrainStatus } from "./local-drain";
 import type { LocalForge } from "./local-forge";
 import { localReviewKey } from "./local-review-request";
+import { localScoutKey } from "./local-scout";
 import { localBuilderKey } from "./local-session-request";
 import { localDay } from "./policy";
 import { isFactorySession } from "./starter";
@@ -63,6 +64,8 @@ export function buildLocalStatus(
                 : "Factory is stopped",
           }
         : (loop.localPipeline ?? null),
+      scout: loop.localScout ?? null,
+      scoutSessionId: loop.localScout ? assigned(localScoutKey(loop.localScout.id)) : null,
       assignments: snapshot.issues.map((issue) => {
         const change = snapshot.changes.find((c) => c.issueNumber === issue.ref.number);
         const reviewerSessionId = change ? assigned(localReviewKey(change.revision)) : null;

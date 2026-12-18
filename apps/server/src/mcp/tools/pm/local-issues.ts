@@ -62,7 +62,7 @@ export const getLocalIssue = defineTool({
 export const createLocalIssue = defineTool({
   name: "create_local_issue",
   description:
-    "File user-requested work in this project's native local issue ledger. Include concrete requirements and acceptance criteria. The native factory handles assignment, review, checks and merging under its existing limits; do not start a parallel agent for the same issue. Only use when the user's own message requested the work. An existing open issue with the same title is returned instead of duplicating it.",
+    "File user-requested work in this project's native local issue ledger. Include concrete requirements and acceptance criteria. The native factory handles assignment, review, checks and merging under its existing limits; do not start a parallel agent for the same issue. Only use when the user's own message requested the work. On automated turns, discovery belongs to the evidence-verified scout. An existing open issue with the same title is returned instead of duplicating it.",
   roles: ["pm"],
   scope: "project",
   alwaysLoad: true,

@@ -40,6 +40,7 @@ import {
   type LocalMergeRecoveryRequest,
   type LocalReviewRetryRequest,
   type LocalReviewSubmission,
+  type LocalScoutReport,
   type LocalVisionCommitRequest,
   type Project,
   type RawEventEnvelope,
@@ -99,6 +100,13 @@ import { localModelBlocker } from "./local-model-readiness";
 import { advanceLocalPipeline } from "./local-pipeline";
 import { localReviewKey } from "./local-review-request";
 import { localGit } from "./local-revision";
+import {
+  abortLocalScout,
+  canReportLocalScout,
+  localScoutBusy,
+  reportLocalScout,
+  startLocalScout,
+} from "./local-scout";
 import { buildLocalStatus } from "./local-status";
 import { runLocalTick } from "./local-tick";
 import { commitLocalVision, inspectLocalVision, safeVisionPath } from "./local-vision";
@@ -287,6 +295,14 @@ export class FactoryService {
     return submitLocalReview(this.deps.db, this.ctx, this.localForge, sessionId, input);
   }
 
+  canReportLocalScout(sessionId: string): boolean {
+    return canReportLocalScout(this.ctx, sessionId);
+  }
+
+  reportLocalScout(sessionId: string, report: LocalScoutReport) {
+    return reportLocalScout(this.ctx, sessionId, report);
+  }
+
   /** One bounded local pipeline step, serialized with the existing factory's ticks. */
   advanceLocalPipeline(projectId: string, builder: AgentChoice, reviewer: AgentChoice) {
     return this.serialize(projectId, "local pipeline", () =>
@@ -313,7 +329,8 @@ export class FactoryService {
         this.ctx.github.isGithubProject(id) ||
         !isFactoryMode(project.autonomyMode) ||
         !loop?.enabledAt ||
-        this.ctx.sessions.activeCount(id) !== 0
+        this.ctx.sessions.activeCount(id) !== 0 ||
+        localScoutBusy(this.ctx, id)
       ) {
         throw conflict("Local reviewer retry is not available", "local_admission");
       }
@@ -345,7 +362,8 @@ export class FactoryService {
         remotes.code !== 0 ||
         remotes.stdout.trim() ||
         JSON.stringify(this.deps.projects.get(id)) !== JSON.stringify(project) ||
-        this.ctx.sessions.activeCount(id) !== 0
+        this.ctx.sessions.activeCount(id) !== 0 ||
+        localScoutBusy(this.ctx, id)
       ) {
         throw conflict("Local reviewer retry admission changed", "local_admission");
       }
@@ -721,10 +739,11 @@ export class FactoryService {
     const wasFactory = isFactoryMode(project.autonomyMode);
     const limits = req.limits ?? project.factoryLimits;
     const nativeLocal = project.kind === "local" && !this.ctx.github.isGithubProject(projectId);
-    if (nativeLocal && req.mode === "dark_factory") {
-      throw conflict("Local Dark Factory is not available", "local_factory_unavailable");
-    }
-    if (nativeLocal && !this.deps.options?.localFactoryPreview && (entering || wasFactory)) {
+    if (
+      nativeLocal &&
+      (req.mode === "dark_factory" || !this.deps.options?.localFactoryPreview) &&
+      (entering || wasFactory)
+    ) {
       if (entering && !req.localActivation && !this.nativeEnabled(projectId)) {
         throw conflict(
           "Local factory activation is not available yet",
@@ -858,6 +877,7 @@ export class FactoryService {
             project,
             limits,
             tuning,
+            req.mode === "dark_factory",
           );
           if (blocker) throw conflict(blocker, "local_admission");
         }
@@ -876,6 +896,16 @@ export class FactoryService {
           ...loop,
           tuning,
           localActivatedAt: entering ? (loop.localActivatedAt ?? now) : null,
+          ...(loop.localScout?.state === "running" && project.autonomyMode !== req.mode
+            ? {
+                localScout: {
+                  ...loop.localScout,
+                  state: "aborted" as const,
+                  finishedAt: now,
+                  detail: "Factory mode changed",
+                },
+              }
+            : {}),
           enabledAt: entering ? (first ? now : (loop.enabledAt ?? now)) : null,
           ...(first || !entering
             ? {
@@ -908,7 +938,11 @@ export class FactoryService {
     const loop = await this.serialize(projectId, "run scout", async () => {
       const project = this.deps.projects.get(projectId);
       if (project.kind === "local" && !this.ctx.github.isGithubProject(projectId)) {
-        throw conflict("Local Dark Factory is not available", "scout_unavailable");
+        if (!this.nativeEnabled(projectId)) {
+          throw conflict("Local Dark Factory activation is required", "scout_unavailable");
+        }
+        await startLocalScout(this.ctx, this.localForge, this.deps.runner, project, true);
+        return this.data.loopOrNew(projectId);
       }
       const current = this.data.loopOrNew(projectId, this.ctx.now());
       return this.data.saveLoop(await runScoutNow(this.ctx, project, current));
@@ -1402,7 +1436,8 @@ export class FactoryService {
     const nativeLocal = project.kind === "local" && !this.ctx.github.isGithubProject(projectId);
     if (
       nativeLocal &&
-      (!this.nativeEnabled(projectId) || project.autonomyMode === "dark_factory")
+      (!this.nativeEnabled(projectId) ||
+        (project.autonomyMode === "dark_factory" && !this.data.loop(projectId)?.localActivatedAt))
     ) {
       throw conflict("Local drain is not available for this mode", DRAIN_UNAVAILABLE);
     }
@@ -1427,7 +1462,13 @@ export class FactoryService {
         if (current.killSwitch || this.ctx.settings.get().factory.killSwitch) {
           return { loop: this.data.loopOrNew(projectId), stoppedSessions: [] };
         }
-        this.data.saveLoop(beginLocalDrain(this.ctx, this.localForge, projectId, limitMin));
+        const loop = this.data.saveLoop(
+          beginLocalDrain(this.ctx, this.localForge, projectId, limitMin),
+        );
+        if (loop.localScout?.state === "running") {
+          abortLocalScout(this.ctx, projectId, "Discovery stopped for drain");
+          await this.ctx.sessions.stopScouts(projectId);
+        }
         const result = await finishLocalDrain(
           this.ctx,
           this.localForge,

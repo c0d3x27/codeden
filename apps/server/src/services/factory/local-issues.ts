@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  type FactoryLoop,
   type LocalForgeActor,
   LocalIssue,
   LocalIssueComment,
@@ -7,6 +8,7 @@ import {
   LocalIssuePatch,
   type LocalIssueRef,
   LocalIssueReplacementRequest,
+  type LocalScoutRound,
 } from "@codeden/contracts";
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { Db } from "../../db/client";
@@ -188,6 +190,76 @@ export class LocalIssues {
       .orderBy(asc(events.seq))
       .all()
       .map((row) => LocalIssueComment.parse((row.payload as { comment: unknown }).comment));
+  }
+
+  /** Commit the verified report and its new issues together, so restart cannot file twice. */
+  finishScout(loop: FactoryLoop, round: LocalScoutRound, sessionId: string): void {
+    const actor = { kind: "session", sessionId } as const;
+    assertLocalActor(this.db, loop.projectId, actor);
+    const all = this.list(loop.projectId);
+    const titleKey = (title: string) => title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+    const titles = new Set(all.map((issue) => titleKey(issue.title)));
+    const evidence = new Set(
+      all.flatMap((issue) =>
+        issue.discovery ? [JSON.stringify([issue.discovery.path, issue.discovery.excerpt])] : [],
+      ),
+    );
+    let number = all.at(-1)?.ref.number ?? 0;
+    const at = this.now().toISOString();
+    const issues: LocalIssue[] = [];
+    for (const finding of round.report?.findings ?? []) {
+      const key = JSON.stringify([finding.path, finding.excerpt]);
+      const title = titleKey(finding.title);
+      if (!title || titles.has(title) || evidence.has(key)) continue;
+      if (issues.length >= loop.tuning.maxIssuesPerRound) break;
+      titles.add(title);
+      evidence.add(key);
+      issues.push(
+        LocalIssue.parse({
+          ref: { backend: "local", projectId: loop.projectId, number: ++number },
+          title: finding.title,
+          body: [
+            finding.summary,
+            `Source: ${finding.path} at ${round.baseSha}`,
+            finding.excerpt,
+            "Acceptance criteria:",
+            ...finding.acceptanceCriteria.map((criterion) => `- ${criterion}`),
+          ].join("\n\n"),
+          labels: ["local-discovery"],
+          author: actor,
+          state: "open",
+          createdAt: at,
+          updatedAt: at,
+          discovery: {
+            roundId: round.id,
+            baseSha: round.baseSha,
+            path: finding.path,
+            excerpt: finding.excerpt,
+          },
+        }),
+      );
+    }
+    const completed: LocalScoutRound = {
+      ...round,
+      state: "completed",
+      finishedAt: at,
+      filed: issues.length,
+      detail: issues.length ? "Verified local findings filed" : "No new verified findings",
+    };
+    this.store.append([
+      ...issues.map((issue) => ({
+        type: "local.issue.updated" as const,
+        sessionId: null,
+        payload: { issue, actor },
+      })),
+      {
+        type: "factory.loop.updated",
+        sessionId: null,
+        payload: {
+          loop: { ...loop, localScout: completed, state: "idle", updatedAt: at },
+        },
+      },
+    ]);
   }
 
   private save(issue: LocalIssue, actor: LocalForgeActor): void {

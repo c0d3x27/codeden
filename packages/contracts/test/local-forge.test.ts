@@ -8,6 +8,8 @@ import {
   LocalMergeRecoveryRequest,
   LocalReviewRetryRequest,
   LocalRevisionRequestedPayload,
+  LocalScoutReport,
+  LocalScoutRound,
 } from "../src";
 
 describe("local forge contracts", () => {
@@ -17,6 +19,37 @@ describe("local forge contracts", () => {
     expect(LocalIssueRef.parse(ref)).toEqual(ref);
     expect(LocalIssueRef.safeParse({ ...ref, backend: "github" }).success).toBe(false);
     expect(LocalIssueRef.safeParse({ ...ref, number: 0 }).success).toBe(false);
+  });
+
+  it("round-trips a bounded scout report and round", () => {
+    const report = {
+      findings: [
+        {
+          path: "src/a.ts",
+          excerpt: "const a = 12345;",
+          title: "Fix a",
+          summary: "Why",
+          acceptanceCriteria: ["Test it"],
+        },
+      ],
+    };
+    expect(LocalScoutReport.parse(report)).toEqual(report);
+    expect(
+      LocalScoutReport.safeParse({ findings: Array(11).fill(report.findings[0]) }).success,
+    ).toBe(false);
+    const round = {
+      id: "round",
+      baseSha: "a".repeat(40),
+      model: "local/model",
+      startedAt: "2026-11-07T10:00:00.000Z",
+      finishedAt: null,
+      state: "running",
+      report,
+      reportedBy: "scout",
+      filed: 0,
+      detail: null,
+    };
+    expect(LocalScoutRound.parse(JSON.parse(JSON.stringify(round)))).toEqual(round);
   });
 
   it("round-trips an issue event and validates immutable change revisions", () => {

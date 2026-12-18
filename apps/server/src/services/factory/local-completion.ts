@@ -99,7 +99,9 @@ async function completeQuiescent(
         !loop?.enabledAt ||
         JSON.stringify(loop.tuning) !== JSON.stringify(tuning) ||
         !project.factoryLimits.autoMerge ||
-        (issue.author.kind !== "owner" && !issue.ownerRequested)
+        (issue.author.kind !== "owner" &&
+          !issue.ownerRequested &&
+          !(project.autonomyMode === "dark_factory" && issue.discovery))
       ) {
         throw conflict("Automatic merge authorization changed", "local_admission");
       }

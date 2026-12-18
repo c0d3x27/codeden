@@ -127,13 +127,19 @@ export function sceneOf(inputs: AgentInputs, prev: Seating | null, plan: FloorPl
       : all.some((c) => c.pr?.state === "waiting_ci" || c.item.stage === "watching"),
     gauge: budgetGauge(f),
     scout:
-      f.mode === "dark_factory" && f.scout
+      f.mode === "dark_factory" && f.local?.scout
         ? {
-            round: f.scout.rounds,
-            active: f.scout.phase !== "idle",
-            filing: f.scout.phase === "filing",
+            round: f.local.scout.sequence ?? 1,
+            active: f.local.scout.state === "running",
+            filing: false,
           }
-        : null,
+        : f.mode === "dark_factory" && f.scout
+          ? {
+              round: f.scout.rounds,
+              active: f.scout.phase !== "idle",
+              filing: f.scout.phase === "filing",
+            }
+          : null,
   };
 }
 
