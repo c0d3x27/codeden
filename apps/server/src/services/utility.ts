@@ -152,8 +152,8 @@ function defaultWarn(message: string): void {
 
 /**
  * The real `UtilityService`: a one-shot, tool-less call on a small model (§7.4). The provider
- * comes from settings (`auto` = Claude, then Codex, then OpenCode); when the chosen provider
- * fails, the others are tried. Each job can be switched off in settings.
+ * comes from settings (`auto` = Claude, then Codex, then OpenCode); when fallback is allowed,
+ * the others are tried if the chosen provider fails. Each job can be switched off in settings.
  */
 export class ProviderUtilityService implements UtilityService {
   constructor(
@@ -237,7 +237,7 @@ export class ProviderUtilityService implements UtilityService {
     return this.run(job, system, prompt);
   }
 
-  /** One-shot on the configured provider, falling back to the next; null on failure. */
+  /** One-shot on the configured provider; only fall back when allowed, null on failure. */
   private async run(
     job: string,
     system: string,
@@ -249,13 +249,22 @@ export class ProviderUtilityService implements UtilityService {
       .available()
       .filter((id) => !providers.disabled.includes(id));
     const chosen = utilityModel.provider === "auto" ? null : utilityModel.provider;
-    const order = [chosen, ...PREFERENCE].filter(
+    // A provider can expose several models (including remote ones). Strict selection
+    // requires an explicit model as well as a provider, so neither default can be selected.
+    const pinnedModel = utilityModel.model?.trim();
+    const candidates = utilityModel.allowFallback ? [chosen, ...PREFERENCE] : [];
+    if (!utilityModel.allowFallback && chosen && pinnedModel && pinnedModel !== "default") {
+      candidates.push(chosen);
+    }
+    const order = candidates.filter(
       (id, i, all): id is string => !!id && available.includes(id) && all.indexOf(id) === i,
     );
     if (order.length === 0) {
       if (!this.reportedNoProvider) {
         this.warn(
-          `utility: no provider can run the utility model (runner lists: ${available.join(", ") || "none"})`,
+          utilityModel.allowFallback
+            ? `utility: no provider can run the utility model (runner lists: ${available.join(", ") || "none"})`
+            : "utility: fallback disabled; select an available provider and an explicit model",
         );
       }
       this.reportedNoProvider = true;

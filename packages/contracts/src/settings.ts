@@ -136,6 +136,8 @@ export const Settings = z.object({
     .object({
       provider: ProviderChoice.default("auto"),
       model: z.string().nullable().default(null),
+      /** Off: only an explicit provider and model may run utility jobs; never fall back. */
+      allowFallback: z.boolean().default(true),
       /** Optional tier for the specified utility model. */
       speed: ModelSpeed.nullable().optional(),
       jobs: z

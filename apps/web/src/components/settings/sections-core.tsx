@@ -342,6 +342,15 @@ export function UtilitySettings() {
           />
         </div>
       </SettingRow>
+      <SettingRow
+        label="Fall back to other providers"
+        help="Off: utility jobs use only an explicitly selected provider and model. If unavailable, the job is skipped."
+      >
+        <Switch
+          checked={settings.utilityModel.allowFallback}
+          onCheckedChange={(v) => update({ utilityModel: { allowFallback: v } })}
+        />
+      </SettingRow>
       {jobs.map(([key, label, help]) => (
         <SettingRow key={key} label={label} help={help}>
           <Switch
