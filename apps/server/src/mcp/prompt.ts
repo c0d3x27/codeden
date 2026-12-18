@@ -18,6 +18,13 @@ export type PromptProject = Pick<Project, "kind"> | null;
 const USER_DECISIONS =
   "destructive or irreversible steps (deleting data or someone else's work, force-pushing, rewriting shared history), spending money or creating accounts or credentials, outward-facing actions your brief didn't ask for (publishing, releases, deploys, messages or comments to other people), protected areas, or a request with two readings that lead to substantially different work";
 
+/**
+ * How findings about code are reported: which revision was examined, against the default
+ * branch, and what was proven versus only found. Your reply is prose for the user.
+ */
+const REPORT_RULE =
+  "- When you report on code you examined (a review, an audit, a scan), name the repository, branch and exact commit you examined (`git rev-parse HEAD`) and, when a remote is configured and reachable, how it compares with origin's default branch (`git ls-remote --symref origin HEAD`, then ahead/behind counts); if they differ, say the results are for your commit only. Keep scans run, confirmed findings, unverified findings and untested fixes apart: a read-only scan proves no fix. When a source can't be reached (an alerts API, a tool), say so instead of estimating counts. Make tool calls only through your tools, never as tool-call markup in your reply.";
+
 const TOOLS = `## CodeDen tools
 
 CodeDen tools are on the \`${MCP_SERVER_NAME}\` MCP server:
@@ -103,6 +110,7 @@ export function agentPrompt(session: PromptSession, project: PromptProject): str
     starterLine(session),
     `- ${CODEDEN_HOME_RULE}`,
     '- End each turn with what you did and what you assumed, not with a question. Put optional next steps in `suggest_followups` instead of asking "Want me to ...?".',
+    REPORT_RULE,
   ].filter((l): l is string => l !== null);
   return [
     "# Working inside CodeDen",
