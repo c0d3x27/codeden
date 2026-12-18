@@ -157,6 +157,21 @@ describe("Settings.sessions", () => {
   });
 });
 
+describe("Settings.utilityModel.allowFallback", () => {
+  it("preserves fallback for existing settings and round-trips strict selection", () => {
+    expect(defaultSettings().utilityModel.allowFallback).toBe(true);
+    expect(
+      Settings.parse({ utilityModel: { provider: "opencode" } }).utilityModel.allowFallback,
+    ).toBe(true);
+    const strict = Settings.parse({
+      utilityModel: { provider: "opencode", model: "local/test-model", allowFallback: false },
+    });
+    expect(strict.utilityModel.allowFallback).toBe(false);
+    expect(Settings.parse(JSON.parse(JSON.stringify(strict)))).toEqual(strict);
+    expect(Settings.safeParse({ utilityModel: { allowFallback: "false" } }).success).toBe(false);
+  });
+});
+
 describe("Settings.attachments", () => {
   it("defaults to 100 MB, takes up to 500 MB, and still parses settings saved before it", () => {
     expect(defaultSettings().attachments).toEqual({ maxFileMb: 100 });
