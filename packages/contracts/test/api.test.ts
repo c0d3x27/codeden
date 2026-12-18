@@ -475,6 +475,7 @@ describe("api schemas", () => {
   it("parses project sources", () => {
     roundTrip(CreateProjectRequest, { source: { type: "local", path: "C:\\code\\app" } });
     roundTrip(CreateProjectRequest, { source: { type: "clone", url: "owner/repo" }, name: "App" });
+    roundTrip(CreateProjectRequest, { source: { type: "init", path: "/projects/app" } });
     expect(() => CreateProjectRequest.parse({ source: { type: "ftp" } })).toThrow();
   });
 

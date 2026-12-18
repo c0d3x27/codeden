@@ -1,7 +1,7 @@
 import type { CreateProjectRequest, Snapshot } from "@codeden/contracts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { FolderOpen, GitBranch } from "lucide-react";
+import { FolderGit2, FolderOpen, GitBranch } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -33,7 +33,7 @@ export function ProjectSourcePicker({
 }) {
   const client = useClient();
   const queryClient = useQueryClient();
-  const [source, setSource] = useState<"folder" | "clone">("folder");
+  const [source, setSource] = useState<"folder" | "clone" | "init">("folder");
   const [folder, setFolder] = useState<string | null>(null);
   const [url, setUrl] = useState("");
   const create = useMutation({
@@ -58,15 +58,15 @@ export function ProjectSourcePicker({
     onError: (e) => toast.error("Couldn't add the project", { description: e.message }),
   });
   const valid =
-    source === "folder"
-      ? Boolean(folder)
-      : /^((https:\/\/|git@)github\.com[:/].+\/.+|[\w.-]+\/[\w.-]+)$/.test(url.trim());
+    source === "clone"
+      ? /^((https:\/\/|git@)github\.com[:/].+\/.+|[\w.-]+\/[\w.-]+)$/.test(url.trim())
+      : Boolean(folder);
 
   return (
     // In a height-capped dialog the sources scroll and the submit row stays in view.
     <div className="flex min-h-0 flex-col gap-4">
       <div className="-mx-1 min-h-0 space-y-4 overflow-y-auto px-1 py-px scroll-thin">
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
           {(
             [
               [
@@ -80,6 +80,12 @@ export function ProjectSourcePicker({
                 GitBranch,
                 "Clone from GitHub",
                 "Paste a repository URL and CodeDen clones it.",
+              ],
+              [
+                "init",
+                FolderGit2,
+                "Local Git repository",
+                "Initialize an empty folder with Git and no remote.",
               ],
             ] as const
           ).map(([id, Icon, title, desc]) => (
@@ -108,12 +114,20 @@ export function ProjectSourcePicker({
             </button>
           ))}
         </div>
-        {source === "folder" ? (
-          platform.capabilities.folderPicker ? (
-            <NativeFolderField value={folder} onChange={setFolder} />
-          ) : (
-            <FolderBrowser value={folder} onChange={setFolder} />
-          )
+        {source !== "clone" ? (
+          <div className="space-y-2">
+            {source === "init" && (
+              <p className="text-xs text-muted-foreground">
+                Choose or create an empty folder. CodeDen initializes main with an empty first
+                commit and no remote.
+              </p>
+            )}
+            {platform.capabilities.folderPicker ? (
+              <NativeFolderField value={folder} onChange={setFolder} />
+            ) : (
+              <FolderBrowser value={folder} onChange={setFolder} />
+            )}
+          </div>
         ) : (
           <Input
             value={url}
@@ -129,13 +143,21 @@ export function ProjectSourcePicker({
           disabled={!valid || create.isPending}
           onClick={() =>
             create.mutate(
-              source === "folder"
-                ? { source: { type: "local", path: folder ?? "" } }
-                : { source: { type: "clone", url: url.trim() } },
+              source === "clone"
+                ? { source: { type: "clone", url: url.trim() } }
+                : source === "init"
+                  ? { source: { type: "init", path: folder ?? "" } }
+                  : { source: { type: "local", path: folder ?? "" } },
             )
           }
         >
-          {create.isPending ? (source === "clone" ? "Cloning…" : "Adding…") : submitLabel}
+          {create.isPending
+            ? source === "clone"
+              ? "Cloning…"
+              : source === "init"
+                ? "Initializing…"
+                : "Adding…"
+            : submitLabel}
         </Button>
       </div>
     </div>
