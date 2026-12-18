@@ -11,7 +11,8 @@ export const WORKTREE_REMOVED_MESSAGE =
  * session recreates it (§9).
  */
 export function sessionWorkdir(session: Session): string {
-  if (session.worktreePath && session.worktreeRemovedAt) {
+  if (session.workspace?.releasing) throw conflict("Workspace is being released", "workspace_busy");
+  if (session.worktreeRemovedAt) {
     throw conflict(WORKTREE_REMOVED_MESSAGE, "worktree_removed");
   }
   return session.worktreePath ?? session.cwd;

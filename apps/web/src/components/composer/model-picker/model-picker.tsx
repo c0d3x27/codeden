@@ -13,6 +13,7 @@ import { useSetupStatus } from "@/lib/queries";
 import { matchesCombo, shortcut } from "@/lib/shortcuts";
 import { isCustom, withCustomModels } from "./custom";
 import { EffortColumn, focusEffort } from "./effort-column";
+import { PickerCliUpdate } from "./footer";
 import { isHidden, visibleRows } from "./hidden";
 import {
   adjacentTab,
@@ -32,6 +33,7 @@ import {
   resolveModel,
   rowKey,
   searchRows,
+  speedLevels,
   tabRows,
 } from "./logic";
 import { ConfigNotice, ModelList, SetupNotice } from "./model-list";
@@ -42,6 +44,7 @@ import {
   useEnabledProviders,
   useFavoriteModels,
   useHiddenModels,
+  useRecentModels,
 } from "./use-model-settings";
 import { useProjectProviders } from "./use-project-models";
 import { useRefreshModels } from "./use-refresh-models";
@@ -71,6 +74,8 @@ export interface ModelPickerProps {
   switchHint?: string;
   /** Offer effort levels beside the list (default true). */
   effort?: boolean;
+  /** Offer speed controls on models that advertise tiers. */
+  speed?: boolean;
   disabled?: boolean;
   placeholder?: string;
   /** Extra actions under the picker, e.g. "Use the project default". */
@@ -80,7 +85,8 @@ export interface ModelPickerProps {
   align?: "start" | "end";
 }
 
-const valueKey = (v: ModelChoice | null) => (v ? `${v.provider}|${v.model}|${v.effort}` : "");
+const valueKey = (v: ModelChoice | null) =>
+  v ? `${v.provider}|${v.model}|${v.effort}|${v.speed}` : "";
 
 /**
  * Provider, model and effort in one control. The trigger names all three; the popover has a
@@ -96,6 +102,7 @@ export function ModelPicker({
   handoff,
   switchHint,
   effort: offerEffort = true,
+  speed: offerSpeed = true,
   disabled,
   placeholder = "Choose a model",
   footer,
@@ -122,6 +129,7 @@ export function ModelPicker({
   const shown = optimistic ?? value;
 
   const { favorites, toggle: toggleFavorite } = useFavoriteModels();
+  const recent = useRecentModels();
   const { hidden, toggle: toggleHidden } = useHiddenModels();
   // Providers turned off in Settings stay out, unless one is already the choice.
   const offered = useEnabledProviders(given, lockedProvider ?? value?.provider);
@@ -144,7 +152,11 @@ export function ModelPicker({
     : { levels: [], defaultEffort: undefined };
   const effort = shown ? effectiveEffort(levels, shown.effort, defaultEffort) : null;
   const selectedKey = provider && model ? rowKey(provider.id, model.id) : null;
-  const showColumn = offerEffort && openTabs.some((t) => t.provider.capabilities.reasoningEffort);
+  const showColumn = openTabs.some(
+    (t) =>
+      (offerEffort && t.provider.capabilities.reasoningEffort) ||
+      (offerSpeed && t.provider.capabilities.modelSpeed),
+  );
   // "Refresh models" asks the shown provider again; on Favourites, every provider offered here.
   const models = useRefreshModels();
   const refreshIds =
@@ -165,10 +177,16 @@ export function ModelPicker({
 
   const searching = query.trim().length > 0;
   const searchable = openTabs.map((t) => t.provider);
+  const quick = [
+    ...favorites,
+    ...favoriteRows(recent, searchable)
+      .slice(0, 5)
+      .map((r) => ({ provider: r.provider.id, model: r.model.id })),
+  ];
   // Hidden models are left out everywhere unless selected, or revealed on a provider tab.
   const listFor = (q: string, t: PickerTab | undefined, reveal: boolean) =>
     visibleRows(
-      q.trim() ? searchRows(searchable, q, favorites) : tabRows(t, searchable, favorites),
+      q.trim() ? searchRows(searchable, q, favorites) : tabRows(t, searchable, quick),
       hidden,
       selectedKey,
       reveal && !q.trim() && t?.kind === "provider",
@@ -176,6 +194,20 @@ export function ModelPicker({
   const rowsFor = (q: string, t: PickerTab | undefined): ModelRow[] => listFor(q, t, false).rows;
   const list = listFor(query, tab, showHidden);
   const rows = list.rows;
+  // The effort pane follows the highlighted row without changing the draft until a click.
+  const preview = rows.find((r) => r.key === highlight) ?? rows[0];
+  const candidate = preview && preview.key !== selectedKey ? preview : undefined;
+  const speeds = offerSpeed
+    ? speedLevels(candidate?.provider ?? provider, candidate?.model ?? model)
+    : [];
+  const previewLevels = candidate ? effortLevels(candidate.provider, candidate.model) : levels;
+  const previewChoice = candidate
+    ? chooseModel(
+        shown ?? { provider: candidate.provider.id, model: null, effort: null },
+        candidate.provider,
+        candidate.model,
+      )
+    : shown;
   const starred = new Set(favorites.map((f) => rowKey(f.provider, f.model)));
   const configWarnings = tab?.kind === "provider" ? warnings.get(tab.id) : undefined;
   const notice =
@@ -209,7 +241,7 @@ export function ModelPicker({
       // Starred models come first, except when the provider is fixed for this session.
       const start =
         (!lockedProvider &&
-        visibleRows(favoriteRows(favorites, searchable), hidden, selectedKey, false).rows.length > 0
+        visibleRows(favoriteRows(quick, searchable), hidden, selectedKey, false).rows.length > 0
           ? tabs.find((t) => t.kind === "favorites")
           : undefined) ??
         openTabs.find((t) => t.id === shown?.provider) ??
@@ -228,12 +260,16 @@ export function ModelPicker({
   };
 
   const pick = (row: ModelRow) => {
+    setHighlight(row.key);
     const current = shown ?? { provider: row.provider.id, model: null, effort: null };
     const next = chooseModel(current, row.provider, row.model);
     // Picking the checked row keeps "the default" as the default rather than pinning it.
     if (row.key === selectedKey) next.model = current.model;
     commit(next);
-    if (showColumn && effortLevels(row.provider, row.model).length > 0) {
+    if (
+      (offerEffort && effortLevels(row.provider, row.model).length > 0) ||
+      (offerSpeed && speedLevels(row.provider, row.model).length > 0)
+    ) {
       requestAnimationFrame(() => focusEffort(contentRef.current));
     } else {
       setOpen(false);
@@ -241,7 +277,7 @@ export function ModelPicker({
   };
 
   const pickEffort = (level: ReasoningEffort) => {
-    if (shown) commit({ ...shown, effort: level });
+    if (previewChoice) commit({ ...previewChoice, effort: level });
     setOpen(false);
   };
 
@@ -285,6 +321,7 @@ export function ModelPicker({
           resolved={resolved}
           modelId={shown?.model ?? null}
           effort={offerEffort ? effort : null}
+          speed={offerSpeed ? shown?.speed : null}
           levels={offerEffort ? levels : []}
           placeholder={placeholder}
           ready={!provider || providerAvailability(provider.id, checks).ready}
@@ -294,7 +331,7 @@ export function ModelPicker({
         ref={contentRef}
         align={align}
         collisionPadding={8}
-        className="w-auto max-w-[calc(100vw-1rem)] gap-0 overflow-hidden p-0"
+        className="w-auto max-w-[calc(100vw-1rem)] max-h-[var(--radix-popover-content-available-height)] gap-0 overflow-y-auto rounded-2xl p-0"
         onOpenAutoFocus={(e) => {
           e.preventDefault();
           inputRef.current?.focus();
@@ -307,8 +344,8 @@ export function ModelPicker({
             No providers are connected. Check that the runner is running.
           </p>
         ) : (
-          <div className="flex h-80 max-sm:h-auto max-sm:flex-col">
-            <div className="flex min-h-0 max-sm:h-64">
+          <div className="flex h-[min(25rem,65dvh)] max-sm:h-auto max-sm:flex-col">
+            <div className="flex min-h-0 min-w-0 max-sm:h-[min(18rem,36dvh)]">
               {!searching && (
                 <ProviderRail
                   tabs={tabs}
@@ -326,8 +363,9 @@ export function ModelPicker({
                   refresh={refresh}
                 />
               )}
-              <div className="flex w-80 min-w-0 flex-col max-sm:w-auto max-sm:flex-1">
+              <div className="flex w-[23rem] min-w-0 flex-col max-sm:w-[min(23rem,calc(100vw-6rem))] max-sm:flex-1">
                 <ModelList
+                  pinSelection={offerSpeed}
                   inputRef={inputRef}
                   query={query}
                   onQueryChange={(q) => {
@@ -341,7 +379,7 @@ export function ModelPicker({
                   notice={notice}
                   empty={
                     tab?.kind === "favorites"
-                      ? "No favourites yet. Star a model to pin it here."
+                      ? "Recent models appear here. Star a model to keep it first."
                       : undefined
                   }
                   isFavorite={(row) => starred.has(row.key)}
@@ -377,18 +415,27 @@ export function ModelPicker({
                 />
               </div>
             </div>
-            {showColumn && (
+            {showColumn && (preview || resolved.missing) && (
               <EffortColumn
-                modelLabel={modelName(resolved) ?? ""}
-                missing={Boolean(resolved.missing)}
-                levels={levels}
-                value={effort}
-                defaultEffort={defaultEffort}
+                modelLabel={candidate?.model.label ?? modelName(resolved) ?? ""}
+                missing={!candidate && Boolean(resolved.missing)}
+                speeds={speeds}
+                speed={previewChoice?.speed}
+                onSpeed={(speed) => {
+                  if (previewChoice) commit({ ...previewChoice, speed });
+                }}
+                offerEffort={offerEffort}
+                levels={offerEffort ? previewLevels : []}
+                value={candidate ? (previewChoice?.effort ?? null) : effort}
+                defaultEffort={candidate ? candidate.model.defaultEffort : defaultEffort}
                 onPick={pickEffort}
                 onBack={() => inputRef.current?.focus()}
               />
             )}
           </div>
+        )}
+        {!searching && tab?.kind === "provider" && (
+          <PickerCliUpdate provider={tab.id} close={() => setOpen(false)} />
         )}
         {footer && (
           <div className="flex items-center gap-2 border-t border-border bg-muted/30 px-2 py-1.5">

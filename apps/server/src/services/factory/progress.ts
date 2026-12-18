@@ -7,6 +7,7 @@ import {
 } from "@codeden/contracts";
 import { errorMessage } from "../errors";
 import { type FactoryContext, factoryNotice, pauseLoop, raiseInbox } from "./context";
+import type { CommitChecks } from "./github-port";
 import { stoppedSinceNudge } from "./idle";
 import { awaitingStart, awaitingStartNote } from "./late-start";
 import { MERGED_AFTER } from "./merge";
@@ -64,6 +65,12 @@ export async function advanceBuilding(
   // The agent writing a revert couldn't start or carry on: it starts again (`revert-start.ts`).
   if (!s && revert) return revertStartFailed(ctx, project, loop, item, "its session is gone");
   if (!s) return failItem(ctx, loop, item, "The builder session is gone", infra);
+  if (s.status === "queued" && s.workspace?.waiting) {
+    const note = `Waiting for runner capacity. ${s.workspace.waiting.reason}`;
+    if (note !== item.note)
+      ctx.store.updateItem(item.id, (i) => ({ ...i, note }), { touch: false });
+    return loop;
+  }
   if (isActiveSession(s)) return loop;
   // The runner didn't answer its start: it may have started all the same (`late-start.ts`).
   const until = awaitingStart(ctx, s);
@@ -167,6 +174,7 @@ export async function advanceWatching(
   project: Project,
   loop: FactoryLoop,
   item: FactoryItem,
+  checks?: Promise<CommitChecks>,
 ): Promise<FactoryLoop> {
   const done = (note: string | null) => {
     ctx.store.updateItem(item.id, (i) => ({
@@ -183,17 +191,28 @@ export async function advanceWatching(
     done(null);
     return item.source === "revert" ? revertLanded(ctx, project, loop, item) : loop;
   };
-  let state: Awaited<ReturnType<typeof ctx.github.commitChecks>>;
+  const age = ctx.now().getTime() - Date.parse(item.mergedAt ?? item.updatedAt);
+  let state: CommitChecks;
   try {
-    state = await ctx.github.commitChecks(project.id, item.mergeSha);
+    state = await (checks ?? ctx.github.commitChecks(project.id, item.mergeSha));
   } catch (error) {
-    ctx.store.updateItem(item.id, (i) => ({
-      ...i,
-      note: `Could not read main CI: ${errorMessage(error)}`,
-    }));
+    if (item.source === "revert") return awaitRevertCi(ctx, project, loop, item, "none", age);
+    const detail = `Could not read CI on ${baseBranchOf(project)} for ${item.mergeSha.slice(0, 7)}: ${errorMessage(error)}`;
+    if (age > ctx.ciGraceMs) {
+      raiseInbox(ctx, {
+        id: `inbox:factory-merge-ci:${item.id}`,
+        kind: "message",
+        notify: "needs_you",
+        projectId: project.id,
+        pr: item.pr,
+        title: "Check CI on the merged commit",
+        body: `${detail}. Check the run on GitHub and restore repository access.`,
+      });
+      return done(detail);
+    }
+    ctx.store.updateItem(item.id, (i) => ({ ...i, note: detail }));
     return loop;
   }
-  const age = ctx.now().getTime() - Date.parse(item.mergedAt ?? item.updatedAt);
   const timedOut = age > loop.tuning.watchTimeoutMin * 60_000;
   if (state === "success") return landed();
   // Only a green run ends a regression: a revert waits for one, and the user hears when it doesn't come.

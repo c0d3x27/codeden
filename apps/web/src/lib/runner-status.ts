@@ -1,6 +1,6 @@
 import type { RunnerConnectionStatus } from "@codeden/contracts";
 
-export type RunnerStatusTone = "done" | "waiting" | "failed";
+export type RunnerStatusTone = "waiting" | "failed";
 
 /**
  * The sidebar's one-line connection status and its tooltip. While the server waits for a
@@ -10,14 +10,13 @@ export type RunnerStatusTone = "done" | "waiting" | "failed";
 export function runnerStatusText(
   socket: string,
   runner: RunnerConnectionStatus | null,
-): { tone: RunnerStatusTone; label: string; detail: string } {
+): { tone: RunnerStatusTone; label: string; detail: string } | null {
   if (socket !== "open") return { tone: "failed", label: "Connecting…", detail: "Connecting…" };
   if (!runner) return { tone: "waiting", label: "Runner unknown", detail: "Runner unknown" };
-  const providers = runner.providers.map((p) => p.displayName).join(", ");
   const note = runner.lastError ? `\n${runner.lastError}` : "";
   switch (runner.state) {
     case "connected":
-      return { tone: "done", label: "Ready", detail: `Runner connected · ${providers}${note}` };
+      return null;
     case "starting":
       return {
         tone: "waiting",

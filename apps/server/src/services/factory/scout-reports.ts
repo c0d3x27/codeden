@@ -14,6 +14,7 @@ import {
   sameFollowUpTitle,
 } from "@codeden/contracts";
 import { badRequest, conflict } from "../errors";
+import { issueIndex } from "./backlog";
 import { TYPE_LABEL } from "./classify";
 import type { FactoryContext } from "./context";
 import { heldFollowUps, linkHeldFollowUps } from "./follow-ups-held";
@@ -292,6 +293,18 @@ export async function fileIssue(
   if (duplicate) {
     throw conflict(`Already open as "${duplicate.title}"`, "duplicate");
   }
+  const dependsOn = [...new Set(req.dependsOn)];
+  if (dependsOn.length) {
+    const index = issueIndex(ctx, projectId);
+    for (const n of dependsOn) {
+      const prerequisite = index.get(n);
+      if (!prerequisite || ["rejected", "ignored", "reverted"].includes(prerequisite.stage))
+        throw conflict(
+          `#${n} must be an existing factory issue in this project. File the prerequisite first.`,
+          "unknown_dependency",
+        );
+    }
+  }
   const areas = round.findings.filter((f) => req.findingIds?.includes(f.id)).map((f) => f.area);
   // Review follow-ups held for the scout that this issue covers: cited, or with its title.
   const covered = heldFollowUps(ctx, projectId).filter(
@@ -302,6 +315,7 @@ export async function fileIssue(
     title: req.title,
     body: [
       req.summary,
+      ...(dependsOn.length ? ["", `Depends on ${dependsOn.map((n) => `#${n}`).join(", ")}.`] : []),
       "",
       "## Acceptance criteria",
       ...req.acceptanceCriteria.map((c) => `- [ ] ${c}`),
@@ -321,6 +335,7 @@ export async function fileIssue(
     title: req.title,
     summary: req.summary,
     source: "discovery",
+    ...(dependsOn.length ? { dependsOn } : {}),
     area: areas[0] ?? null,
     acceptanceCriteria: req.acceptanceCriteria,
     stage: "backlog",

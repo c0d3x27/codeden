@@ -1,0 +1,52 @@
+/* Browser-local density is inherited by the shell and the mobile navigation. */
+:root {
+  --nav-row: 2.25rem;
+  --reading-size: 15px;
+  --thread-space: 1.25rem;
+  --page-bar: 3.5rem;
+}
+[data-density="compact"] {
+  --nav-row: 2rem;
+  --reading-size: 14px;
+  --thread-space: 0.75rem;
+  --page-bar: 3rem;
+}
+[data-density="comfortable"] {
+  --text-2xs: 0.75rem;
+  --text-3xs: 0.6875rem;
+  --text-3xs--line-height: 1rem;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-enter {
+    animation: workspace-enter 0.17s ease-out;
+  }
+  .stage-live::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent, var(--status-running), transparent);
+    animation: stage-travel 2.8s ease-in-out infinite;
+  }
+  @keyframes stage-travel {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(100%);
+    }
+  }
+  @keyframes workspace-enter {
+    from {
+      opacity: 0.55;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-ping,
+  .animate-pulse {
+    animation: none;
+  }
+}

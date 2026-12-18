@@ -50,7 +50,7 @@ async function pasteImage(page: Page) {
 
 /** Wait until no turn runs, approving anything the Fake provider asks along the way. */
 async function settle(page: Page) {
-  const approve = page.getByRole("button", { name: "Approve", exact: true });
+  const approve = page.getByRole("button", { name: "Approve once", exact: true });
   await expect(async () => {
     if (await approve.isVisible()) await approve.click();
     await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0, { timeout: 1000 });

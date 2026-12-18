@@ -7,6 +7,7 @@ import {
 } from "@codeden/contracts";
 import type { Locator, Page } from "playwright-core";
 import { CommandError } from "../errors";
+import { clearPointer, indicate } from "./agent-pointer";
 import { pngSize } from "./images";
 import type { BrowserSession } from "./session";
 
@@ -109,9 +110,10 @@ export async function click(
   const { tabId, page } = target(session, opts.tabId);
   const options = opts.button ? { button: opts.button } : {};
   return session.dialogs.race(tabId, () =>
-    withRef(page, ref, (locator) =>
-      opts.doubleClick ? locator.dblclick(options) : locator.click(options),
-    ),
+    withRef(page, ref, async (locator) => {
+      await indicate(session, tabId, locator, "click");
+      return opts.doubleClick ? locator.dblclick(options) : locator.click(options);
+    }),
   );
 }
 
@@ -136,6 +138,7 @@ export async function type(
     }
     return session.dialogs.race(tabId, async () => {
       try {
+        await indicate(session, tabId, page.locator(":focus").first(), "type");
         await page.keyboard.type(text);
         if (opts.submit) await page.keyboard.press("Enter");
       } catch (error) {
@@ -146,6 +149,7 @@ export async function type(
   }
   return session.dialogs.race(tabId, () =>
     withRef(page, ref, async (locator) => {
+      await indicate(session, tabId, locator, "type");
       await locator.fill(text);
       if (opts.submit) await locator.press("Enter");
     }),
@@ -161,6 +165,7 @@ export async function press(
   const tab = target(session, tabId);
   return session.dialogs.race(tab.tabId, async () => {
     try {
+      await indicate(session, tab.tabId, tab.page.locator(":focus").first(), "press");
       await tab.page.keyboard.press(key);
     } catch (error) {
       throw new CommandError("action_failed", `Could not press ${key}: ${String(error)}`);
@@ -207,7 +212,8 @@ export async function screenshot(
   if (path !== undefined && extname(path).toLowerCase() !== ".png") {
     throw new CommandError("invalid_path", "Screenshot path must end in .png");
   }
-  const { page } = target(session, opts.tabId);
+  const { page, tabId } = target(session, opts.tabId);
+  await clearPointer(session, tabId);
   const ref = opts.ref;
   const buffer = ref
     ? await withRef(page, ref, (locator) => locator.screenshot({ type: "png", scale: "css" }))

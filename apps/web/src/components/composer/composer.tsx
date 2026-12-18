@@ -126,6 +126,11 @@ export function Composer({
     <ComposerBox
       draftKey={draftKey}
       placeholder={placeholder}
+      dictationTarget={
+        source.kind === "session"
+          ? { sessionId: source.sessionId }
+          : { projectId: source.projectId }
+      }
       onKeyDown={onKeyDown}
       onCaret={setCaret}
       textareaRef={ref}
@@ -274,9 +279,11 @@ export const SessionComposer = memo(function SessionComposer({
       draftKey={session.id}
       source={{ kind: "session", sessionId: session.id }}
       placeholder={
-        running
-          ? "Queue a follow-up, or steer the running turn…"
-          : composerPlaceholders[session.role]
+        session.status === "waiting" && running
+          ? "Queue a follow-up while the agent waits…"
+          : running
+            ? "Queue a follow-up, or steer the running turn…"
+            : composerPlaceholders[session.role]
       }
       options={<SessionOptions session={session} running={running} />}
       running={running}

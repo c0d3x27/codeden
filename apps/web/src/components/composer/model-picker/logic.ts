@@ -1,6 +1,7 @@
 import type {
   ModelInfo,
   ModelRef,
+  ModelSpeed,
   ProviderInfo,
   ReasoningEffort,
   SetupCheck,
@@ -17,6 +18,17 @@ export interface ModelChoice {
   provider: string;
   model: string | null;
   effort: ReasoningEffort | null;
+  speed?: ModelSpeed | null;
+}
+
+export const SPEED_NAME: Record<ModelSpeed, string> = {
+  standard: "Standard",
+  fast: "Fast",
+  ultrafast: "Ultrafast",
+};
+
+export function speedLevels(provider?: ProviderInfo, model?: ModelInfo) {
+  return provider?.capabilities.modelSpeed ? (model?.speeds ?? []) : [];
 }
 
 export const EFFORT_ORDER: readonly ReasoningEffort[] = [
@@ -150,6 +162,15 @@ export function chooseModel(
     provider: provider.id,
     model: model.id,
     effort: clampEffort(levels, current.effort, model.defaultEffort),
+    ...(current.speed !== undefined
+      ? {
+          speed:
+            current.provider === provider.id &&
+            resolveModel(provider, current.model).model?.id === model.id
+              ? current.speed
+              : null,
+        }
+      : {}),
   };
 }
 
@@ -198,7 +219,7 @@ export const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.
 
 /**
  * A provider's name for a plain list such as a `<select>`, with why it can't run when it can't:
- * "Codex (not signed in)", "Gemini CLI (not installed)".
+ * "Codex (not signed in)", "Antigravity CLI (not installed)".
  */
 export function providerOptionLabel(name: string, availability: Availability): string {
   return availability.ready ? name : `${name} (${lowerFirst(availability.reason ?? "Not ready")})`;

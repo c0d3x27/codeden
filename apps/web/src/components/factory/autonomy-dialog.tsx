@@ -7,7 +7,7 @@ import {
 } from "@codeden/contracts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Check, ChevronDown, X } from "lucide-react";
+import { Check, X } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { CheckRemoteButton } from "@/components/github/remote-check";
@@ -75,6 +75,7 @@ export function AutonomyDialog({
   const queryClient = useQueryClient();
   const vision = useVision(project.id);
   const [mode, setMode] = useState<AutonomyMode>(initialMode ?? project.autonomyMode);
+  const [confirmLocal, setConfirmLocal] = useState(false);
   const [limits, setLimits] = useState<FactoryLimits>(project.factoryLimits);
   // The loop's merge-check tuning (saved with the limits).
   const status = useFactoryStatus(project.id, open);
@@ -84,6 +85,7 @@ export function AutonomyDialog({
     if (!open) return;
     setMode(initialMode ?? project.autonomyMode);
     setLimits(project.factoryLimits);
+    setConfirmLocal(false);
   }, [open, initialMode, project.autonomyMode, project.factoryLimits]);
   useEffect(() => {
     if (open && savedTuning) setTuning(tuningDraft(savedTuning));
@@ -94,7 +96,17 @@ export function AutonomyDialog({
   const github = project.kind === "github";
   const visionOk = vision.data?.exists ?? false;
   const budgetOk = hasBudget(limits);
-  const ready = !factory || (github && visionOk && budgetOk);
+  const local = status.data?.local;
+  const localReady = Boolean(
+    (local?.previewAvailable || local?.activationAvailable) && isFactoryMode(mode),
+  );
+  const needsConsent = Boolean(
+    factory &&
+      local?.activationAvailable &&
+      (!local.previewAvailable || mode !== project.autonomyMode),
+  );
+  const ready =
+    !factory || ((github || localReady) && visionOk && budgetOk && (!needsConsent || confirmLocal));
   const same = mode === project.autonomyMode;
 
   const save = useMutation({
@@ -102,10 +114,11 @@ export function AutonomyDialog({
       client.factory.setMode(project.id, {
         mode,
         ...(factory ? { limits, ...(tuning ? { tuning } : {}) } : {}),
+        ...(needsConsent && confirmLocal ? { localActivation: true as const } : {}),
       }),
     onSuccess: (res) => {
       toast.success(
-        same ? "Settings saved" : `${project.name} is now a ${MODE_LABEL[res.mode].toLowerCase()}`,
+        same ? "Settings saved" : `${project.name} switched to ${MODE_LABEL[res.mode]}`,
       );
       void queryClient.invalidateQueries({ queryKey: factoryKeys.all });
       onOpenChange(false);
@@ -117,7 +130,7 @@ export function AutonomyDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[90vh] flex-col sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Autonomy</DialogTitle>
+          <DialogTitle>Project mode</DialogTitle>
           <DialogDescription>
             How much {project.name} runs on its own. Protected areas always come back to you.
           </DialogDescription>
@@ -155,17 +168,30 @@ export function AutonomyDialog({
                 className="mt-2 grid gap-1.5 rounded-lg border border-border bg-card px-3 py-2.5"
                 data-testid="mode-requirements"
               >
-                <Requirement ok={github}>
-                  A GitHub project{" "}
-                  <span className="text-muted-foreground">
-                    {project.kind === "github"
-                      ? `(${project.github.owner}/${project.github.repo})`
-                      : "— this folder has no GitHub remote, so there are no issues or PRs to merge"}
-                  </span>
-                  {project.kind !== "github" && (
-                    <CheckRemoteButton projectId={project.id} layout="inline" className="mt-1.5" />
-                  )}
-                </Requirement>
+                {local ? (
+                  <Requirement ok={localReady}>
+                    Native local Git factory —{" "}
+                    {localReady
+                      ? "explicit local activation available"
+                      : "not available for this mode"}
+                  </Requirement>
+                ) : (
+                  <Requirement ok={github}>
+                    A GitHub project{" "}
+                    <span className="text-muted-foreground">
+                      {project.kind === "github"
+                        ? `(${project.github.owner}/${project.github.repo})`
+                        : "— this folder has no GitHub remote, so there are no issues or PRs to merge"}
+                    </span>
+                    {project.kind !== "github" && (
+                      <CheckRemoteButton
+                        projectId={project.id}
+                        layout="inline"
+                        className="mt-1.5"
+                      />
+                    )}
+                  </Requirement>
+                )}
                 <Requirement ok={visionOk}>
                   A vision file{" "}
                   <code className="font-mono text-3xs text-muted-foreground">
@@ -192,6 +218,22 @@ export function AutonomyDialog({
                   A daily budget <span className="text-muted-foreground">(below)</span>
                 </Requirement>
               </ul>
+              <p className="mt-3 text-3xs leading-relaxed text-muted-foreground">
+                {local
+                  ? "Local issues use isolated Git worktrees, an independent review and local checks. Activation requires committed vision and checks, a clean base and explicit OpenCode models. Automatic merges are opt-in and subject to local policy checks."
+                  : "Issues are classified as a bug, a feature or a docs change and each runs its own pipeline: reproduce, fix and review a bug; analyze, implement and review a feature; change the docs. Every pull request carries its test results, and screenshots for UI changes."}
+              </p>
+              {needsConsent && (
+                <label className="flex items-start gap-2 text-xs">
+                  <input
+                    type="checkbox"
+                    checked={confirmLocal}
+                    onChange={(event) => setConfirmLocal(event.target.checked)}
+                  />
+                  Enable native execution on this local repository. I understand the server checks
+                  readiness and that this is not an operating-system network sandbox.
+                </label>
+              )}
             </section>
           )}
           {factory && (
@@ -225,26 +267,5 @@ export function AutonomyDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  );
-}
-
-/** The project's mode as a button that opens the autonomy dialog. */
-export function AutonomyModeButton({ project }: { project: Project }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="flex items-center gap-1 rounded-full border border-border px-1.5 py-px hover:border-primary/40 hover:text-foreground pointer-coarse:min-h-10 pointer-coarse:px-3"
-        aria-label={`Autonomy mode: ${MODE_LABEL[project.autonomyMode]}`}
-        data-testid="autonomy-mode-button"
-      >
-        {MODE_LABEL[project.autonomyMode]}
-        {isFactoryMode(project.autonomyMode) && <span className="text-primary">· exp</span>}
-        <ChevronDown className="size-3 opacity-60" />
-      </button>
-      <AutonomyDialog project={project} open={open} onOpenChange={setOpen} />
-    </>
   );
 }

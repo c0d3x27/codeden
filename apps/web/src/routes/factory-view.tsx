@@ -1,11 +1,14 @@
 import { type FactoryStatus, isFactoryMode, type Session, type Snapshot } from "@codeden/contracts";
 import { Link } from "@tanstack/react-router";
-import { Bot, Factory, MessageSquare } from "lucide-react";
+import { Bot, Factory, Maximize2, MessageSquare, Minimize2 } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import { EmptyState } from "@/components/common/bits";
+import { LocalFactoryPanel } from "@/components/factory/local-factory-panel";
 import type { SceneChat } from "@/components/factory-view/floor/floor-scene";
 import { useChatColumn, useNow, useRoomy, useWide } from "@/components/factory-view/hooks";
 import { ItemSheet } from "@/components/factory-view/item-sheet";
+import { LocalPipelineBoard } from "@/components/factory-view/local-pipeline-board";
+import { localViewPipeline } from "@/components/factory-view/local-view";
 import { OutsideWork, outsideSessions } from "@/components/factory-view/outside-work";
 import { PipelineBoard } from "@/components/factory-view/pipeline-board";
 import { QuickChat } from "@/components/factory-view/quick-chat";
@@ -34,6 +37,11 @@ function sessionIdsOf(f: FactoryStatus): string[] {
   for (const w of [...f.backlog, ...f.inProgress, ...f.viewRecent, ...f.recent]) {
     for (const id of [w.activeSessionId, w.sessionId, w.reviewerSessionId]) if (id) ids.add(id);
   }
+  for (const a of f.local?.assignments ?? []) {
+    if (a.builderSessionId) ids.add(a.builderSessionId);
+    if (a.reviewerSessionId) ids.add(a.reviewerSessionId);
+  }
+  if (f.local?.scoutSessionId) ids.add(f.local.scoutSessionId);
   const scout = f.mode === "dark_factory" ? f.scout : null;
   if (scout?.sessionId) ids.add(scout.sessionId);
   for (const lens of scout?.lenses ?? []) ids.add(lens.sessionId);
@@ -100,12 +108,16 @@ export function FactoryViewPage({ projectId }: { projectId: string }) {
     );
   }, [sessionList, itemSessions, providers]);
   const now = useNow();
-  const pipeline = useMemo(() => (f ? viewPipeline(f, sessions, now) : null), [f, sessions, now]);
+  const pipeline = useMemo(
+    () =>
+      f ? (f.local ? localViewPipeline(f, sessions, now) : viewPipeline(f, sessions, now)) : null,
+    [f, sessions, now],
+  );
   // A dark factory's Floor has two storeys: the Workshop and the Lookout above it. Phones show
   // one at a time.
   const pm = useRoleSession("pm", projectId);
   const pmSessionId = pm?.id ?? null;
-  const dark = f?.mode === "dark_factory" && Boolean(f.scout);
+  const dark = f?.mode === "dark_factory" && Boolean(f.scout || f.local?.scout);
   const oneStorey = !useRoomy();
   const [storeyPick, setStoreyPick] = useState<StoreyFocus | null>(null);
   const storeyList = useMemo(
@@ -127,11 +139,11 @@ export function FactoryViewPage({ projectId }: { projectId: string }) {
   const floor = view.mode === "floor" && !noWebgl;
   // Floor fills the space; the chat is part of it, docked where the column would be, or opened
   // over the scene on narrower screens.
+  const [boardOnly, setBoardOnly] = useState(false);
   const scene = floor;
+  const focusing = boardOnly && !scene;
   const [sceneOverlay, setSceneOverlay] = useState(false);
-  const sceneChat: SceneChat = chatColumn
-    ? { docked: true, open: chatOpen, setOpen: setChatOpen }
-    : { docked: false, open: sceneOverlay, setOpen: setSceneOverlay };
+  const sceneChat: SceneChat = { docked: chatColumn, open: sceneOverlay, setOpen: setSceneOverlay };
   // The open card by id, so its sheet follows the card as it moves.
   const [selected, setSelected] = useState<ViewCard | null>(null);
   const current = useMemo(() => {
@@ -189,30 +201,45 @@ export function FactoryViewPage({ projectId }: { projectId: string }) {
 
   return (
     <Frame>
-      <div className="flex min-h-0 flex-1 flex-col" data-testid="factory-view">
+      <div className="workspace-enter flex min-h-0 flex-1 flex-col" data-testid="factory-view">
         <ViewHeader
           project={project}
           f={f}
           needsPerson={pipeline.needsPerson}
           failed={pipeline.failed}
           view={view}
+          boardAction={
+            !scene && (
+              <Button
+                size="sm"
+                variant={focusing ? "secondary" : "ghost"}
+                aria-pressed={focusing}
+                onClick={() => setBoardOnly(!boardOnly)}
+              >
+                {focusing ? <Minimize2 /> : <Maximize2 />}
+                {focusing ? "Exit focus" : "Focus board"}
+              </Button>
+            )
+          }
           storeys={
             floor ? (
               <StoreyTabs tabs={storeyList} focus={focus} onFocus={setStoreyPick} />
             ) : undefined
           }
         />
+        {f.stallReason && (
+          <p
+            role="status"
+            className="border-b border-status-waiting/30 bg-status-waiting/[0.06] px-4 py-2 text-xs"
+          >
+            <strong>Factory needs attention</strong> · {f.stallReason}
+          </p>
+        )}
         <div className="flex min-h-0 flex-1">
           {scene ? (
             // Floor fills the space; its dial and status board stand in for the figures, and
             // the PM chat is part of it.
-            <main
-              className={
-                wide
-                  ? "flex min-h-0 min-w-0 flex-1 flex-col p-3"
-                  : "flex min-h-0 min-w-0 flex-1 flex-col p-3 pb-16"
-              }
-            >
+            <main className="flex min-h-0 min-w-0 flex-1 flex-col">
               <FloorScene
                 f={f}
                 pipeline={pipeline}
@@ -244,12 +271,21 @@ export function FactoryViewPage({ projectId }: { projectId: string }) {
                   Factory floor needs WebGL; showing the board.
                 </p>
               )}
-              <StatsStrip f={f} />
-              <OutsideWork f={f} pipeline={pipeline} count={outside} />
-              <PipelineBoard f={f} pipeline={pipeline} now={now} onOpen={setSelected} />
+              {f.local ? (
+                <>
+                  <LocalPipelineBoard pipeline={pipeline} onOpen={setSelected} />
+                  <LocalFactoryPanel project={project} status={f} />
+                </>
+              ) : (
+                <>
+                  {!focusing && <StatsStrip f={f} />}
+                  {!focusing && <OutsideWork f={f} pipeline={pipeline} count={outside} />}
+                  <PipelineBoard f={f} pipeline={pipeline} now={now} onOpen={setSelected} />
+                </>
+              )}
             </main>
           )}
-          {chatColumn && chatOpen && !scene && (
+          {!focusing && chatColumn && chatOpen && !scene && (
             <aside
               className="flex w-[340px] shrink-0 flex-col border-l border-border bg-surface/40 2xl:w-[400px]"
               aria-label="Project manager chat"
@@ -257,12 +293,10 @@ export function FactoryViewPage({ projectId }: { projectId: string }) {
               <QuickChat projectId={projectId} onCollapse={() => setChatOpen(false)} />
             </aside>
           )}
-          {wide && !(chatColumn && (chatOpen || scene)) && (
+          {!scene && !focusing && wide && !(chatColumn && chatOpen) && (
             <button
               type="button"
-              onClick={() =>
-                scene ? setSceneOverlay(true) : chatColumn ? setChatOpen(true) : setChatSheet(true)
-              }
+              onClick={() => (chatColumn ? setChatOpen(true) : setChatSheet(true))}
               className="flex w-10 shrink-0 flex-col items-center gap-2 border-l border-border py-3 text-2xs text-muted-foreground hover:bg-muted/50 hover:text-foreground"
               aria-label="Show the PM chat"
               data-testid="factory-view-chat-show"
@@ -272,10 +306,10 @@ export function FactoryViewPage({ projectId }: { projectId: string }) {
             </button>
           )}
         </div>
-        {!wide && (
+        {!scene && !focusing && !wide && (
           <Button
             className="fixed right-4 bottom-4 z-10 rounded-full shadow-lg"
-            onClick={() => (scene ? setSceneOverlay(true) : setChatSheet(true))}
+            onClick={() => setChatSheet(true)}
             data-testid="factory-view-chat-open"
           >
             <MessageSquare /> PM chat
@@ -298,7 +332,26 @@ export function FactoryViewPage({ projectId }: { projectId: string }) {
             </SheetContent>
           </Sheet>
         )}
-        <ItemSheet projectId={projectId} card={current} onClose={() => setSelected(null)} />
+        {f.local ? (
+          <Sheet
+            open={Boolean(current?.item.localIssue)}
+            onOpenChange={(open) => !open && setSelected(null)}
+          >
+            <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-2xl">
+              <SheetTitle>Local issue #{current?.item.localIssue?.number}</SheetTitle>
+              <SheetDescription>
+                Native issue, revision, review and check evidence.
+              </SheetDescription>
+              <LocalFactoryPanel
+                project={project}
+                status={f}
+                focusIssueNumber={current?.item.localIssue?.number}
+              />
+            </SheetContent>
+          </Sheet>
+        ) : (
+          <ItemSheet projectId={projectId} card={current} onClose={() => setSelected(null)} />
+        )}
       </div>
     </Frame>
   );

@@ -114,8 +114,8 @@ describe("Codex turn policy", () => {
 });
 
 describe("Codex autonomy changes", () => {
-  it("carries the new approval and sandbox policy on the next turn/start", async () => {
-    const { log, session, turn, turnStarts } = await loggedSession();
+  it("carries the new speed, approval and sandbox policy on the next turn/start", async () => {
+    const { log, session, turn, turnStarts } = await loggedSession({ speed: "fast" });
     const start = requests(log).find((r) => r.method === "thread/start");
     expect(start?.params).toMatchObject({
       approvalPolicy: "on-request",
@@ -126,12 +126,20 @@ describe("Codex autonomy changes", () => {
 
     await turn("first");
     await session.setAutonomy("full");
+    await session.configure({ speed: "standard" });
     await turn("second");
+    await session.configure({ speed: null });
     await turn("third");
     await session.setAutonomy("supervised");
     await turn("fourth");
 
     const turns = turnStarts();
+    expect(turns.map((t) => t.params.serviceTierForTurn)).toEqual([
+      "priority",
+      "default",
+      undefined,
+      undefined,
+    ]);
     expect(turns.map((t) => t.params.approvalPolicy)).toEqual([
       "on-request",
       "on-request",

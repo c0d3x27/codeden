@@ -9,19 +9,28 @@ const MODELS: ModelInfo[] = [
   { id: "tiny", label: "Tiny", hint: "Fastest, lower accuracy, many languages", bytes: 32_152_673 },
   { id: "base.en", label: "Base (English)", hint: "Fast, good accuracy", bytes: 59_721_011 },
   { id: "base", label: "Base", hint: "Fast, good accuracy, many languages", bytes: 59_707_625 },
-  { id: "small.en", label: "Small (English)", hint: "Slower, best accuracy", bytes: 190_098_681 },
+  { id: "small.en", label: "Small (English)", hint: "Slower, better accuracy", bytes: 190_098_681 },
   {
     id: "small",
     label: "Small",
-    hint: "Slower, best accuracy, many languages",
+    hint: "Slower, better accuracy, many languages",
     bytes: 190_085_487,
+  },
+  {
+    id: "large-v3-turbo",
+    label: "Large v3 Turbo",
+    hint: "Most accurate, many languages; needs a graphics card",
+    bytes: 574_041_195,
   },
 ].map((m) => ({
   ...m,
   id: m.id as WhisperModelId,
   englishOnly: m.id.endsWith(".en"),
-  recommended: m.id === "base.en",
+  recommended: m.id === "large-v3-turbo",
 }));
+
+/** What the mock's check "measures" for an installed model, in milliseconds. */
+const TEST_MS: Partial<Record<WhisperModelId, number>> = { "large-v3-turbo": 60 };
 
 const RUNTIME_BYTES = 1_205_460;
 
@@ -56,6 +65,15 @@ export function mockLocalStt(stepMs = 200) {
         totalBytes: bytes,
         sizeOnDisk: installed ? bytes : null,
         error: null,
+        checking: false,
+        performance: installed
+          ? {
+              processor: "gpu" as const,
+              device: "Example GPU",
+              reason: null,
+              testMs: TEST_MS[m.id] ?? 15,
+            }
+          : null,
       };
     }),
     location: "~/.codeden/models/whisper",

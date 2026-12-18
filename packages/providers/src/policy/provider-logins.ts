@@ -9,11 +9,12 @@ import { type SimpleCommand, wordPaths } from "./shell";
 import { WILDCARD, wildcardPattern } from "./wildcard";
 
 /**
- * The agent CLIs' own logins (§11.2, §15): Claude Code's, Codex's, Gemini CLI's, OpenCode's,
+ * The agent CLIs' own logins (§11.2, §15): Claude Code's, Codex's, Antigravity CLI's, Gemini CLI's, OpenCode's,
  * Cursor CLI's and the GitHub CLI's OAuth tokens and keys, kept as plain files in the user's
  * home. An agent that reads or copies one can take over the account, so reading, copying,
  * moving, archiving or searching one (or the folder that holds it) asks at every level, Full
- * included. Writing one already asks as a write outside the worktree. Their settings (Codex's
+ * included. Writing or deleting one, or anything in their folders, asks at every level too
+ * (`outsideGuards`, Unrestricted included). Their settings (Codex's
  * `config.toml`, Claude's `settings.json`, ...) stay readable.
  *
  * Names alone are in `./login-names` (what `isSecretPath` knows). Here the session's home and
@@ -73,6 +74,8 @@ export function providerLoginFolders(ctx: PathContext): string[] {
     ...under("CODEX_HOME"),
     ...under("CLAUDE_CONFIG_DIR"),
     ...under("GEMINI_CLI_HOME", ".gemini"),
+    p.join(home, ".gemini", "antigravity-cli"),
+    p.join(home, ".gemini", "config"),
     ...under("XDG_DATA_HOME", "opencode"),
     ...under("GH_CONFIG_DIR"),
     ...under("XDG_CONFIG_HOME", "gh"),
@@ -158,7 +161,7 @@ function wildcardReaches(abs: string, folders: string[], ctx: PathContext): bool
 
 /**
  * Commands that move into, create or delete a folder or file: none reads what is in it. Deleting
- * a login asks as a delete outside the worktree, at every level.
+ * a login asks at every level as a delete outside the worktree (`outsideGuards`).
  */
 const NO_READ = new Set([
   "cd",

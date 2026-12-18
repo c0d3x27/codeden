@@ -4,7 +4,7 @@ import { type PathContext, resolveAgainst } from "./paths";
 import type { SimpleCommand } from "./shell";
 
 /**
- * Agents' own permission files (§11.2). Cursor and Gemini CLI run what their allow-lists permit
+ * Agents' own permission files (§11.2). Cursor, Antigravity CLI and Gemini CLI run what their allow-lists permit
  * without asking, so CodeDen never sees those calls. An agent that writes one (`echo … >
  * .cursor/cli.json`) would turn CodeDen's approvals off for itself and, once the file is merged,
  * for every later session in the project. So writing one asks at every level, Full included,
@@ -12,7 +12,7 @@ import type { SimpleCommand } from "./shell";
  * configuration.
  */
 
-type Owner = "Cursor" | "Gemini CLI";
+type Owner = "Cursor" | "Antigravity CLI" | "Gemini CLI";
 
 /** A path that holds an agent's permissions: one of its files, or a folder that holds them. */
 export interface PermissionPath {
@@ -25,7 +25,8 @@ export interface PermissionPath {
  * What `target` is to an agent's permissions, compared in any case:
  * - Cursor: `.cursor/cli.json` (a project's), `cli-config.json` in `.cursor` or a `cursor`
  *   config folder (the user's);
- * - Gemini CLI: `settings.json` and `trustedFolders.json` in `.gemini` (a project's or the
+ * - Antigravity CLI: its settings and shared or workspace hook and MCP configuration;
+ * - Legacy Gemini CLI: `settings.json` and `trustedFolders.json` in `.gemini` (a project's or the
  *   user's), the system `settings.json` and `system-defaults.json` in `gemini-cli`, and any
  *   policy file in `.gemini/policies` or `gemini-cli/policies`;
  * - the `.cursor` and `.gemini` folders themselves.
@@ -43,6 +44,17 @@ export function agentPermissionPath(target: string, ctx: PathContext): Permissio
     return file("Cursor");
   }
   if (parent === "cursor" && base === "cli-config.json") return file("Cursor");
+  const agyConfig =
+    parent === ".agents" ||
+    (parts.at(-3) === ".gemini" && (parent === "config" || parent === "antigravity-cli"));
+  if (agyConfig && /^(settings|config|hooks|mcp_config)\.json$/.test(base))
+    return file("Antigravity CLI");
+  if (
+    base === ".agents" ||
+    (parent === ".gemini" && (base === "antigravity-cli" || base === "config"))
+  ) {
+    return { owner: "Antigravity CLI", folder: true };
+  }
   if (parent === ".gemini" && (base === "settings.json" || base === "trustedfolders.json")) {
     return file("Gemini CLI");
   }
@@ -78,6 +90,8 @@ export function agentPermissionsWrite(
 }
 
 /** A permission file named in code (`'.cursor/cli.json'`, `".gemini\\settings.json"`). */
+const AGY_CONFIG =
+  /(?:\.agents|\.gemini[\\/]+(?:antigravity-cli|config))[\\/]+(?:settings|config|hooks|mcp_config)\.json/i;
 const MENTION =
   /\.(cursor)[\\/]+cli(-config)?\.json|\.(gemini)[\\/]+(settings\.json|trustedfolders\.json|policies)/i;
 
@@ -95,6 +109,8 @@ export function agentPermissionsCommand(
   return commandWrite(cmd, {
     write: (path) => agentPermissionsWrite(path, ctx),
     mention: (code) => {
+      const agy = AGY_CONFIG.exec(code);
+      if (agy) return agentPermissionsRisk("Antigravity CLI", agy[0]);
       const named = MENTION.exec(code);
       return named ? agentPermissionsRisk(named[1] ? "Cursor" : "Gemini CLI", named[0]) : undefined;
     },

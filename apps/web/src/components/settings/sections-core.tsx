@@ -1,17 +1,17 @@
 import { MAX_ATTACHMENT_LIMIT_MB, type Role } from "@codeden/contracts";
-import { ProviderMark } from "@/components/common/bits";
 import { NumberField } from "@/components/common/number-field";
 import { PickerFooterChoice } from "@/components/composer/model-picker/footer";
-import { providerAvailability } from "@/components/composer/model-picker/logic";
 import { ModelPicker } from "@/components/composer/model-picker/model-picker";
 import { KillSwitchButton } from "@/components/factory/kill-switch";
-import { AUTONOMY } from "@/components/thread/autonomy";
+import { AUTONOMY, AUTONOMY_LEVELS } from "@/components/thread/autonomy";
+import { useUnrestrictedConfirm } from "@/components/thread/unrestricted-confirm";
 import { Switch } from "@/components/ui/switch";
-import { useSetupStatus, useSnapshotData } from "@/lib/queries";
+import { useSnapshotData } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import { useLayoutStore } from "@/stores/layout";
 import { type ThemePreference, useThemeStore } from "@/stores/theme";
 import { AgentEnvironmentSettings } from "./agent-environment";
+import { CliUpdates } from "./cli-updates";
 import { CustomModelSettings } from "./custom-models";
 import { ModelVisibilitySettings } from "./model-visibility";
 import { ProviderHistorySettings } from "./provider-history";
@@ -23,6 +23,8 @@ export function GeneralSettings() {
   const { settings, update } = useSettings();
   const preference = useThemeStore((s) => s.preference);
   const setPreference = useThemeStore((s) => s.setPreference);
+  const density = useLayoutStore((s) => s.density);
+  const setDensity = useLayoutStore((s) => s.setDensity);
   const systemUsage = useLayoutStore((s) => s.systemUsageVisible);
   const setSystemUsage = useLayoutStore((s) => s.setSystemUsageVisible);
   return (
@@ -39,6 +41,16 @@ export function GeneralSettings() {
               { value: "dark", label: "Dark" },
               { value: "light", label: "Light" },
               { value: "system", label: "System" },
+            ]}
+          />
+        </SettingRow>
+        <SettingRow label="Display density" help="Spacing and text size on this device.">
+          <Segmented<typeof density>
+            value={density}
+            onChange={setDensity}
+            options={[
+              { value: "comfortable", label: "Comfortable" },
+              { value: "compact", label: "Compact" },
             ]}
           />
         </SettingRow>
@@ -136,36 +148,6 @@ export function GeneralSettings() {
         </SettingRow>
         <UpdateModeSetting />
       </SettingsSection>
-      <SettingsSection
-        title="Worktrees"
-        description="Each session's own copy of your project, and when to tidy them up."
-        hint="Archiving a session removes its worktree unless it has uncommitted changes. Branches and checkpoints are kept, and a cleaned-up worktree is recreated when you message the session again."
-      >
-        <SettingRow
-          label="Clean up inactive worktrees"
-          help="Skips sessions with an open pull request and worktrees with uncommitted changes."
-        >
-          <Switch
-            checked={settings.worktrees.cleanup}
-            onCheckedChange={(v) => update({ worktrees: { cleanup: v } })}
-          />
-        </SettingRow>
-        <SettingRow label="Inactive for" help="Days without activity before cleanup.">
-          <div className="flex items-baseline gap-2 text-xs text-muted-foreground">
-            <NumberField
-              min={1}
-              max={365}
-              aria-label="Days before cleanup"
-              disabled={!settings.worktrees.cleanup}
-              value={settings.worktrees.afterDays}
-              onChange={(afterDays) => update({ worktrees: { afterDays } })}
-              wrapperClassName="w-20"
-              className="h-8 text-xs"
-            />
-            days
-          </div>
-        </SettingRow>
-      </SettingsSection>
     </>
   );
 }
@@ -179,60 +161,11 @@ const roles: { role: Role; label: string; help: string }[] = [
 export function ProviderSettings() {
   const { settings, update } = useSettings();
   const providers = useSnapshotData((s) => s.runner.providers, []);
-  const { disabled } = settings.providers;
-  // The same checks as the setup checklist, so the two screens never disagree.
-  const checks = useSetupStatus({ staleTime: 60_000 }).data?.checks;
   return (
     <>
-      <SettingsSection
-        title="Installed providers"
-        description="Detected on this machine and reused with their own logins. Turn one off and CodeDen never picks it for new work; sessions already on it keep working."
-      >
-        {providers.map((p) => {
-          const availability = providerAvailability(p.id, checks);
-          const off = disabled.includes(p.id);
-          return (
-            <SettingRow
-              key={p.id}
-              label={p.displayName}
-              help={
-                off
-                  ? "Turned off: not offered for new sessions, Auto or the factory."
-                  : availability.ready
-                    ? `${p.models.length} models · ${Object.entries(p.capabilities).filter(([, v]) => v).length} capabilities`
-                    : (availability.detail ?? undefined)
-              }
-            >
-              <div className="flex items-center gap-2">
-                <ProviderMark provider={p.id} className="size-5" />
-                <span
-                  className={cn(
-                    "rounded-full px-2 py-0.5 text-2xs",
-                    off
-                      ? "bg-muted text-muted-foreground"
-                      : availability.ready
-                        ? "bg-status-done/12 text-status-done"
-                        : "bg-status-waiting/12 text-status-waiting",
-                  )}
-                >
-                  {off ? "Off" : availability.ready ? "Ready" : availability.reason}
-                </span>
-                <Switch
-                  checked={!off}
-                  aria-label={`Use ${p.displayName}`}
-                  onCheckedChange={(on) =>
-                    update({
-                      providers: {
-                        disabled: on ? disabled.filter((id) => id !== p.id) : [...disabled, p.id],
-                      },
-                    })
-                  }
-                />
-              </div>
-            </SettingRow>
-          );
-        })}
-      </SettingsSection>
+      <div id="cli-updates" className="scroll-mt-4">
+        <CliUpdates />
+      </div>
       <SettingsSection
         title="Defaults per role"
         description="Each role can run on any provider. Changing the provider of the orchestrator or of project managers starts a fresh conversation for them on their next message."
@@ -250,7 +183,12 @@ export function ProviderSettings() {
                   value={
                     auto
                       ? null
-                      : { provider: current.provider, model: current.model, effort: current.effort }
+                      : {
+                          provider: current.provider,
+                          model: current.model,
+                          effort: current.effort,
+                          speed: current.speed ?? null,
+                        }
                   }
                   onChange={(next) => update({ providers: { [role]: next } })}
                   footer={(close) => (
@@ -258,7 +196,9 @@ export function ProviderSettings() {
                       active={auto}
                       onClick={() => {
                         update({
-                          providers: { [role]: { provider: "auto", model: null, effort: null } },
+                          providers: {
+                            [role]: { provider: "auto", model: null, effort: null, speed: null },
+                          },
                         });
                         close();
                       }}
@@ -290,28 +230,35 @@ export function ProviderSettings() {
 
 export function AutonomySettings() {
   const { settings, update } = useSettings();
+  const { choose, dialog } = useUnrestrictedConfirm(settings.autonomy.default, (level) =>
+    update({ autonomy: { default: level } }),
+  );
   return (
     <SettingsSection
       title="Default permissions"
-      description="From Read-only to Full, mapped onto each provider's native enforcement. Override per project, per session and per automation."
+      description="From Read-only to Unrestricted, mapped onto each provider's native enforcement. Override per project, per session and per automation."
     >
       <div className="grid gap-2 p-3">
-        {(Object.keys(AUTONOMY) as (keyof typeof AUTONOMY)[]).map((level) => {
+        {AUTONOMY_LEVELS.map((level) => {
           const a = AUTONOMY[level];
           const active = settings.autonomy.default === level;
+          const danger = level === "unrestricted";
           return (
             <button
               key={level}
               type="button"
-              onClick={() => update({ autonomy: { default: level } })}
+              onClick={() => choose(level)}
               className={cn(
                 "flex items-start gap-3 rounded-lg border p-3 text-left transition-colors",
                 active ? "border-primary/50 bg-primary/[0.06]" : "border-border hover:bg-accent/40",
+                active && danger && "border-destructive/60 bg-destructive/[0.06]",
               )}
             >
               <a.icon className={cn("mt-0.5 size-4", a.tone)} />
               <span>
-                <span className="block text-[13.5px] font-medium">
+                <span
+                  className={cn("block text-[13.5px] font-medium", danger && "text-destructive")}
+                >
                   {a.label}
                   {level === "auto" && (
                     <span className="ml-2 text-2xs font-normal text-muted-foreground">
@@ -325,6 +272,7 @@ export function AutonomySettings() {
           );
         })}
       </div>
+      {dialog}
       <SettingRow
         label="Risky actions"
         help="Writes outside the worktree, force pushes, deleting branches, global installs, unlisted network hosts and secrets access always go to your inbox in Auto."
@@ -367,17 +315,24 @@ export function UtilitySettings() {
                 : {
                     provider: settings.utilityModel.provider,
                     model: settings.utilityModel.model,
+                    speed: settings.utilityModel.speed ?? null,
                     effort: null,
                   }
             }
             onChange={(next) =>
-              update({ utilityModel: { provider: next.provider, model: next.model } })
+              update({
+                utilityModel: {
+                  provider: next.provider,
+                  model: next.model,
+                  speed: next.speed ?? null,
+                },
+              })
             }
             footer={(close) => (
               <PickerFooterChoice
                 active={utilityAuto}
                 onClick={() => {
-                  update({ utilityModel: { provider: "auto", model: null } });
+                  update({ utilityModel: { provider: "auto", model: null, speed: null } });
                   close();
                 }}
               >
@@ -386,6 +341,15 @@ export function UtilitySettings() {
             )}
           />
         </div>
+      </SettingRow>
+      <SettingRow
+        label="Fall back to other providers"
+        help="Off: utility jobs use only an explicitly selected provider and model. If unavailable, the job is skipped."
+      >
+        <Switch
+          checked={settings.utilityModel.allowFallback}
+          onCheckedChange={(v) => update({ utilityModel: { allowFallback: v } })}
+        />
       </SettingRow>
       {jobs.map(([key, label, help]) => (
         <SettingRow key={key} label={label} help={help}>

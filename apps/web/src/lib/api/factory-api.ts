@@ -9,8 +9,10 @@ import {
   type FactoryLesson,
   FactoryLessonResponse,
   FactoryLoop,
+  FactoryPreview,
   type FactoryRetryOptions,
   FactoryScorecard,
+  FactoryScreenshots,
   type FactorySetTypeRequest,
   type FactorySpecDecisionRequest,
   type FactorySpotCheckRequestInit,
@@ -20,6 +22,22 @@ import {
   type KillSwitchMode,
   type KillSwitchRequestInit,
   KillSwitchResponse,
+  type LocalChangeRevision,
+  type LocalCheckRecoveryRequest,
+  LocalCheckRun,
+  LocalIssue,
+  LocalIssueComment,
+  type LocalIssueDraft,
+  type LocalIssuePatch,
+  LocalIssueReplacement,
+  type LocalIssueReplacementRequest,
+  LocalMergeCompletion,
+  type LocalMergeRecoveryRequest,
+  type LocalReviewRetryRequest,
+  LocalReviewRetryResponse,
+  type LocalVisionCommitRequest,
+  LocalVisionStatus,
+  type PreviewAction,
   type ScorecardDays,
   type SetAutonomyModeRequestInit,
   SetAutonomyModeResponse,
@@ -35,8 +53,30 @@ import type { Fetcher } from "./http";
  */
 export interface FactoryApi {
   status(projectId: string): Promise<FactoryStatus>;
+  createLocalIssue(projectId: string, draft: LocalIssueDraft): Promise<LocalIssue>;
+  updateLocalIssue(projectId: string, number: number, patch: LocalIssuePatch): Promise<LocalIssue>;
+  replaceLocalIssue(
+    projectId: string,
+    number: number,
+    request: LocalIssueReplacementRequest,
+  ): Promise<LocalIssueReplacement>;
+  localIssueComments(projectId: string, number: number): Promise<LocalIssueComment[]>;
+  commentLocalIssue(projectId: string, number: number, body: string): Promise<LocalIssueComment>;
+  mergeLocalChange(projectId: string, revision: LocalChangeRevision): Promise<LocalMergeCompletion>;
+  reconcileLocalMerge(
+    projectId: string,
+    request: LocalMergeRecoveryRequest,
+  ): Promise<LocalMergeCompletion>;
+  recoverLocalCheck(projectId: string, request: LocalCheckRecoveryRequest): Promise<LocalCheckRun>;
+  retryLocalReview(
+    projectId: string,
+    request: LocalReviewRetryRequest,
+  ): Promise<LocalReviewRetryResponse>;
+  preview(projectId: string, action?: PreviewAction): Promise<FactoryPreview>;
   /** One work item with what it cost so far. */
   item(projectId: string, itemId: string): Promise<FactoryItemResponse>;
+  /** Recent browser captures for the factory floor. */
+  screenshots(projectId: string): Promise<FactoryScreenshots>;
   /**
    * The scorecard: first-pass merges, revise rounds, reverts, cost and time to merge by builder
    * and reviewer (provider and model) over the work that finished in the last `days`.
@@ -55,6 +95,11 @@ export interface FactoryApi {
   /** The vision; the template with `exists: false` when the file is missing. */
   vision(projectId: string): Promise<VisionResponse>;
   saveVision(projectId: string, contents: string): Promise<VisionResponse>;
+  localVisionStatus(projectId: string): Promise<LocalVisionStatus>;
+  commitLocalVision(
+    projectId: string,
+    request: LocalVisionCommitRequest,
+  ): Promise<LocalVisionStatus>;
   /**
    * The project's kill switch, or every project's with `"global"`. On stops now by default;
    * `mode: "drain"` (a project's only) finishes the work in flight, then stops, optionally within
@@ -147,9 +192,38 @@ export function httpFactoryApi(http: Fetcher): FactoryApi {
   const p = (id: string) => `/projects/${enc(id)}`;
   const item = (v: unknown) => FactoryItemResponse.parse(v).item;
   return {
+    preview: (id, action) =>
+      action
+        ? post(`${p(id)}/factory/preview`, action, (v) => FactoryPreview.parse(v))
+        : get(`${p(id)}/factory/preview`, (v) => FactoryPreview.parse(v)),
     status: (id) => get(`${p(id)}/factory`, (v) => FactoryStatus.parse(v)),
+    createLocalIssue: (id, draft) =>
+      post(`${p(id)}/local-forge/issues`, draft, (v) => LocalIssue.parse(v)),
+    updateLocalIssue: (id, number, patch) =>
+      call("PATCH", `${p(id)}/local-forge/issues/${number}`, patch, (v) => LocalIssue.parse(v)),
+    replaceLocalIssue: (id, number, request) =>
+      post(`${p(id)}/local-forge/issues/${number}/replace`, request, (v) =>
+        LocalIssueReplacement.parse(v),
+      ),
+    localIssueComments: (id, number) =>
+      get(`${p(id)}/local-forge/issues/${number}/comments`, (v) =>
+        LocalIssueComment.array().parse(v),
+      ),
+    commentLocalIssue: (id, number, body) =>
+      post(`${p(id)}/local-forge/issues/${number}/comments`, { body }, (v) =>
+        LocalIssueComment.parse(v),
+      ),
+    mergeLocalChange: (id, revision) =>
+      post(`${p(id)}/local-forge/merge`, revision, (v) => LocalMergeCompletion.parse(v)),
+    reconcileLocalMerge: (id, request) =>
+      post(`${p(id)}/local-forge/reconcile-merge`, request, (v) => LocalMergeCompletion.parse(v)),
+    recoverLocalCheck: (id, request) =>
+      post(`${p(id)}/local-forge/recover-check`, request, (v) => LocalCheckRun.parse(v)),
+    retryLocalReview: (id, request) =>
+      post(`${p(id)}/local-forge/retry-review`, request, (v) => LocalReviewRetryResponse.parse(v)),
     item: (id, itemId) =>
       get(`${p(id)}/factory/items/${enc(itemId)}`, (v) => FactoryItemResponse.parse(v)),
+    screenshots: (id) => get(`${p(id)}/factory/screenshots`, (v) => FactoryScreenshots.parse(v)),
     scorecard: (id, days) =>
       get(`${p(id)}/factory/scorecard?days=${days}`, (v) => FactoryScorecard.parse(v)),
     stepTimes: (id, range) =>
@@ -161,6 +235,10 @@ export function httpFactoryApi(http: Fetcher): FactoryApi {
     vision: (id) => get(`${p(id)}/vision`, (v) => VisionResponse.parse(v)),
     saveVision: (id, contents) =>
       call("PUT", `${p(id)}/vision`, { contents }, (v) => VisionResponse.parse(v)),
+    localVisionStatus: (id) =>
+      get(`${p(id)}/local-forge/vision`, (v) => LocalVisionStatus.parse(v)),
+    commitLocalVision: (id, request) =>
+      post(`${p(id)}/local-forge/vision/commit`, request, (v) => LocalVisionStatus.parse(v)),
     killSwitch: (scope, on, opts = {}) =>
       post(
         scope === "global" ? "/factory/kill-switch" : `${p(scope.projectId)}/kill-switch`,

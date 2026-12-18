@@ -44,11 +44,24 @@ export const RunnerRecordState = z.enum([
 ]);
 export type RunnerRecordState = z.infer<typeof RunnerRecordState>;
 
+/** A private Box is bound to a single repo, provider and trust group for life.
+ * Only a verified return clears sessionId. A held slot cannot be allocated. */
+export const RunnerPool = z.object({
+  purpose: z.enum(["personal", "factory"]),
+  provider: Id,
+  repository: z.string().min(1),
+  identity: z.enum(["subscription", "delegated"]),
+  phase: z.enum(["leased", "ready", "held"]),
+  since: Timestamp,
+});
+export type RunnerPool = z.infer<typeof RunnerPool>;
+
 /** One runner the server knows about (a `runners` row). */
 export const RunnerRecord = z.object({
   /** CodeDen's id for this runner; `HOME_RUNNER_ID` for the home runner. */
   id: Id,
   backend: RunnerBackendId,
+  pool: RunnerPool.optional(),
   /** The home runner: provider detection, utility jobs, the orchestrator and PMs use it. */
   home: z.boolean(),
   /**

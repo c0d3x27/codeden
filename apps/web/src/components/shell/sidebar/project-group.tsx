@@ -1,7 +1,7 @@
 import type { Project, Session } from "@codeden/contracts";
 import type { DraggableAttributes, DraggableSyntheticListeners } from "@dnd-kit/core";
 import { Link } from "@tanstack/react-router";
-import { Archive, Bot, ChevronRight, GripVertical, House, Plus } from "lucide-react";
+import { Archive, Bot, Brain, ChevronRight, GripVertical, House, Plus } from "lucide-react";
 import { type CSSProperties, useState } from "react";
 import { StatusDot } from "@/components/common/status-dot";
 import { statusTone } from "@/lib/format";
@@ -125,6 +125,7 @@ export function ProjectGroup({
             onClick={() => toggle(project.id)}
             className="flex min-w-0 flex-1 items-center gap-2 text-left outline-none"
             aria-expanded={open}
+            title={project.name}
           >
             <ChevronRight
               className={cn(
@@ -146,7 +147,7 @@ export function ProjectGroup({
           {/* Actions never start a drag; the row around them does. */}
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="flex items-center opacity-0 transition-opacity group-hover/head:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100 touch:opacity-100"
+            className="flex max-w-0 items-center overflow-clip group-hover/head:max-w-none focus-within:max-w-none has-[[data-state=open]]:max-w-none touch:max-w-none"
           >
             <Link
               to="/projects/$projectId"
@@ -191,6 +192,15 @@ export function ProjectGroup({
             <Bot className="size-3.5 shrink-0 text-primary/80" />
             <span className="flex-1 truncate">Project manager</span>
             {pm && <StatusDot status={pm.status} />}
+          </NavRow>
+          <NavRow
+            href={`/projects/${project.id}/memory`}
+            link={{ to: "/projects/$projectId/memory", params: { projectId: project.id } }}
+            className={cn(childRow, "h-7 text-xs text-muted-foreground")}
+            title="Instruction files agents read in this project (AGENTS.md, CLAUDE.md, …)"
+          >
+            <Brain className="size-3.5 shrink-0" />
+            <span className="flex-1 truncate">Memory</span>
           </NavRow>
           {visible.map((s) => (
             <SessionRow key={s.id} session={s} />

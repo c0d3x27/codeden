@@ -173,6 +173,13 @@ export class RoleSessions {
    */
   private retirement(session: Session): Replacement | null {
     if (isActiveSession(session) || this.deps.sessions.isDelivering(session.id)) return null;
+    const required = this.deps.settings.get().worktrees.remoteOnly;
+    if (
+      required !== "off" &&
+      session.workspace?.backend !== required &&
+      !session.workspace?.waiting
+    )
+      return MOVED;
     if (this.moveTarget(session) !== null) return MOVED;
     const fallback = this.deps.repo.find(session.id)?.startMeta?.fallback;
     if (!fallback || !this.deps.runner.isConnected()) return null;

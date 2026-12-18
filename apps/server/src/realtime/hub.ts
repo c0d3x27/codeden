@@ -145,6 +145,11 @@ export class WsHub {
     for (const client of this.clients) send(client.ws, { type: "update", update });
   }
 
+  /** Tell every client an agent started or stopped driving a session's browser (§12.2). */
+  broadcastBrowser(sessionId: string, acting: boolean): void {
+    for (const client of this.clients) send(client.ws, { type: "browser", sessionId, acting });
+  }
+
   close(): void {
     this.unsubscribe();
     for (const client of this.clients) {
@@ -214,7 +219,17 @@ export class WsHub {
   }
 
   private onEvents(events: RawEventEnvelope[]): void {
+    const purged = events.flatMap((e) => {
+      if (e.type !== "project.purge.updated") return [];
+      const record = (e.payload as { purge: { state: string; sessionIds: string[] } }).purge;
+      return record.state === "complete" ? record.sessionIds : [];
+    });
     for (const client of this.clients) {
+      if (purged.length) {
+        const ids = new Set(purged);
+        client.pending = client.pending.filter((e) => !e.sessionId || !ids.has(e.sessionId));
+        for (const id of ids) client.watches.delete(id);
+      }
       let schedule = false;
       const lastSent = client.lastSent;
       if (lastSent !== undefined) {

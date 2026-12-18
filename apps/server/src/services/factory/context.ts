@@ -51,6 +51,7 @@ export interface FactoryContext {
   notify: (draft: NoticeDraft, wake?: boolean) => void;
   settings: SettingsStore;
   exec: Exec;
+  runnerAudit?: import("./runner-audit").RunnerAudit;
   /** One call to the utility model (the "Identify type" step); null when none answered. */
   complete: (job: string, system: string, prompt: string) => Promise<string | null>;
   /**
@@ -82,6 +83,8 @@ export interface FactoryContext {
    * before "no checks" counts as never started (default 10 minutes).
    */
   ciGraceMs: number;
+  recheckSoon?: (projectId: string) => void;
+  onMerged?: (projectId: string, number: number, files: readonly string[]) => void;
   log?: (message: string) => void;
 }
 

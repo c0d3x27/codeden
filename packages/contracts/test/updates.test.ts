@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   AppPointer,
+  CliUpdateRequest,
+  CliUpdateStatus,
   compareVersions,
   defaultSettings,
   isNewerVersion,
@@ -34,6 +36,27 @@ const sampleUpdateStatus: UpdateStatus = {
 };
 
 describe("update check", () => {
+  it("round-trips provider updates and refuses arbitrary tools or commands", () => {
+    const request = {
+      id: "codex",
+      current: "0.160.1",
+      executablePath: "/opt/bin/codex",
+      latest: "0.177.4",
+    };
+    const tool = {
+      ...request,
+      label: "Codex",
+      updateAvailable: true,
+      command: "codex update",
+      error: null,
+    };
+    const status = { enabled: true, checkedAt: "2026-12-13T00:00:00Z", tools: [tool] };
+    expect(CliUpdateStatus.parse(JSON.parse(JSON.stringify(status)))).toEqual(status);
+    expect(CliUpdateRequest.parse(JSON.parse(JSON.stringify(request)))).toEqual(request);
+    expect(CliUpdateRequest.safeParse({ ...request, id: "bash" }).success).toBe(false);
+    expect(CliUpdateRequest.safeParse({ ...request, command: "anything" }).success).toBe(false);
+  });
+
   it("compares versions", () => {
     expect(isNewerVersion("0.2.0", "0.1.0")).toBe(true);
     expect(isNewerVersion("0.1.10", "0.1.9")).toBe(true);

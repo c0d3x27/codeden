@@ -3,7 +3,7 @@ import { errorMessage } from "../errors";
 import { failedChecks, notAuthorFixable } from "./checks";
 import { type FactoryContext, factoryNotice } from "./context";
 import { stopBeforeAgentTurn } from "./item-budget";
-import { failItem, markStuck } from "./outcomes";
+import { failItem } from "./outcomes";
 import { prGone } from "./pr-gone";
 import { fixPrompt, tooLargePrompt } from "./prompts";
 import { MERGE_QUEUED } from "./queue";
@@ -14,8 +14,7 @@ import { revertBlocked } from "./revert-blocked";
 /**
  * Failed merge checks (§10.1, Review and revise): a revise round when one is allowed, the
  * PM's call when the work is too large, otherwise the item fails. CI that never started is no
- * code problem: it is stuck when CI can never run on the repository, and an infrastructure
- * failure (recovered by itself) otherwise.
+ * code problem: a confirmed workflow that failed to start gets bounded infrastructure retries.
  */
 
 /** Fail the review check with `reason`, then handle it like any failed check. */
@@ -127,27 +126,13 @@ export async function handleFailure(
   return next;
 }
 
-/**
- * CI never started on the PR's head. With GitHub Actions off (or no active workflow) it never
- * will: the item is stuck and goes to the user. Otherwise it was a hiccup on GitHub's side: an
- * infrastructure failure the loop recovers by itself, starting CI again.
- */
+/** Verified workflow with no result. The recovery budget limits retries. */
 async function ciNeverStarted(
   ctx: FactoryContext,
   loop: FactoryLoop,
   item: FactoryItem,
 ): Promise<FactoryLoop> {
   const detail = item.checks.find((c) => c.name === "ci")?.detail ?? "CI never started";
-  const actions = await ctx.github.actionsAvailable(item.projectId).catch(() => null);
-  if (actions === false) {
-    return markStuck(
-      ctx,
-      loop,
-      item,
-      `CI can never run on this repository: GitHub Actions are turned off, or no workflow is active (${detail})`,
-      'Turn GitHub Actions (or the workflow) on and retry the item, or turn off "Require CI" in the factory settings.',
-    );
-  }
   return failItem(ctx, loop, item, `ci: ${detail}`, { kind: "infrastructure" });
 }
 

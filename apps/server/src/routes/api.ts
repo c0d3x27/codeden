@@ -14,8 +14,9 @@ import { Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { rowToAutomation } from "../db/rows";
 import { automations, inboxItems, sessions } from "../db/schema";
+import { isRemoteRequest } from "../security";
 import type { AppServices } from "../services/container";
-import { badRequest } from "../services/errors";
+import { badRequest, forbidden } from "../services/errors";
 import { archivedSessionCounts, snapshotSessions } from "../services/sessions/archived";
 import { sessionSnapshot } from "../services/sessions/snapshot";
 import { agentConfigRoutes, sessionAgentConfigRoutes } from "./agent-config";
@@ -26,6 +27,7 @@ import { factoryRoutes, projectFactoryRoutes } from "./factory";
 import { githubRoutes, projectGithubRoutes, prRoutes, sessionGithubRoutes } from "./github";
 import { imageRoutes } from "./images";
 import { inboxRoutes } from "./inbox";
+import { projectLocalForgeRoutes } from "./local-forge";
 import { authRoutes, type NetworkRouteContext, networkRoutes } from "./network";
 import { conflictRoutes, orchestrationRoutes } from "./orchestration";
 import { projectRoutes } from "./projects";
@@ -108,6 +110,7 @@ export function createApi(ctx: ApiContext) {
       .route("/execution", executionRoutes(s))
       .route("/projects", projectGithubRoutes(s))
       .route("/projects", projectFactoryRoutes(s))
+      .route("/projects", projectLocalForgeRoutes(s))
       .route("/factory", factoryRoutes(s))
       .route("/prs", prRoutes(s))
       .route("/github", githubRoutes(s))
@@ -146,6 +149,28 @@ export function createApi(ctx: ApiContext) {
         if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
           throw badRequest("Expected a JSON object");
         }
+        if (
+          patch.worktrees !== undefined &&
+          (!patch.worktrees ||
+            typeof patch.worktrees !== "object" ||
+            Array.isArray(patch.worktrees))
+        )
+          throw badRequest("Expected worktree settings.");
+        if (isRemoteRequest(c) && patch.worktrees) {
+          const current = s.settings.get().worktrees;
+          for (const key of [
+            "personalBoxProjects",
+            "factoryBoxProjects",
+            "poolSize",
+            "boxDeviceLogin",
+          ] as const) {
+            if (
+              key in patch.worktrees &&
+              JSON.stringify(patch.worktrees[key]) !== JSON.stringify(current[key])
+            )
+              throw forbidden("Manage private runners on the computer running CodeDen.");
+          }
+        }
         const before = s.settings.get().providers;
         let settings: ReturnType<typeof s.settings.update>;
         try {
@@ -158,7 +183,8 @@ export function createApi(ctx: ApiContext) {
         // A role moved to another provider gets a fresh session there (§8.1). Stopping the old
         // one can take the runner a while, so the response doesn't wait for it; failures are
         // logged by the role sessions.
-        if (patch.providers) void s.orchestration.roles.applyProviderSettings(before);
+        if (patch.providers || patch.worktrees?.remoteOnly)
+          void s.orchestration.roles.applyProviderSettings(before);
         return c.json(settings);
       })
       .post("/shutdown", async (c) => {

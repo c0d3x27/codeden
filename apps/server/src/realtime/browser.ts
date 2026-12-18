@@ -66,8 +66,9 @@ export class BrowserBridge {
   private readonly dialogs = new Map<string, BrowserDialog[]>();
 
   constructor(private readonly deps: BrowserBridgeDeps) {
-    deps.browser.agentActivity?.onChange((sessionId, acting) => {
-      for (const v of this.viewers.get(sessionId) ?? []) send(v.ws, { type: "agent", acting });
+    deps.browser.agentActivity?.onAction((sessionId, acting, action) => {
+      for (const v of this.viewers.get(sessionId) ?? [])
+        send(v.ws, { type: "agent", acting, action });
     });
   }
 
@@ -256,7 +257,11 @@ export class BrowserBridge {
       else this.applyViewport(v.sessionId);
     }
     if (this.deps.browser.agentActivity?.isActing(v.sessionId)) {
-      send(v.ws, { type: "agent", acting: true });
+      send(v.ws, {
+        type: "agent",
+        acting: true,
+        action: this.deps.browser.agentActivity.action(v.sessionId),
+      });
     }
   }
 

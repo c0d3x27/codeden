@@ -7,8 +7,9 @@ export interface ApprovalContext {
   broker: ApprovalBroker;
   risk: RiskContext;
   /**
-   * The session's current permission level. Under Auto and Full, requests the level allows are
-   * approved by policy instead of reaching the user (§11.2). Default `supervised`: ask for all.
+   * The session's current permission level. Under Auto, Full and Unrestricted, requests the
+   * level allows are approved by policy instead of reaching the user (§11.2). Default
+   * `supervised`: ask for all.
    */
   autonomy?: () => AutonomyLevel;
   /**
@@ -21,6 +22,11 @@ export interface ApprovalContext {
 }
 
 export type ApprovalItem = ItemOf<"approval_request">;
+
+const LEVEL_NAMES: Partial<Record<AutonomyLevel, string>> = {
+  full: "Full",
+  unrestricted: "Unrestricted",
+};
 
 export const decisionOf = (r: RuntimeResponse) => (r.kind === "approval" ? r.decision : "cancel");
 
@@ -40,7 +46,7 @@ export function approvedByPolicy(
   ac.broker.record(ac.ctx(p.threadId, p.turnId), {
     ...item,
     status: "completed",
-    reason: `Allowed by the ${autonomy === "full" ? "Full" : "Auto"} permission level`,
+    reason: `Allowed by the ${LEVEL_NAMES[autonomy] ?? "Auto"} permission level`,
     decision: "allow_once",
     decidedBy: "policy",
   });

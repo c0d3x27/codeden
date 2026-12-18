@@ -2,6 +2,7 @@
 
 export type ShortcutId =
   | "palette"
+  | "focusMode"
   | "sidebar"
   | "rightPanel"
   | "terminal"
@@ -37,6 +38,7 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "settings", combo: "mod+,", label: "Settings", group: "General" },
   { id: "orchestrator", combo: "alt+o", label: "Go to orchestrator", group: "Navigation" },
   { id: "inbox", combo: "alt+i", label: "Go to inbox", group: "Navigation" },
+  { id: "focusMode", combo: "alt+shift+f", label: "Toggle focus mode", group: "Panels" },
   { id: "sidebar", combo: "mod+b", label: "Toggle sidebar", group: "Panels" },
   { id: "rightPanel", combo: "mod+\\", label: "Toggle right panel", group: "Panels" },
   { id: "terminal", combo: "mod+j", label: "Toggle terminal drawer", group: "Panels" },

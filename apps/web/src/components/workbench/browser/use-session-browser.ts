@@ -1,4 +1,5 @@
 import {
+  type BrowserAgentAction,
   type BrowserDialog,
   type BrowserDialogClosed,
   type BrowserEngine,
@@ -41,6 +42,7 @@ export interface SessionBrowser {
   viewport: AppliedViewport | null;
   /** An agent is driving the browser right now (or was a moment ago). */
   agentActing: boolean;
+  agentAction?: BrowserAgentAction;
   /**
    * The page dialogs (alert, confirm, prompt) waiting for an answer, as the server last listed
    * them (it sends the whole list after every reconnect): their pages are paused.
@@ -74,7 +76,7 @@ export function useSessionBrowser(sessionId: string, native = false): SessionBro
   const [tabs, setTabs] = useState<BrowserTab[]>([]);
   const [engine, setEngine] = useState<BrowserEngine | null>(null);
   const [viewport, setViewport] = useState<AppliedViewport | null>(null);
-  const [agentActing, setAgentActing] = useState(false);
+  const [activity, setActivity] = useState<Extract<BrowserServerMessage, { type: "agent" }>>();
   const [dialogs, setDialogs] = useState<BrowserDialog[]>([]);
   const frameListeners = useRef(new Set<(f: FrameMessage) => void>());
   /** The newest frame, replayed to new listeners (it can arrive before the canvas mounts). */
@@ -96,7 +98,7 @@ export function useSessionBrowser(sessionId: string, native = false): SessionBro
     setOpen(null);
     setEngine(null);
     setViewport(null);
-    setAgentActing(false);
+    setActivity(undefined);
     setDialogs([]);
     lastFrame.current = null;
     const offConn = ch.onConnection(setConnection);
@@ -106,7 +108,7 @@ export function useSessionBrowser(sessionId: string, native = false): SessionBro
         setTabs(msg.tabs);
         setEngine(msg.open ? (msg.engine ?? "runner") : null);
         if (!msg.open) {
-          setAgentActing(false);
+          setActivity(undefined);
           setDialogs([]);
         }
       } else if (msg.type === "dialogs") {
@@ -116,7 +118,7 @@ export function useSessionBrowser(sessionId: string, native = false): SessionBro
         const { type: _t, ...applied } = msg;
         setViewport(applied);
       } else if (msg.type === "agent") {
-        setAgentActing(msg.acting);
+        setActivity(msg.acting ? msg : undefined);
       } else if (msg.type === "tabs") {
         if (msg.tabs.length === 0) {
           // The browser closed (agent, session stop or another viewer): start a fresh viewer
@@ -166,7 +168,8 @@ export function useSessionBrowser(sessionId: string, native = false): SessionBro
       activeTab: tabs.find((t) => t.active) ?? tabs[0],
       engine,
       viewport,
-      agentActing,
+      agentActing: Boolean(activity),
+      agentAction: activity?.action,
       dialogs,
       channel,
       onFrame,
@@ -197,7 +200,7 @@ export function useSessionBrowser(sessionId: string, native = false): SessionBro
     tabs,
     engine,
     viewport,
-    agentActing,
+    activity,
     dialogs,
     onFrame,
   ]);

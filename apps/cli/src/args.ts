@@ -7,6 +7,8 @@ export const HELP = `codeden ${CODEDEN_VERSION}: a local-first harness for codin
 
 Usage:
   codeden [options]      Start CodeDen and open it in the browser
+  codeden serve          Run a foreground server without a browser or sign-in URL in logs
+  codeden status         Check the server for this home and report uptime and version
   codeden doctor         Check the installation (--install: add Claude Code support now)
   codeden update         Install the latest version and switch to it (--rollback: go back)
   codeden stop           Stop the server and the runner

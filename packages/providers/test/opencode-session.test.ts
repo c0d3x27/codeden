@@ -1,8 +1,8 @@
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentEvent, ItemOf, SessionOptions } from "@codeden/contracts";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProviderSession } from "../src/adapter";
 import { OpenCodeAdapter } from "../src/opencode/adapter";
 import { validateEventStream } from "../src/replay/validate";
@@ -133,6 +133,48 @@ afterEach(async () => {
   delete process.env.FAKE_OPENCODE_LOG;
   delete process.env.FAKE_OPENCODE_STATE;
   delete process.env.FAKE_OPENCODE_MODE;
+});
+
+describe("native local factory session guard", () => {
+  const model = "local/test-model";
+
+  function writeConfig(file: string, baseURL: string) {
+    writeFileSync(
+      file,
+      JSON.stringify({
+        provider: { local: { options: { baseURL }, models: { "test-model": {} } } },
+      }),
+    );
+  }
+
+  it("refuses a non-loopback configuration before spawning a provider", async () => {
+    const file = join(dir, "local-config.json");
+    writeConfig(file, "https://example.com/v1");
+    await expect(
+      open({ localFactory: true, model, projectDir: dir, env: { OPENCODE_CONFIG: file } }),
+    ).rejects.toThrow("Local factory endpoint is unverified");
+    expect(logged()).toHaveLength(0);
+  });
+
+  it("pins the model and rejects configuration drift before another prompt", async () => {
+    const file = join(dir, "local-config.json");
+    writeConfig(file, "http://127.0.0.1:18080/v1");
+    const { session, reader } = await open({
+      localFactory: true,
+      model,
+      projectDir: dir,
+      env: { OPENCODE_CONFIG: file },
+    });
+    await reader.turn("hello");
+    await expect(session.configure?.({ model: "cloud/other" })).rejects.toThrow("model is fixed");
+    await expect(session.setAutonomy?.("read_only")).rejects.toThrow("autonomy is fixed");
+    const before = requests(/prompt$/, "POST").length;
+    writeConfig(file, "http://127.0.0.1:8081/v1");
+    await expect(session.send({ text: "again", attachments: [] })).rejects.toThrow(
+      "configuration changed",
+    );
+    expect(requests(/prompt$/, "POST")).toHaveLength(before);
+  });
 });
 
 describe("OpenCode session", () => {
@@ -669,15 +711,42 @@ describe("OpenCode session", () => {
 });
 
 describe("OpenCode utility model", () => {
-  it("runs a tool-less one-shot through generate/text, system prompt first", async () => {
+  const state = () =>
+    existsSync(join(dir, "state.json"))
+      ? (JSON.parse(readFileSync(join(dir, "state.json"), "utf8")) as Record<string, unknown>)
+      : {};
+  /** Every utility server was stopped and left no session behind. */
+  const cleanedUp = () => {
+    const starts = logged()
+      .filter((r) => r.kind === "start")
+      .map((r) => r.pid);
+    const stopped = logged()
+      .filter((r) => r.kind === "stdin-closed")
+      .map((r) => r.pid);
+    expect(starts.length).toBeGreaterThan(0);
+    expect(stopped).toEqual(expect.arrayContaining(starts));
+    expect(Object.keys(state())).toEqual([]);
+  };
+
+  it("generates in a temporary tool-less session on the exact model, then deletes it", async () => {
     const util = adapter().utilityModel();
     const text = await util.runOneShot({
       prompt: "Summarise",
       system: "Be brief",
-      model: "openai/gpt-5.5",
+      model: "local/test-model",
     });
-    expect(text).toBe("echo: Be brief\n\n---\n\nSummarise via openai/gpt-5.5");
+    expect(text).toBe("echo: Be brief\n\n---\n\nSummarise via local/test-model");
     expect(util.providerId).toBe("opencode");
+    const [created] = requests(/^\/api\/session$/, "POST");
+    expect(created?.body?.model).toEqual({ providerID: "local", id: "test-model" });
+    const rules = created?.body?.permissions as { action: string; effect: string }[];
+    expect(rules.every((r) => r.effect === "deny")).toBe(true);
+    expect(rules.map((r) => r.action)).toContain("*");
+    expect(requests(/\/generate$/, "POST")).toHaveLength(1);
+    expect(requests(/^\/api\/session\/[^/]+$/, "DELETE")).toHaveLength(1);
+    // Never the sessionless endpoint: it can't see providers from the user's config.
+    expect(requests(/generate\/text/)).toHaveLength(0);
+    cleanedUp();
   });
 
   it("picks the cheapest model of the default's provider when Settings name none", async () => {
@@ -691,9 +760,52 @@ describe("OpenCode utility model", () => {
     );
   });
 
-  it("leaves the model to OpenCode when the model list can't be read", async () => {
+  it("fails closed when no model can be chosen, without opening a session", async () => {
     process.env.FAKE_OPENCODE_MODE = "models-error";
     const util = adapter().utilityModel();
-    expect(await util.runOneShot({ prompt: "Title" })).toBe("echo: Title via default");
+    await expect(util.runOneShot({ prompt: "Title" })).rejects.toThrow(/no utility model/);
+    expect(requests(/^\/api\/session/)).toHaveLength(0);
+    cleanedUp();
+  });
+
+  it("refuses a session on another model than asked, and deletes it", async () => {
+    process.env.FAKE_OPENCODE_MODE = "other-model";
+    const util = adapter().utilityModel();
+    await expect(util.runOneShot({ prompt: "Title", model: "local/test-model" })).rejects.toThrow(
+      /openai\/gpt-5.5, not local\/test-model/,
+    );
+    expect(requests(/\/generate$/)).toHaveLength(0);
+    cleanedUp();
+  });
+
+  it("reports a failed generation once, with no retry on another model", async () => {
+    process.env.FAKE_OPENCODE_MODE = "generate-error";
+    const util = adapter().utilityModel();
+    await expect(util.runOneShot({ prompt: "Title", model: "local/test-model" })).rejects.toThrow(
+      /provider unavailable/,
+    );
+    expect(requests(/^\/api\/session$/, "POST")).toHaveLength(1);
+    expect(requests(/\/generate$/)).toHaveLength(1);
+    cleanedUp();
+  });
+
+  it("cancels on abort or timeout and still deletes the session", async () => {
+    process.env.FAKE_OPENCODE_MODE = "generate-hang";
+    const util = adapter().utilityModel();
+    const controller = new AbortController();
+    const run = util.runOneShot({
+      prompt: "Title",
+      model: "local/test-model",
+      signal: controller.signal,
+    });
+    await vi.waitFor(() => expect(requests(/\/generate$/)).toHaveLength(1));
+    controller.abort(new Error("stopped by caller"));
+    await expect(run).rejects.toThrow("stopped by caller");
+    expect(requests(/^\/api\/session\/[^/]+$/, "DELETE")).toHaveLength(1);
+    // A timeout may fire before or after the session opens: either way nothing is left.
+    await expect(
+      util.runOneShot({ prompt: "Title", model: "local/test-model", timeoutMs: 1_000 }),
+    ).rejects.toThrow("Utility model timed out");
+    cleanedUp();
   });
 });

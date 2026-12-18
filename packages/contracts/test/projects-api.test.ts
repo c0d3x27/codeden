@@ -5,6 +5,8 @@ import {
   FsCreateDirectoryRequest,
   FsCreateDirectoryResponse,
   Project,
+  ProjectPurgeRecord,
+  ProjectPurgeRequest,
   ProjectRefreshOutcome,
   RefreshProjectResponse,
 } from "../src";
@@ -104,5 +106,32 @@ describe("folder creation contracts", () => {
     for (const name of ["", ".", "..", "../escape", "a/b", "a\\b", ".git", "CON", "foo.", "foo "]) {
       expect(FsCreateDirectoryRequest.safeParse({ parent: "/projects", name }).success).toBe(false);
     }
+  });
+});
+
+describe("permanent project purge contracts", () => {
+  it("round-trips the durable identity fence and rejects missing confirmation", () => {
+    const purge = roundTrip(ProjectPurgeRecord, {
+      projectId: "p1",
+      sessionIds: ["s1"],
+      automationIds: [],
+      noticeIds: [],
+      runnerIds: [],
+      state: "complete",
+    });
+    roundTrip(EventEnvelope, {
+      type: "project.purge.updated",
+      sessionId: null,
+      payload: { purge },
+      seq: 10,
+      ts,
+    });
+    expect(
+      ProjectPurgeRequest.safeParse({
+        confirmation: "PURGE app",
+        fingerprint: "a".repeat(64),
+        processesStopped: false,
+      }).success,
+    ).toBe(false);
   });
 });

@@ -60,7 +60,8 @@ jobs:
     name: Typecheck and lint
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    timeout-minutes: 10
+    # Full CI tests take 10+ minutes on hosted runners; allow for slower runs and packaging checks.
+    timeout-minutes: 25
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

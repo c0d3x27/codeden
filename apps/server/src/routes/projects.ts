@@ -3,8 +3,10 @@ import {
   CreateProjectRequest,
   checksOf,
   DeleteProjectFolderRequest,
+  type ProjectBranchesResponse,
   type ProjectChecksResponse,
   ProjectCommandsQuery,
+  ProjectPurgeRequest,
   ReorderProjectsRequest,
   type SessionFileList,
   type SlashCommandList,
@@ -45,8 +47,11 @@ export function projectRoutes(s: AppServices) {
       if (patch.execution) {
         await s.sandboxes.assertUsable(s.projects.get(c.req.param("id")), patch.execution.backend);
       }
-      return c.json(s.projects.update(c.req.param("id"), patch));
+      return c.json(await s.projects.updateChecked(c.req.param("id"), patch));
     })
+    .get("/:id/branches", async (c) =>
+      c.json<ProjectBranchesResponse>(await s.projects.branches(c.req.param("id"))),
+    )
     .get("/:id/commands", queryOf(ProjectCommandsQuery), (c) =>
       c.json<SlashCommandList>(
         s.agentConfig.projectSlashCommands(c.req.param("id"), c.req.valid("query").provider),
@@ -69,6 +74,13 @@ export function projectRoutes(s: AppServices) {
     .post("/:id/disconnect-github", async (c) =>
       c.json(await s.projects.disconnectGithub(c.req.param("id"))),
     )
+    .get("/:id/purge", async (c) => c.json(await s.projectPurge.preview(c.req.param("id"))))
+    .post("/:id/purge", jsonBody(ProjectPurgeRequest), async (c) => {
+      const id = c.req.param("id");
+      const request = c.req.valid("json");
+      await s.factory.withProjectPurge(id, () => s.projectPurge.execute(id, request));
+      return c.json({ ok: true as const });
+    })
     .post("/:id/delete-folder", jsonBody(DeleteProjectFolderRequest), (c) => {
       s.projects.deleteFolder(c.req.param("id"), c.req.valid("json").confirmation, s.paths.home);
       return c.json({ ok: true as const });

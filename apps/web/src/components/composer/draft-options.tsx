@@ -50,10 +50,16 @@ export function DraftOptions({
     <>
       {workspace}
       <ModelPicker
+        speed
         providers={providers}
         projectId={projectId}
         // The resolved choice, defaults included: what the first send starts.
-        value={{ provider: provider.id, model: resolved.model, effort: resolved.effort }}
+        value={{
+          provider: provider.id,
+          model: resolved.model,
+          effort: resolved.effort,
+          speed: resolved.speed ?? null,
+        }}
         shortcut
         onChange={(next) => onChange(pickModel(choice, next))}
       />

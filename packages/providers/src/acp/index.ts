@@ -1,6 +1,6 @@
 /**
  * Generic Agent Client Protocol (ACP) client: drives any agent that serves ACP version 1 on
- * stdio. Vendor layers (Cursor, Gemini CLI) add discovery, models and their extensions on top.
+ * stdio. Vendor layers (Cursor, Antigravity CLI) add discovery, models and their extensions on top.
  */
 export { answerPermission, approvalItem, select } from "./approvals";
 export { acpMcpServers, findOption, modeIds, modelsOf, optionId, optionValues } from "./config";

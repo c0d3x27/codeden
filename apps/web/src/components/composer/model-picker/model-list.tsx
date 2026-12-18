@@ -95,7 +95,7 @@ function RowAction({
       }}
       onPointerDown={(e) => e.stopPropagation()}
       className={cn(
-        "flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50",
+        "flex size-6 pointer-coarse:size-9 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50",
         !alwaysVisible &&
           "opacity-0 group-hover:opacity-100 group-data-[selected=true]:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100",
       )}
@@ -134,30 +134,34 @@ function Row({
       title={model.description ? `${model.label}: ${model.description}` : model.label}
       data-checked={selected}
       data-hidden={hidden || undefined}
-      className="group flex h-8 cursor-pointer items-center gap-2 rounded-md px-2 text-[13px] outline-none select-none data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground"
+      className="group flex min-h-10 py-2 cursor-pointer items-center gap-2 rounded-md px-2 text-[13px] outline-none select-none hover:bg-accent/60 data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground"
     >
       <ProviderMark provider={provider.id} className={cn(hidden && "opacity-50")} />
-      <span className={cn("shrink-0 truncate", hidden && "text-muted-foreground")}>
-        {model.label}
-        <span className="sr-only">, {provider.displayName}</span>
-      </span>
-      {model.isDefault && provider.models.length > 1 && (
-        <span className="shrink-0 rounded border border-border px-1 text-3xs text-muted-foreground">
-          Default
+      <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+        <span className={cn("wrap-anywhere font-medium", hidden && "text-muted-foreground")}>
+          {model.label}
+          <span className="sr-only">, {provider.displayName}</span>
         </span>
-      )}
-      {custom && (
-        <span className="shrink-0 rounded border border-border px-1 text-3xs text-muted-foreground">
-          Custom
-        </span>
-      )}
-      {hidden && (
-        <span className="shrink-0 rounded border border-dashed border-border px-1 text-3xs text-muted-foreground">
-          Hidden
-        </span>
-      )}
-      <span className="min-w-0 flex-1 truncate text-2xs text-muted-foreground">
-        {model.description}
+        {model.isDefault && provider.models.length > 1 && (
+          <span className="shrink-0 rounded border border-border px-1 text-3xs text-muted-foreground">
+            Default
+          </span>
+        )}
+        {custom && (
+          <span className="shrink-0 rounded border border-border px-1 text-3xs text-muted-foreground">
+            Custom
+          </span>
+        )}
+        {hidden && (
+          <span className="shrink-0 rounded border border-dashed border-border px-1 text-3xs text-muted-foreground">
+            Hidden
+          </span>
+        )}
+        {model.description && (
+          <span className="w-full text-xs leading-relaxed text-muted-foreground wrap-anywhere">
+            {model.description}
+          </span>
+        )}
       </span>
       {onToggleHidden && (
         <RowAction
@@ -206,6 +210,7 @@ const HIDDEN_TOGGLE = "::hidden";
  * list; Left on an empty search moves to the rail, Right at the end moves to the effort column.
  */
 export function ModelList({
+  pinSelection,
   inputRef,
   query,
   onQueryChange,
@@ -225,6 +230,8 @@ export function ModelList({
   onFocusRail,
   onFocusEffort,
 }: {
+  /** Crossing other rows on the way to Speed must not change the targeted model. */
+  pinSelection?: boolean;
   inputRef: RefObject<HTMLInputElement | null>;
   query: string;
   onQueryChange: (q: string) => void;
@@ -269,6 +276,7 @@ export function ModelList({
   return (
     <CommandPrimitive
       shouldFilter={false}
+      disablePointerSelection={pinSelection}
       loop
       value={highlight}
       onValueChange={onHighlight}
@@ -319,7 +327,7 @@ export function ModelList({
             value={HIDDEN_TOGGLE}
             onSelect={hiddenToggle.onToggle}
             aria-expanded={hiddenToggle.shown}
-            className="flex h-8 cursor-pointer items-center gap-2 rounded-md px-2 text-xs text-muted-foreground outline-none select-none data-[selected=true]:bg-accent data-[selected=true]:text-foreground"
+            className="flex h-8 cursor-pointer items-center gap-2 rounded-md px-2 text-xs text-muted-foreground outline-none select-none hover:bg-accent/60 data-[selected=true]:bg-accent data-[selected=true]:text-foreground"
           >
             {hiddenToggle.shown ? (
               <EyeOff className="size-3.5" aria-hidden />

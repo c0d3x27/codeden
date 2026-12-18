@@ -1,3 +1,4 @@
+import type { BrowserAgentAction } from "@codeden/contracts";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -24,6 +25,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useClient } from "@/lib/api";
+import { ACTION_LABEL } from "@/lib/browser-action";
 import { VIEWPORTS } from "@/lib/browser-input";
 import { platform } from "@/lib/platform";
 import { cn } from "@/lib/utils";
@@ -127,7 +129,7 @@ export function BrowserToolbar({
         placeholder="Enter a URL or localhost:5173"
         className="mx-1 h-7 min-w-0 flex-1 rounded-md border border-border bg-background/60 px-2 font-mono text-2xs outline-none focus:border-ring"
       />
-      {browser.agentActing && <AgentActingChip />}
+      {browser.agentActing && <AgentActingChip action={browser.agentAction} />}
       <DevServerMenu sessionId={sessionId} browser={browser} />
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
@@ -217,7 +219,7 @@ function ViewportItems({
 }
 
 /** Shown while an agent drives the browser; your own input still goes straight to the page. */
-function AgentActingChip() {
+function AgentActingChip({ action }: { action?: BrowserAgentAction }) {
   return (
     <span
       data-testid="browser-agent-acting"
@@ -225,9 +227,8 @@ function AgentActingChip() {
       title="An agent is using this browser. You can still click and type; both go to the page."
       className="mr-1 flex h-6 shrink-0 items-center gap-1.5 rounded-full border border-status-running/40 bg-status-running/10 px-2 text-3xs font-medium text-status-running"
     >
-      <span className="size-1.5 animate-pulse rounded-full bg-status-running" />
       <Bot className="size-3" />
-      <span className="max-[380px]:sr-only">Agent is acting</span>
+      <span className="max-[380px]:sr-only">{action ? ACTION_LABEL[action] : "Agent active"}</span>
     </span>
   );
 }

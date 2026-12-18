@@ -5,9 +5,9 @@
  * Claude: the Claude mark from simple-icons 16.37.0 (`icons/claude.svg`, brand colour
  * #D97757), CC0 1.0. https://github.com/simple-icons/simple-icons
  *
- * Codex, OpenCode, Cursor and Gemini CLI: the Codex, OpenCode, Cursor and Gemini CLI marks from
+ * Codex, OpenCode, Cursor and Antigravity CLI: the Codex, OpenCode, Cursor and Antigravity CLI marks from
  * @lobehub/icons-static-svg 1.102.0 (`icons/codex.svg`, `icons/opencode.svg`,
- * `icons/cursor.svg`, `icons/geminicli.svg`). https://github.com/lobehub/lobe-icons
+ * `icons/cursor.svg`, `icons/antigravity.svg`). https://github.com/lobehub/lobe-icons
  *
  * @license MIT
  * Copyright (c) 2023 LobeHub
@@ -43,11 +43,8 @@ const openCodePath = "M16 6H8v12h8V6zm4 16H4V2h16v20z";
 const cursorPath =
   "M22.106 5.68L12.5.135a.998.998 0 00-.998 0L1.893 5.68a.84.84 0 00-.419.726v11.186c0 .3.16.577.42.727l9.607 5.547a.999.999 0 00.998 0l9.608-5.547a.84.84 0 00.42-.727V6.407a.84.84 0 00-.42-.726zm-.603 1.176L12.228 22.92c-.063.108-.228.064-.228-.061V12.34a.59.59 0 00-.295-.51l-9.11-5.26c-.107-.062-.063-.228.062-.228h18.55c.264 0 .428.286.296.514z";
 
-const geminiChevronPath =
-  "M16.793 10.358v3.867L7.236 18.82v-2.8l7.751-3.728-7.75-3.728V5.763l9.556 4.595z";
-
-const geminiFramePath =
-  "M19.608 0A4.392 4.392 0 0124 4.392v15.216A4.392 4.392 0 0119.608 24H4.392A4.392 4.392 0 010 19.608V4.392A4.392 4.392 0 014.392 0h15.216zM4.26 1.444A2.816 2.816 0 001.444 4.26v15.48a2.816 2.816 0 002.816 2.816h15.48a2.816 2.816 0 002.816-2.816V4.26a2.816 2.816 0 00-2.816-2.816H4.26z";
+const antigravityPath =
+  "M21.751 22.607c1.34 1.005 3.35.335 1.508-1.508C17.73 15.74 18.904 1 12.037 1 5.17 1 6.342 15.74.815 21.1c-2.01 2.009.167 2.511 1.507 1.506 5.192-3.517 4.857-9.714 9.715-9.714 4.857 0 4.522 6.197 9.714 9.715z";
 
 /** The Claude mark in its brand orange, which reads on both light and dark surfaces. */
 export function ClaudeLogo({ className }: LogoProps) {
@@ -113,19 +110,18 @@ export function CursorLogo({ className }: LogoProps) {
   );
 }
 
-/** The Gemini CLI mark. Monochrome, like Codex's: it follows the theme's text colour. */
-export function GeminiLogo({ className }: LogoProps) {
+/** The Antigravity CLI mark. Monochrome, like Codex's: it follows the theme's text colour. */
+export function AntigravityLogo({ className }: LogoProps) {
   return (
     <svg
       viewBox="0 0 24 24"
       xmlns="http://www.w3.org/2000/svg"
       className={className}
-      data-provider-logo="gemini"
+      data-provider-logo="antigravity"
       aria-hidden="true"
       focusable="false"
     >
-      <path d={geminiChevronPath} fill="currentColor" />
-      <path d={geminiFramePath} fill="currentColor" fillRule="evenodd" clipRule="evenodd" />
+      <path d={antigravityPath} fill="currentColor" />
     </svg>
   );
 }
@@ -135,7 +131,7 @@ const providerLogos: Readonly<Record<string, ComponentType<LogoProps>>> = {
   codex: CodexLogo,
   opencode: OpenCodeLogo,
   cursor: CursorLogo,
-  gemini: GeminiLogo,
+  antigravity: AntigravityLogo,
 };
 
 /**
@@ -160,10 +156,7 @@ const providerMarks: Readonly<Record<string, readonly MarkPath[]>> = {
   codex: [{ d: codexPath, fill: null, evenOdd: true }],
   opencode: [{ d: openCodePath, fill: null, evenOdd: true }],
   cursor: [{ d: cursorPath, fill: null, evenOdd: true }],
-  gemini: [
-    { d: geminiChevronPath, fill: null, evenOdd: false },
-    { d: geminiFramePath, fill: null, evenOdd: true },
-  ],
+  antigravity: [{ d: antigravityPath, fill: null, evenOdd: false }],
 };
 
 /**
@@ -192,7 +185,7 @@ export interface Tone {
 
 const providerTones: Readonly<Record<string, Tone>> = {
   claude: { l: 0.7, c: 0.11, h: 45 },
-  gemini: { l: 0.7, c: 0.1, h: 265 },
+  antigravity: { l: 0.7, c: 0.1, h: 265 },
   codex: { l: 0.93, c: 0.005, h: 260 },
   cursor: { l: 0.42, c: 0.01, h: 260 },
   opencode: { l: 0.62, c: 0.02, h: 250 },

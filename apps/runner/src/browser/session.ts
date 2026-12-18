@@ -437,6 +437,12 @@ export class BrowserSession {
     return { ...this.viewport };
   }
 
+  /** Reuse this tab's connection, with a deadline even when the page stops answering. */
+  async withPointer(tabId: string, draw: (cdp: CDPSession) => Promise<void>) {
+    const state = this.tabState(tabId);
+    await withTimeout(this.cdp(state).then(draw), 450);
+  }
+
   private cdp(state: TabState): Promise<CDPSession> {
     state.cdp ??= this.context.newCDPSession(state.page);
     return state.cdp;

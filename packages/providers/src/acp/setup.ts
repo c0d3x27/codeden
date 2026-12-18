@@ -92,7 +92,7 @@ export async function setModel(
  * `session/set_config_option` on the option of `category`, when the session has one: the agent
  * answers with all its options, since one change can change others. Undefined without one.
  */
-async function setOption(
+export async function setOption(
   rpc: AcpRpc,
   sessionId: string,
   setup: AcpSessionSetup,

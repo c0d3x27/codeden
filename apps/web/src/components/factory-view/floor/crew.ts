@@ -12,6 +12,7 @@ import {
 import { providerHue, providerTone, type Tone } from "@/components/common/provider-logos";
 import { oklchToSrgb, type Rgb } from "@/lib/oklch";
 import type { AgentRole } from "../scene/agents";
+import { BodyMotion } from "./body-motion";
 import { crewGeometry, EYE_Y, type Part, TIP_Y } from "./crew-geometry";
 import { CONFETTI_S, confettiAt, smokeAt } from "./crew-moments";
 import {
@@ -90,6 +91,7 @@ interface Memory {
   feet: Rgb;
   size: number;
   tilt: number;
+  motion: BodyMotion;
 }
 
 export interface CrewFrame {
@@ -189,6 +191,7 @@ export class Crew {
       const tone = f.agent.providerId ? providerTone(f.agent.providerId) : NO_PROVIDER;
       const dl = (seeded(seed, 3) - 0.5) * 0.08;
       mem = {
+        motion: new BodyMotion(f, t),
         status: f.status,
         since: this.primed ? t : Number.NEGATIVE_INFINITY,
         selectedAt: Number.NEGATIVE_INFINITY,
@@ -220,9 +223,10 @@ export class Crew {
     for (const pool of this.pools.values()) pool.begin();
     this.anchors.clear();
     const keys = new Set<string>();
+    const walkers = frames.filter((f) => f.stride !== null);
     for (const f of frames) {
       keys.add(f.key);
-      this.figure(f, ctx, p);
+      this.figure(f, ctx, p, walkers);
     }
     for (const c of ctx.crates) {
       const s = 1.35 * c.scale;
@@ -236,7 +240,7 @@ export class Crew {
     this.primed = true;
   }
 
-  private figure(f: FigureFrame, ctx: CrewFrame, p: FloorPalette): void {
+  private figure(f: FigureFrame, ctx: CrewFrame, p: FloorPalette, walkers: FigureFrame[]): void {
     const { t } = ctx;
     const mem = this.remember(f, t);
     const still = ctx.still || ctx.reduced;
@@ -256,12 +260,22 @@ export class Crew {
     if (mem.from && !still && t - mem.since < POSE_EASE_S)
       pose = blendPose(mem.from, pose, (t - mem.since) / POSE_EASE_S);
     pose = this.moving(f, pose, t);
+    const { turn, stretch, reach } = mem.motion.step(
+      f,
+      pose,
+      t,
+      still,
+      walkers,
+      since,
+      mem.selectedAt,
+    );
     mem.last = pose;
 
     const s = mem.size;
+    const width = s / Math.sqrt(stretch);
     const base = new Matrix4()
       .makeTranslation(f.x, f.y, f.z)
-      .multiply(new Matrix4().makeRotationY(f.facing))
+      .multiply(new Matrix4().makeRotationY(turn))
       .multiply(new Matrix4().makeTranslation(pose.step.x, 0, pose.step.z));
     this.anchors.set(f.key, new Vector3().setFromMatrixPosition(base));
     const lifted = base.clone().multiply(new Matrix4().makeTranslation(0, pose.lift, 0));
@@ -271,7 +285,7 @@ export class Crew {
       .multiply(new Matrix4().makeRotationX(pose.lean))
       .multiply(new Matrix4().makeRotationZ(pose.roll + mem.tilt))
       .multiply(new Matrix4().makeTranslation(pose.shift, 0, 0))
-      .multiply(new Matrix4().makeScale(s, s * pose.breath, s));
+      .multiply(new Matrix4().makeScale(width, s * pose.breath * stretch, width));
     const atLocal = (m: Matrix4, v: Vec3) =>
       m.clone().multiply(new Matrix4().makeTranslation(...v));
 
@@ -282,7 +296,10 @@ export class Crew {
     );
     const feet = this.pool("foot", this.m.clay, { colours: true, cast: true });
     pose.feet.forEach((lift, i) => {
-      feet.push(atLocal(lower, [i === 0 ? -0.1 : 0.1, 0.035 + lift, 0.04]), mem.feet);
+      feet.push(
+        atLocal(lower, [i === 0 ? -0.1 : 0.1, 0.035 + lift, 0.04 + (i === 0 ? -reach : reach)]),
+        mem.feet,
+      );
     });
     this.pool("body", this.m.clay, { colours: true, cast: true }).push(upper, mem.tone);
     const hands = this.pool("hand", this.m.clay, { colours: true, cast: true });
@@ -294,6 +311,10 @@ export class Crew {
       .multiply(new Matrix4().makeScale(1, pose.eyes.open, 1))
       .multiply(new Matrix4().makeTranslation(0, -EYE_Y, 0));
     this.pool("eyes", this.m.ink).push(eyes);
+    this.pool("cheeks", this.m.clay, { colours: true }).push(
+      upper,
+      mixRgb(mem.tone, [1, 0.48, 0.42], 0.68),
+    );
     if (pose.eyes.open > BLINK_OPEN) this.pool("catchlights", this.m.white).push(eyes);
     this.pool(`mouth:${pose.mouth}`, this.m.ink).push(upper);
 
@@ -331,10 +352,10 @@ export class Crew {
     if (f.stride !== null) {
       // Feet alternate with a small lift; the body bobs twice a stride.
       const a = Math.sin(f.stride * Math.PI * 2);
-      out.feet = [0.02 * Math.max(0, a), 0.02 * Math.max(0, -a)];
-      out.lift = pose.lift + 0.015 * Math.abs(a);
-      out.handL = [-0.215, 0.22, 0.03 - 0.04 * a];
-      out.handR = [0.215, 0.22, 0.03 + 0.04 * a];
+      out.feet = [0.052 * Math.max(0, a), 0.052 * Math.max(0, -a)];
+      out.lift = pose.lift + 0.025 * Math.abs(a);
+      out.handL = [-0.215, 0.22, 0.04 - 0.085 * a];
+      out.handR = [0.215, 0.22, 0.04 + 0.085 * a];
     }
     if (f.carry || f.stamping) {
       out.handL = [-0.13, 0.3, 0.22];

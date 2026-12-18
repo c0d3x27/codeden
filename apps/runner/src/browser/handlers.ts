@@ -30,6 +30,7 @@ export interface BrowserCommandHandlers {
   /** Execute any `browser.*` command. */
   execute(command: BrowserCommand): Promise<RunnerCommandResult<BrowserCommandName>>;
   /** Close a session's context if it has one (session stopped). Never throws. */
+  has?(sessionId: string): boolean;
   closeSession(sessionId: string): Promise<void>;
 }
 
@@ -141,6 +142,7 @@ export function createBrowserCommandHandlers(deps: BrowserCommandDeps): BrowserC
       const handler = handlers[command.name] as (c: BrowserCommand) => Promise<never>;
       return handler(command);
     },
+    has: (id) => manager.has(id),
     async closeSession(sessionId) {
       if (manager.has(sessionId)) await manager.closeSession(sessionId).catch(() => undefined);
     },

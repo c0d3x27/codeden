@@ -20,6 +20,15 @@ type EnvelopeListener = (env: EventEnvelope) => void;
 const GITHUB_EVENTS = new Set<string>(GITHUB_EVENT_TYPES);
 const listeners = new Set<EnvelopeListener>();
 
+type BrowserListener = (sessionId: string, acting: boolean) => void;
+const browserListeners = new Set<BrowserListener>();
+
+/** Hear when an agent starts or stops driving a session's browser (§12.2). */
+export function onAgentBrowser(listener: BrowserListener): () => void {
+  browserListeners.add(listener);
+  return () => browserListeners.delete(listener);
+}
+
 /** Subscribe to every parsed live event (toasts, notifications, cache invalidation). */
 export function onLiveEvent(listener: EnvelopeListener): () => void {
   listeners.add(listener);
@@ -74,6 +83,17 @@ export function startRealtime(client: CodeDenClient, queryClient: QueryClient): 
       queryClient.setQueryData(snapshotKey, (s: Snapshot | undefined) =>
         s ? applyDomainEvent(s, env) : s,
       );
+      if (env.type === "project.purge.updated" && env.payload.purge.state === "complete") {
+        const { projectId, sessionIds } = env.payload.purge;
+        const ids = new Set([projectId, ...sessionIds]);
+        useTranscriptsStore.setState((state) => ({
+          byId: Object.fromEntries(Object.entries(state.byId).filter(([id]) => !ids.has(id))),
+        }));
+        queryClient.removeQueries({
+          predicate: (q) => q.queryKey.some((key) => typeof key === "string" && ids.has(key)),
+        });
+        void queryClient.invalidateQueries({ predicate: (q) => q.queryKey[0] !== "snapshot" });
+      }
       syncSessionQueries(queryClient, env);
       invalidateWorkbench(queryClient, env);
       invalidateAutomations(queryClient, env);
@@ -103,6 +123,9 @@ export function startRealtime(client: CodeDenClient, queryClient: QueryClient): 
           break;
         case "update":
           queryClient.setQueryData(updatesKey, msg.update);
+          break;
+        case "browser":
+          for (const l of browserListeners) l(msg.sessionId, msg.acting);
           break;
         case "events":
           for (const e of msg.events) apply(e);

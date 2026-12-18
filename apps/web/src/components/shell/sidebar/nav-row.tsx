@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 export const rowBase =
-  "group/row relative flex h-8 pointer-coarse:h-10 w-full min-w-0 items-center gap-2 rounded-md px-2 text-[13px] text-sidebar-foreground/80 outline-none transition-colors hover:bg-sidebar-accent/70 hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring";
+  "group/row relative flex min-h-[var(--nav-row)] pointer-coarse:min-h-11 w-full min-w-0 items-center gap-2 rounded-lg px-2.5 py-1 text-[13px] text-sidebar-foreground/90 outline-none transition-colors hover:bg-sidebar-accent/70 hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring";
 export const rowActive =
   "bg-sidebar-accent text-sidebar-accent-foreground before:absolute before:inset-y-1.5 before:-left-[5px] before:w-[3px] before:rounded-full before:bg-primary";
 
@@ -16,7 +16,7 @@ export const childGroup = "ml-3.5 flex flex-col gap-px border-l border-sidebar-f
  * A row inside `childGroup`: its icon sits past the project tile, and the selected-row accent
  * bar lands on the guide line.
  */
-export const childRow = "pl-5 before:-left-[6px]";
+export const childRow = "pl-2.5 before:-left-[6px]";
 /** A nested group inside a child row's group (automation items): its guide sits under the icon. */
 export const grandchildGroup =
   "ml-6.5 flex flex-col gap-px border-l border-sidebar-foreground/15 pl-1";

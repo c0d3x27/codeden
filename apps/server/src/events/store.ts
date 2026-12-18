@@ -1,9 +1,15 @@
-import type { EventEnvelope, NewEvent, RawEventEnvelope } from "@codeden/contracts";
-import { and, asc, gt, inArray, isNull, max, or } from "drizzle-orm";
+import {
+  type EventEnvelope,
+  type NewEvent,
+  ProjectPurgeRecord,
+  type RawEventEnvelope,
+} from "@codeden/contracts";
+import { and, asc, eq, gt, inArray, isNull, max, or } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { events } from "../db/schema";
 import { DbProjectionReader, type Tx } from "./projection-db";
 import { applyProjection } from "./projector";
+import { filterPurgedEvent } from "./purge-scope";
 import type { ProjectionReader } from "./reducer/types";
 
 type Listener = (events: RawEventEnvelope[]) => void;
@@ -18,6 +24,30 @@ export class EventStore {
   private readonly listeners = new Set<Listener>();
 
   constructor(private readonly db: Db) {}
+
+  /** The only retained purge metadata is an opaque identity fence. */
+  purgeRecord(projectId: string): ProjectPurgeRecord | undefined {
+    return this.purgeRecords().find((record) => record.projectId === projectId);
+  }
+
+  sessionPurged(sessionId: string): boolean {
+    return this.purgeRecords().some((record) => record.sessionIds.includes(sessionId));
+  }
+
+  private purgeRecords(): ProjectPurgeRecord[] {
+    const records = new Map<string, ProjectPurgeRecord>();
+    const rows = this.db
+      .select({ payload: events.payload })
+      .from(events)
+      .where(eq(events.type, "project.purge.updated"))
+      .orderBy(asc(events.seq))
+      .all();
+    for (const row of rows) {
+      const record = ProjectPurgeRecord.parse((row.payload as { purge: unknown }).purge);
+      records.set(record.projectId, record);
+    }
+    return [...records.values()];
+  }
 
   /** Highest seq in the log (0 when empty). */
   headSeq(): number {
@@ -45,7 +75,31 @@ export class EventStore {
     build: (reader: ProjectionReader) => NewEvent[],
     extra?: (tx: Tx) => void,
   ): RawEventEnvelope[] {
-    return this.transact((tx) => build(new DbProjectionReader(tx)), extra);
+    return this.appendSteps([build], extra);
+  }
+
+  /**
+   * Several `appendFrom` builds in one transaction (and one commit), in order: each build sees
+   * the projections as the builds before it left them.
+   */
+  appendSteps(
+    builds: ((reader: ProjectionReader) => NewEvent[])[],
+    extra?: (tx: Tx) => void,
+  ): RawEventEnvelope[] {
+    if (builds.length === 0 && !extra) return [];
+    const ts = new Date().toISOString();
+    const stored = this.db.transaction((tx) => {
+      const out: RawEventEnvelope[] = [];
+      const reader = new DbProjectionReader(tx);
+      for (const build of builds) {
+        const filter = this.purgeFilter();
+        for (const event of build(reader)) insertAndProject(tx, event, ts, out, filter);
+      }
+      extra?.(tx);
+      return out;
+    });
+    this.notify(stored);
+    return stored;
   }
 
   /** Events with `seq > afterSeq`, oldest first. Session filter keeps global events too. */
@@ -73,16 +127,41 @@ export class EventStore {
     const ts = new Date().toISOString();
     const stored = this.db.transaction((tx) => {
       const out: RawEventEnvelope[] = [];
-      for (const event of build(tx)) insertAndProject(tx, event, ts, out);
+      const filter = this.purgeFilter();
+      for (const event of build(tx)) insertAndProject(tx, event, ts, out, filter);
       extra?.(tx);
       return out;
     });
-    if (stored.length > 0) for (const listener of this.listeners) listener(stored);
+    this.notify(stored);
     return stored;
+  }
+
+  private purgeFilter(): (event: NewEvent) => NewEvent | null {
+    const fences = this.purgeRecords();
+    return (event: NewEvent) => {
+      let current: NewEvent | null = event;
+      for (const fence of fences) {
+        if (!current) break;
+        current = filterPurgedEvent(current, fence);
+      }
+      return current;
+    };
+  }
+
+  private notify(stored: RawEventEnvelope[]): void {
+    if (stored.length > 0) for (const listener of this.listeners) listener(stored);
   }
 }
 
-function insertAndProject(tx: Tx, event: NewEvent, ts: string, out: RawEventEnvelope[]): void {
+function insertAndProject(
+  tx: Tx,
+  candidate: NewEvent,
+  ts: string,
+  out: RawEventEnvelope[],
+  filter: (event: NewEvent) => NewEvent | null,
+): void {
+  const event = filter(candidate);
+  if (!event) return;
   const row = tx
     .insert(events)
     .values({ sessionId: event.sessionId, type: event.type, payload: event.payload, ts })
@@ -90,5 +169,7 @@ function insertAndProject(tx: Tx, event: NewEvent, ts: string, out: RawEventEnve
     .get();
   const envelope = { ...event, seq: row.seq, ts } as EventEnvelope;
   out.push(envelope);
-  for (const derived of applyProjection(tx, envelope)) insertAndProject(tx, derived, ts, out);
+  for (const derived of applyProjection(tx, envelope)) {
+    insertAndProject(tx, derived, ts, out, filter);
+  }
 }

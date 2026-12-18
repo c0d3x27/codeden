@@ -120,18 +120,26 @@ export function sceneOf(inputs: AgentInputs, prev: Seating | null, plan: FloorPl
     tickets: ticketsOf([...pipeline.stages.intake, ...pipeline.stages.type]),
     bay: repairBay(pipeline),
     merged: pipeline.stages.merged.filter((c) => c.item.stage === "merged").map((c) => c.item.id),
-    shipped: f.limits.autoMerge ? f.mergesToday : f.stats.mergedToday,
+    shipped: f.local || f.limits.autoMerge ? f.mergesToday : f.stats.mergedToday,
     board: { working: f.activeSessions, waiting: pipeline.needsPerson },
-    ciRunning: all.some((c) => c.pr?.state === "waiting_ci" || c.item.stage === "watching"),
+    ciRunning: f.local
+      ? f.local.changes.some((c) => c.check?.state === "running")
+      : all.some((c) => c.pr?.state === "waiting_ci" || c.item.stage === "watching"),
     gauge: budgetGauge(f),
     scout:
-      f.mode === "dark_factory" && f.scout
+      f.mode === "dark_factory" && f.local?.scout
         ? {
-            round: f.scout.rounds,
-            active: f.scout.phase !== "idle",
-            filing: f.scout.phase === "filing",
+            round: f.local.scout.sequence ?? 1,
+            active: f.local.scout.state === "running",
+            filing: false,
           }
-        : null,
+        : f.mode === "dark_factory" && f.scout
+          ? {
+              round: f.scout.rounds,
+              active: f.scout.phase !== "idle",
+              filing: f.scout.phase === "filing",
+            }
+          : null,
   };
 }
 

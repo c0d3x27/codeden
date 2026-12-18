@@ -3,6 +3,7 @@ import { Check, ClipboardList } from "lucide-react";
 import { useId } from "react";
 import { useTapTooltip } from "@/components/common/tap-tooltip";
 import { AUTONOMY, AUTONOMY_LEVELS } from "@/components/thread/autonomy";
+import { useUnrestrictedConfirm } from "@/components/thread/unrestricted-confirm";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -119,9 +120,9 @@ function PlanUnavailableToggle(unavailable: PlanUnavailable) {
 }
 
 /**
- * Permissions picker (§11.2): Read-only, Supervised, Auto or Full, one plain line each.
- * Read-only is offered only when the provider enforces it (`readOnlySupported`). Provider,
- * model and effort live in `model-picker/`.
+ * Permissions picker (§11.2): Read-only, Supervised, Auto, Full or Unrestricted, one plain line
+ * each. Read-only is offered only when the provider enforces it (`readOnlySupported`);
+ * Unrestricted asks for a confirmation first. Provider, model and effort live in `model-picker/`.
  */
 export function AutonomyPicker({
   value,
@@ -138,44 +139,55 @@ export function AutonomyPicker({
   disabled?: boolean;
 }) {
   const a = AUTONOMY[value];
+  const { choose, dialog } = useUnrestrictedConfirm(value, onChange);
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          variant="ghost"
-          size="sm"
-          className={TRIGGER_CLASS}
-          aria-label="Permissions"
-          disabled={disabled}
-        >
-          <a.icon className={cn("size-3.5", a.tone)} />
-          {a.short}
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-80" data-testid="permissions-menu">
-        <DropdownMenuLabel className="text-2xs">{heading}</DropdownMenuLabel>
-        {AUTONOMY_LEVELS.map((level) => {
-          const o = AUTONOMY[level];
-          const unavailable = level === "read_only" && !readOnlySupported;
-          return (
-            <DropdownMenuItem
-              key={level}
-              disabled={unavailable}
-              onSelect={() => onChange(level)}
-              className="items-start py-1.5"
-            >
-              <o.icon className={cn("mt-0.5 size-4", o.tone)} />
-              <span className="min-w-0 flex-1">
-                <span className="block text-[13px]">{o.label}</span>
-                <span className="block text-2xs text-muted-foreground">
-                  {unavailable ? "This provider can't enforce read-only." : o.description}
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="ghost"
+            size="sm"
+            className={cn(TRIGGER_CLASS, value === "unrestricted" && "text-destructive")}
+            aria-label="Permissions"
+            disabled={disabled}
+          >
+            <a.icon className={cn("size-3.5", a.tone)} />
+            {a.short}
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="w-80" data-testid="permissions-menu">
+          <DropdownMenuLabel className="text-2xs">{heading}</DropdownMenuLabel>
+          {AUTONOMY_LEVELS.map((level) => {
+            const o = AUTONOMY[level];
+            const unavailable = level === "read_only" && !readOnlySupported;
+            return (
+              <DropdownMenuItem
+                key={level}
+                disabled={unavailable}
+                onSelect={() => choose(level)}
+                className="items-start py-1.5"
+              >
+                <o.icon className={cn("mt-0.5 size-4", o.tone)} />
+                <span className="min-w-0 flex-1">
+                  <span
+                    className={cn(
+                      "block text-[13px]",
+                      level === "unrestricted" && "text-destructive",
+                    )}
+                  >
+                    {o.label}
+                  </span>
+                  <span className="block text-2xs text-muted-foreground">
+                    {unavailable ? "This provider can't enforce read-only." : o.description}
+                  </span>
                 </span>
-              </span>
-              {level === value && <Check className="mt-0.5 size-3.5" />}
-            </DropdownMenuItem>
-          );
-        })}
-      </DropdownMenuContent>
-    </DropdownMenu>
+                {level === value && <Check className="mt-0.5 size-3.5" />}
+              </DropdownMenuItem>
+            );
+          })}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {dialog}
+    </>
   );
 }

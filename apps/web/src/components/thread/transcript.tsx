@@ -33,6 +33,7 @@ const LOAD_EARLIER_PX = 160;
  */
 export function Transcript({
   transcript,
+  waiting = false,
   threadId,
   sessionId,
   focusItemId,
@@ -42,6 +43,7 @@ export function Transcript({
   contentClassName,
 }: {
   transcript: TranscriptState;
+  waiting?: boolean;
   threadId: string;
   sessionId: string;
   focusItemId?: string;
@@ -51,7 +53,15 @@ export function Transcript({
   className?: string;
   contentClassName?: string;
 }) {
-  const rows = useMemo(() => buildTimeline(transcript, threadId), [transcript, threadId]);
+  // An agent awaiting input is paused. Keep its work inspectable without repeating the
+  // command above its approval or showing "Working" below it.
+  const rows = useMemo(() => {
+    const timeline = buildTimeline(transcript, threadId);
+    if (!waiting) return timeline;
+    return timeline
+      .filter((r) => r.type !== "working")
+      .map((r) => (r.type === "work" && r.live ? { ...r, live: false } : r));
+  }, [transcript, threadId, waiting]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [atBottom, setAtBottom] = useState(true);
   const stick = useRef(true);
@@ -155,7 +165,7 @@ export function Transcript({
         {/* Safety net: long words wrap, and nothing that still overflows can scroll sideways. */}
         <div
           className={cn(
-            "mx-auto w-full max-w-[46rem] overflow-x-clip px-6 pt-6 pb-4 wrap-break-word",
+            "mx-auto w-full max-w-[46rem] overflow-x-clip px-3 sm:px-6 pt-6 pb-4 wrap-break-word",
             contentClassName,
           )}
         >

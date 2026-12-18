@@ -20,6 +20,7 @@ import type {
   UserInput,
   WorkProgress,
   WorkScope,
+  WorkspaceState,
 } from "@codeden/contracts";
 import {
   index,
@@ -66,6 +67,7 @@ export const projects = sqliteTable(
     /** Default model and effort on `default_provider` for new sessions (#261). */
     defaultModel: text("default_model"),
     defaultEffort: text("default_effort"),
+    defaultSpeed: text("default_speed"),
     autonomy: text("autonomy"),
     autonomyMode: text("autonomy_mode").notNull().default("assisted"),
     visionPath: text("vision_path").notNull().default(".codeden/VISION.md"),
@@ -75,7 +77,7 @@ export const projects = sqliteTable(
     /** Agent sessions run with `CI=true` (§4.2); the migration keeps it on for every project. */
     agentCiEnv: integer("agent_ci_env", { mode: "boolean" }).notNull().default(true),
     /** Where new agent sessions run (`Project.execution.backend`); `local` for older projects. */
-    executionBackend: text("execution_backend", { enum: ["local", "docker"] })
+    executionBackend: text("execution_backend", { enum: ["local", "docker", "upstash-box"] })
       .notNull()
       .default("local"),
     pinned: integer("pinned", { mode: "boolean" }).notNull().default(false),
@@ -107,6 +109,7 @@ export const sessions = sqliteTable(
     provider: text("provider").notNull(),
     model: text("model"),
     effort: text("effort"),
+    speed: text("speed"),
     autonomy: text("autonomy").notNull(),
     planMode: integer("plan_mode", { mode: "boolean" }).notNull().default(false),
     /** The project's checks frozen at creation and the checks loop setting (`Session.checks`). */
@@ -127,6 +130,8 @@ export const sessions = sqliteTable(
     endedAt: text("ended_at"),
     archivedAt: text("archived_at"),
     worktreeRemovedAt: text("worktree_removed_at"),
+    boxIdentity: text("box_identity", { enum: ["subscription", "delegated"] }),
+    workspace: json<WorkspaceState>("workspace"),
     /** The session this one was forked from, and the checkpoint its worktree started at. */
     forkedFrom: json<ForkOrigin>("forked_from"),
     /** Accumulated usage (server-side projection; not part of the `Session` entity). */

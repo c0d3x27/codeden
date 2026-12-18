@@ -23,6 +23,9 @@ export function toModelInfos(models: readonly SdkModelInfo[]): ModelInfo[] {
     label: m.displayName || m.value,
     ...(m.description ? { description: m.description } : {}),
     efforts: (m.supportedEffortLevels ?? []) as ReasoningEffort[],
+    ...(m.supportsFastMode
+      ? { speeds: [{ id: "standard" as const }, { id: "fast" as const }] }
+      : {}),
     ...(i === 0 ? { isDefault: true } : {}),
   }));
 }

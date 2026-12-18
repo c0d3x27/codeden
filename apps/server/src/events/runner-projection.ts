@@ -1,4 +1,4 @@
-import { type EventOf, HOME_RUNNER_ID, type RunnerRecord } from "@codeden/contracts";
+import { type EventOf, HOME_RUNNER_ID, RunnerPool, type RunnerRecord } from "@codeden/contracts";
 import { eq } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { runners } from "../db/schema";
@@ -47,6 +47,7 @@ export function runnerToRow(r: RunnerRecord): RunnerRow {
     backend: r.backend,
     isHome: r.home,
     runnerId: r.runnerId,
+    pool: r.pool ?? null,
     sandboxRef: r.sandboxRef,
     projectId: r.projectId,
     sessionId: r.sessionId,
@@ -65,6 +66,7 @@ export function rowToRunner(row: RunnerRow): RunnerRecord {
     backend: row.backend,
     home: row.isHome,
     runnerId: row.runnerId,
+    ...(row.pool ? { pool: RunnerPool.parse(row.pool) } : {}),
     sandboxRef: row.sandboxRef,
     projectId: row.projectId,
     sessionId: row.sessionId,

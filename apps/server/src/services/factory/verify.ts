@@ -10,13 +10,14 @@ import { decideReview } from "./agent-review";
 import { settleApproval, verdictHead } from "./approval";
 import { codeFiles, evaluateChecks, hasTestResults, sameChecks } from "./checks";
 import { CI_KICK_NUDGE, kickCi } from "./ci-kick";
+import { inspectCi, readVerification, type VerificationRead } from "./ci-watch";
 import { type FactoryContext, visionOf } from "./context";
 import { handleFailure } from "./failures";
 import type { FactoryPr, PrEvidence } from "./github-port";
 import { inheritedCi } from "./inherited-ci";
 import { stopBeforeAgentTurn } from "./item-budget";
 import { prDecidedOutside, readyForYou } from "./merge";
-import { escalate, failItem, runAudit } from "./outcomes";
+import { escalate, failItem, markStuck, runAudit } from "./outcomes";
 import { changedPaths, isUiFile, withVisionFile } from "./policy";
 import { decidedPr } from "./pr-gone";
 import { joinQueue, leaveQueue } from "./queue";
@@ -56,8 +57,10 @@ export async function advanceVerifying(
   project: Project,
   loop: FactoryLoop,
   item: FactoryItem,
+  ahead?: Promise<VerificationRead> | VerificationRead,
 ): Promise<FactoryLoop> {
   if (!item.pr) return failItem(ctx, loop, item, "The item has no pull request");
+  const original = item.pr.number;
   item = adoptAgentPr(ctx, project, item);
   if (!item.pr) return loop;
   // Its builder or reviewer stopped on purpose, with a reason: that call, never a failure
@@ -76,22 +79,41 @@ export async function advanceVerifying(
     const at = ctx.now().toISOString();
     ctx.store.updateItem(item.id, (i) => ({ ...i, nudges: { ...i.nudges, ready_checked: at } }));
   }
-  let pr: FactoryPr;
+  let read: VerificationRead;
   try {
-    pr = await ctx.github.prDetails(project.id, item.pr.number);
+    read = await (ahead && item.pr.number === original
+      ? ahead
+      : readVerification(ctx, loop, item, item.pr.number));
   } catch (error) {
-    ctx.store.updateItem(item.id, (i) => ({
+    const at = ctx.now();
+    const since = item.nudges.ci_unavailable ?? at.toISOString();
+    const detail = `Cannot read PR #${item.pr.number} or its checks from GitHub: ${errorMessage(error)}`;
+    const waiting = ctx.store.updateItem(item.id, (i) => ({
       ...i,
-      note: `Could not read the PR: ${errorMessage(error)}`,
+      note: detail,
+      nudges: { ...i.nudges, ci_unavailable: since },
+      checks: [
+        ...i.checks.filter((c) => c.name !== "ci"),
+        { name: "ci", state: "pending", detail, at: since, escalate: false },
+      ],
     }));
+    if (at.getTime() - Date.parse(since) >= ctx.ciGraceMs)
+      return markStuck(
+        ctx,
+        loop,
+        waiting,
+        detail,
+        "Check GitHub connectivity and repository access, then retry the item.",
+      );
     return loop;
   }
+  const { pr } = read;
   if (pr.ref.state === "merged" || pr.ref.state === "closed") {
     prDecidedOutside(ctx, item, pr.ref);
     return loop;
   }
   // What it changes, for overlap-aware scheduling of the queue (`overlap.ts`).
-  ctx.prFiles.set(project.id, pr.ref.number, pr.files);
+  ctx.prFiles.set(project.id, pr.ref.number, changedPaths(pr));
   // Work over its spend cap moves on through the steps that start no agent turn (CI, the merge
   // queue, update-branch, the merge) and stops before one that would (`item-budget.ts`).
   const beforeAgentTurn = (current: FactoryItem) =>
@@ -112,15 +134,34 @@ export async function advanceVerifying(
   const conflicting = pr.mergeable === "conflicting";
   const builder = item.builderSessionId ? ctx.repo.find(item.builderSessionId)?.session : undefined;
   const worktree = builder?.worktreePath ?? null;
-  const auditConfigured = Boolean(loop.tuning.auditCommand && worktree);
+  const remote = !!builder?.workspace?.backend && builder.workspace.backend !== "local";
+  const auditConfigured = Boolean(loop.tuning.auditCommand);
   const headKey = `${item.id}:${pr.headSha ?? ""}`;
-  carryAuditOver(item, pr, headKey);
+  const auditKey = JSON.stringify([
+    headKey,
+    builder?.id,
+    builder?.runnerId,
+    loop.tuning.auditCommand,
+  ]);
+  if (!remote)
+    carryAuditOver(item, pr, auditKey, builder?.id, builder?.runnerId, loop.tuning.auditCommand);
   // The audit runs in the builder's settled worktree: not once cleanup removed it, not while
   // the builder is mid-turn, and not on a head a rebase is about to replace. Until then it is
   // pending (still required before a merge), never skipped.
   const auditable = builder !== undefined && worktreeSettled(builder) && !conflicting;
-  if (auditable && worktree && loop.tuning.auditCommand && !auditCache.has(headKey)) {
-    auditCache.set(headKey, await runAudit(ctx, loop.tuning.auditCommand, worktree));
+  if (auditable && builder && loop.tuning.auditCommand && !auditCache.has(auditKey)) {
+    const command = loop.tuning.auditCommand;
+    if (remote) {
+      const result = await ctx.runnerAudit?.(builder, command, pr.headSha ?? "").catch(() => {
+        ctx.log?.(
+          `Factory audit pending for ${builder.id}. Check the assigned runner and capacity.`,
+        );
+        return null;
+      });
+      if (result) auditCache.set(auditKey, result);
+    } else if (worktree) {
+      auditCache.set(auditKey, await runAudit(ctx, command, worktree));
+    }
   }
   const evidence = await gatherEvidence(ctx, project, item, pr, headKey);
   // An exact revert's automated check stands in for the agent review (`revert.ts`).
@@ -133,12 +174,21 @@ export async function advanceVerifying(
   const at = now.toISOString();
   const nudgesFor = (n: FactoryItem["nudges"], review: ReviewVerdict | null) => {
     const tracked = settleConflict(trackHead(n, pr, at).nudges, pr, Boolean(review));
+    delete tracked.ci_unavailable;
+    if (pr.checks !== "none") tracked.ci_reported ??= at;
     return settleApproval(n, tracked, pr, review, at);
   };
   const head = trackHead(item.nudges, pr, at);
   const settled = { nudges: nudgesFor(item.nudges, item.review) };
   // Red CI that fails only what fails on the default branch waits for it (`inherited-ci.ts`).
   const ciInherited = await inheritedCi(ctx, project, item, pr);
+  // An unchanged head has already had time for checks to appear. Give checks
+  // discovered on resuming verification their full timeout from the restart.
+  const headAge = now.getTime() - Date.parse(head.since);
+  const age = item.nudges.verifying
+    ? Math.min(headAge, now.getTime() - Date.parse(item.nudges.verifying))
+    : headAge;
+  const ci = inspectCi(ctx, loop, item, read, { age, headAge }, kicking);
   const { checks, outcome } = evaluateChecks({
     pr,
     issueTitle: item.issue?.title ?? item.title,
@@ -150,9 +200,11 @@ export async function advanceVerifying(
     reviewOff: item.agentReview === false,
     evidence: evidence.screenshots,
     testOutput: evidence.testOutput,
-    audit: auditCache.get(headKey) ?? null,
+    audit: auditConfigured ? (auditCache.get(auditKey) ?? null) : null,
     auditConfigured,
-    ciTimedOut: !kicking && now.getTime() - Date.parse(head.since) > ctx.ciGraceMs,
+    ciTimedOut: !kicking && age >= ctx.ciGraceMs,
+    ciAbsent: ci.absent,
+    ciWait: ci.wait,
     ciInherited,
     limits: project.factoryLimits,
     tuning: loop.tuning,
@@ -166,9 +218,12 @@ export async function advanceVerifying(
     pr: pr.ref,
     checks: sameChecks(i.checks, checks) ? i.checks : checks,
     nudges: nudgesFor(i.nudges, i.review),
+    note: i.nudges.ci_unavailable ? null : i.note,
   }));
 
   if (outcome === "escalate") return escalate(ctx, loop, current, checks);
+  if (ci.stuck && !conflicting)
+    return markStuck(ctx, loop, current, `PR #${pr.ref.number}: ${ci.stuck}`, ci.action);
   if (outcome === "fail") {
     return handleFailure(ctx, project, loop, current, conflicting ? baseBranchOf(project) : null);
   }
@@ -181,7 +236,7 @@ export async function advanceVerifying(
       );
     }
     // The audit is due but cleanup removed the builder's worktree: bring it back first.
-    if (auditConfigured && builder?.worktreeRemovedAt && !auditCache.has(headKey)) {
+    if (auditConfigured && builder?.worktreeRemovedAt && !auditCache.has(auditKey)) {
       return (
         (await beforeAgentTurn(current)) ??
         restoreForAudit(ctx, project, loop, current, builder, pr.headSha)
@@ -212,10 +267,17 @@ export async function advanceVerifying(
  * A head the merge queue made with GitHub's update-branch only merged the default branch in:
  * the audit result of the head before it still holds (it ran in the builder's worktree).
  */
-function carryAuditOver(item: FactoryItem, pr: FactoryPr, headKey: string): void {
+function carryAuditOver(
+  item: FactoryItem,
+  pr: FactoryPr,
+  headKey: string,
+  id: string | undefined,
+  runnerId: string | null | undefined,
+  command: string | null,
+): void {
   const prev = trackedHead(item);
   if (!prev || prev === pr.headSha || !item.nudges[`${UPDATE}${prev}`]) return;
-  const was = auditCache.get(`${item.id}:${prev}`);
+  const was = auditCache.get(JSON.stringify([`${item.id}:${prev}`, id, runnerId, command]));
   if (was && !auditCache.has(headKey)) auditCache.set(headKey, was);
 }
 

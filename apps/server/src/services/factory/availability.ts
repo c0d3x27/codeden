@@ -29,17 +29,16 @@ export interface Unavailable {
 /** Whether a provider can run new work now and, when it can't, why and what fixes it. */
 export interface ProviderRunnable {
   runnable: boolean;
-  /** Why not, as a phrase after its name: "too old (0.36.0, needs 0.68.0+)", "not signed in". */
+  /** Why not, as a phrase after its name: "too old (1.5.20, needs 1.5.30+)", "not signed in". */
   reason: string | null;
   /** When it can run again, when known (a usage limit's reset, a failure's back-off). */
   until: string | null;
-  /** What detection says, e.g. "Gemini CLI 0.36.0 is too old (needs 0.68.0+). Update it." */
+  /** What detection says, e.g. "Antigravity CLI 1.5.20 is too old (needs 1.5.30+). Update it." */
   detail: string | null;
   /** The fix detection names: install, sign in or upgrade, with the command to run. */
   fix: ProviderIssue["fix"] | null;
   /**
-   * One line to show: "Gemini CLI is too old (0.36.0, needs 0.68.0+): run `npm install -g
-   * @google/gemini-cli@latest`". Null when it can run.
+   * One line to show: "Antigravity CLI is too old (1.5.20, needs 1.5.30+): run `agy update`". Null when it can run.
    */
   message: string | null;
 }
@@ -278,22 +277,22 @@ export class ProviderAvailability {
   }
 
   /** Why `provider` can't take new work now, or null when it can. */
-  unavailable(provider: string): Unavailable | null {
-    return this.check(provider)?.unavailable ?? null;
+  unavailable(provider: string, remote = false): Unavailable | null {
+    return this.check(provider, false, remote)?.unavailable ?? null;
   }
 
   /**
    * Whether `provider` can run new work now and, when it can't, why, until when, and the fix
    * detection names (the issue's message and command). `name` is the provider's name for the
-   * message ("Gemini CLI"). `ignoreFailures` leaves out the back-off after a factory session
+   * message ("Antigravity CLI"). `ignoreFailures` leaves out the back-off after a factory session
    * failed on it (a person's own Retry decides for itself).
    */
   runnable(
     provider: string,
     name = provider,
-    opts: { ignoreFailures?: boolean } = {},
+    opts: { ignoreFailures?: boolean; remote?: boolean } = {},
   ): ProviderRunnable {
-    const found = this.check(provider, opts.ignoreFailures);
+    const found = this.check(provider, opts.ignoreFailures, opts.remote);
     if (!found) {
       return { runnable: true, reason: null, until: null, detail: null, fix: null, message: null };
     }
@@ -310,9 +309,10 @@ export class ProviderAvailability {
   }
 
   /** Why `provider` can't take new work, with the detection issue that explains it, if any. */
-  private check(provider: string, ignoreFailures = false): Blocked | null {
+  private check(provider: string, ignoreFailures = false, remote = false): Blocked | null {
     const now = this.deps.now().getTime();
-    const status = this.statuses.get(provider);
+    // Remote keys have their own login and quota. Preserve failures seen on actual turns.
+    const status = remote ? undefined : this.statuses.get(provider);
     const issue = (...codes: ProviderIssue["code"][]) =>
       status?.issues.find((i) => codes.includes(i.code)) ?? null;
     const because = (reason: string, found: ProviderIssue | null, until: string | null = null) => ({
@@ -330,7 +330,7 @@ export class ProviderAvailability {
     if (status && status.loggedIn === false) {
       return because("not signed in", issue("not_logged_in"));
     }
-    const limited = this.limitedUntil(provider, now);
+    const limited = remote ? undefined : this.limitedUntil(provider, now);
     if (limited !== undefined) return because("at its usage limit", null, limited);
     if (ignoreFailures) return null;
     const failed = this.failures.get(provider);

@@ -1,5 +1,6 @@
-import type { Project } from "@codeden/contracts";
+import { githubPrId, type Project } from "@codeden/contracts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { GithubFactoryPort } from "../src/services/factory/github-port";
 import { GithubRateLimitError } from "../src/services/github/client";
 import { createGithubEnv, type GithubEnv } from "./support/github-env";
 
@@ -477,3 +478,35 @@ async function waitFor(probe: () => boolean, timeoutMs = 5_000): Promise<void> {
     await waitTick();
   }
 }
+
+it("batches factory checks but reads a new head and its live checks again before merge", async () => {
+  const numbers = Array.from({ length: 100 }, (_, n) => env.gh.addPr(`feature-${n}`).number);
+  const reads = await env.service.factoryPrReads(P, numbers);
+  expect(reads.size).toBe(100);
+  const count = (suffix: string) => env.gh.requests.filter((r) => r.path.endsWith(suffix)).length;
+  expect(count("/graphql")).toBe(5);
+  expect(count("/files")).toBe(0);
+  const before = await reads.get(1)?.();
+  expect(before?.checks.state).toBe("none");
+  const current = () => env.service.getPrDetails(githubPrId(P, 1), { factory: true });
+  await current();
+  expect(count("/files")).toBe(1);
+  env.gh.touch(1, (issue) => {
+    if (!issue.pr) return;
+    issue.pr.headSha = "next";
+    issue.pr.checks = [{ name: "build", status: "IN_PROGRESS", conclusion: null }];
+  });
+  expect(await current()).toMatchObject({ headSha: "next", checks: { state: "pending" } });
+  expect(count("/files")).toBe(2);
+  expect(count("/graphql")).toBe(7);
+});
+
+it("does not fan a rate-limited snapshot out to individual PR and commit requests", async () => {
+  const port = new GithubFactoryPort(env.service);
+  env.gh.rateLimited = true;
+  await expect(port.verificationReads(P, [1, 2, 3])).rejects.toBeInstanceOf(GithubRateLimitError);
+  const sent = env.gh.requests.length;
+  await expect(port.prDetails(P, 1)).rejects.toBeInstanceOf(GithubRateLimitError);
+  await expect(port.commitChecks(P, "abc")).rejects.toBeInstanceOf(GithubRateLimitError);
+  expect(env.gh.requests).toHaveLength(sent);
+});

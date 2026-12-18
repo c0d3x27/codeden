@@ -96,6 +96,7 @@ function isTrustedCall(call: AcpToolState, deps: AcpApprovalDeps): boolean {
 }
 
 function levelName(level: string): string {
+  if (level === "unrestricted") return "Unrestricted";
   return level === "full" ? "Full" : level === "supervised" ? "Supervised" : "Auto";
 }
 

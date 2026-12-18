@@ -41,6 +41,20 @@ afterEach(async () => {
 const auth = { authorization: `Bearer ${TOKEN}` };
 
 describe("security", () => {
+  it("allows only one scheduler per home until its owner closes", async () => {
+    const options = {
+      port: 0,
+      dataDir: home,
+      token: TOKEN,
+      runner: false as const,
+      secrets: "memory" as const,
+      checkSetupOnStart: false,
+    };
+    await expect(startServer(options)).rejects.toThrow(/claim this server home/);
+    await server.close();
+    server = await startServer(options);
+    expect((await fetch(`${server.url}/api/health`)).status).toBe(200);
+  });
   it("serves health without a token", async () => {
     const res = await fetch(`${server.url}/api/health`);
     expect(res.status).toBe(200);

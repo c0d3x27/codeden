@@ -86,13 +86,23 @@ export function commandOf(state: Pick<AcpToolCall, "rawInput" | "title">): strin
  * The folder an `execute` call runs in: what the agent's vendor fields say, else its raw input's
  * `cwd`, else the worktree.
  */
-export function workdirOf(state: Pick<AcpToolState, "rawInput" | "cwd">, cwd: string): string {
+export function workdirOf(
+  state: Pick<AcpToolState, "rawInput" | "cwd">,
+  cwd: string,
+  p: PathResolver = path,
+): string {
   const dir = state.cwd ?? str(state.rawInput, "cwd") ?? str(state.rawInput, "workdir");
-  return dir ? path.resolve(cwd, dir) : cwd;
+  return dir ? p.resolve(cwd, dir) : cwd;
 }
 
+/**
+ * Resolves paths for a platform: the policy passes its context's (`pathApi`), so it reads paths
+ * as its risk checks do; the default is this machine's.
+ */
+type PathResolver = Pick<typeof path, "resolve">;
+
 /** Every path a tool call names: its locations, diffs and the usual raw-input fields. */
-export function pathsOf(state: AcpToolCall, cwd: string): string[] {
+export function pathsOf(state: AcpToolCall, cwd: string, p: PathResolver = path): string[] {
   const found: string[] = [];
   for (const loc of state.locations ?? []) if (loc?.path) found.push(loc.path);
   for (const c of state.content ?? []) {
@@ -102,7 +112,7 @@ export function pathsOf(state: AcpToolCall, cwd: string): string[] {
     const value = str(state.rawInput, key);
     if (value) found.push(value);
   }
-  return [...new Set(found.map((p) => path.resolve(cwd, p)))];
+  return [...new Set(found.map((named) => p.resolve(cwd, named)))];
 }
 
 const lines = (text: string | null | undefined) =>

@@ -11,6 +11,8 @@ import {
   FileDown,
   GitBranch,
   GitFork,
+  HardDrive,
+  Maximize2,
   MoreHorizontal,
   PanelRight,
   RotateCcw,
@@ -23,7 +25,7 @@ import {
 import { memo } from "react";
 import { toast } from "sonner";
 import { StatusDot } from "@/components/common/status-dot";
-import { ReadOnlyBadge, RoleBadge } from "@/components/orchestration/role-badge";
+import { ReadOnlyBadge } from "@/components/orchestration/role-badge";
 import { useStartFresh } from "@/components/orchestration/start-fresh";
 import { MobileNavButton } from "@/components/shell/mobile-nav";
 import { Button } from "@/components/ui/button";
@@ -45,6 +47,7 @@ import { MARKDOWN_HINT, useSessionActions } from "@/lib/session-actions";
 import { hasRightPanel } from "@/lib/session-workspace";
 import { cn } from "@/lib/utils";
 import { useViewport } from "@/lib/viewport";
+import { getDraft, newSessionDraftKey, useComposerStore } from "@/stores/composer";
 import { useLayoutStore } from "@/stores/layout";
 import { SessionGithubBadges } from "./session-github-badges";
 
@@ -111,10 +114,28 @@ export const ThreadHeader = memo(function ThreadHeader({
   running: boolean;
 }) {
   const client = useClient();
+  const workspace = useMutation({
+    mutationFn: (action: "finish" | "restore" | "wake" | "pin" | "unpin") =>
+      client.workspaceAction({ sessionId: session.workspace?.owner ?? session.id, action }),
+    onSuccess: (r) => (r.ok ? toast.success(r.message) : toast.error(r.message)),
+    onError: (e) => toast.error(e.message),
+  });
+  const hasWorkspace = !!(session.workspace || session.worktreePath);
+  const storageLabel = session.workspace?.dormant
+    ? "On demand"
+    : session.workspace?.paused
+      ? "Paused"
+      : session.worktreeRemovedAt
+        ? "Released"
+        : session.workspace?.pinned
+          ? "Pinned"
+          : session.status === "running"
+            ? "Running"
+            : "On disk";
   const project = useProject(session.projectId);
   const layout = useLayoutStore();
   const { sheetPanels, phone } = useViewport();
-  const panelOpen = sheetPanels ? layout.rightSheetOpen : layout.rightOpen;
+  const panelOpen = sheetPanels ? layout.rightSheetOpen : !layout.focusMode && layout.rightOpen;
   const stop = useMutation({
     mutationFn: () => client.interrupt(session.id),
     onSuccess: () => toast("Turn stopped"),
@@ -134,14 +155,14 @@ export const ThreadHeader = memo(function ThreadHeader({
         : (session.title ?? session.purpose);
 
   return (
-    <header className="@container flex h-12 shrink-0 items-center gap-2.5 border-b border-border px-4">
+    <header className="@container flex h-[var(--page-bar)] shrink-0 items-center gap-2 border-b border-border px-3 sm:px-5">
       <MobileNavButton />
       {session.role === "agent" ? (
         <span title={statusLabel[session.status]} className="flex">
           <StatusDot status={session.status} />
         </span>
       ) : (
-        <RoleBadge role={session.role} short />
+        <Bot data-role={session.role} className="size-4 shrink-0 text-primary" aria-hidden />
       )}
       <div className="flex min-w-0 shrink items-baseline gap-2 overflow-hidden sm:min-w-[10rem]">
         {project && session.role !== "orchestrator" && (
@@ -153,7 +174,12 @@ export const ThreadHeader = memo(function ThreadHeader({
             {project.name} <span className="text-muted-foreground/50">/</span>
           </Link>
         )}
-        <h1 className="min-w-0 truncate text-[14px] font-medium">{title}</h1>
+        <h1
+          title={title}
+          className="min-w-0 truncate text-[15px] @[34rem]:text-base font-semibold tracking-tight"
+        >
+          {title}
+        </h1>
         {loud && (
           <span
             className={cn(
@@ -171,6 +197,25 @@ export const ThreadHeader = memo(function ThreadHeader({
       </div>
 
       <div className="ml-1 hidden min-w-0 shrink items-center gap-1.5 overflow-hidden @[36rem]:flex">
+        {session.workspace?.waiting && (
+          <Link
+            to="/settings/$section"
+            params={{ section: "storage" }}
+            className="truncate text-xs text-amber-600"
+            title={session.workspace.waiting.reason}
+          >
+            {session.workspace.waiting.reason}
+          </Link>
+        )}
+        {hasWorkspace && (
+          <Link
+            className="shrink-0 rounded-full border px-2 py-1 text-2xs text-muted-foreground hover:bg-accent"
+            to="/settings/$section"
+            params={{ section: "storage" }}
+          >
+            {session.workspace?.backend ?? "local"} · {storageLabel}
+          </Link>
+        )}
         {session.branch && (
           <Chip
             className="hidden @[54rem]:inline-flex"
@@ -215,7 +260,7 @@ export const ThreadHeader = memo(function ThreadHeader({
               size="icon-sm"
               className={cn(
                 "text-muted-foreground",
-                layout.drawerOpen && "bg-accent text-foreground",
+                !layout.focusMode && layout.drawerOpen && "bg-accent text-foreground",
                 // Phones use the panel's Terminal tab instead of the bottom drawer.
                 phone && "hidden",
               )}
@@ -255,12 +300,83 @@ export const ThreadHeader = memo(function ThreadHeader({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-60">
+            {!phone && (
+              <DropdownMenuItem onSelect={layout.toggleFocus}>
+                <Maximize2 />
+                {layout.focusMode ? "Exit focus mode" : "Focus mode"}
+                <span className="ml-auto text-xs text-muted-foreground">Alt Shift F</span>
+              </DropdownMenuItem>
+            )}
             {session.branch && (
               <DropdownMenuItem
                 onSelect={() => void copyWithFeedback(session.branch ?? "", "Branch copied")}
               >
                 <Copy /> Copy branch name
               </DropdownMenuItem>
+            )}
+            {session.projectId && session.pr?.state === "merged" && (
+              <DropdownMenuItem asChild>
+                <Link
+                  to="/projects/$projectId/new"
+                  params={{ projectId: session.projectId }}
+                  onClick={() => {
+                    if (!session.projectId) return;
+                    const key = newSessionDraftKey(session.projectId),
+                      store = useComposerStore.getState(),
+                      current = getDraft(store, key).text;
+                    store.setText(
+                      key,
+                      (current ? `${current}\n` : "") +
+                        "Follow up on " +
+                        (session.title ?? session.purpose) +
+                        " (" +
+                        session.pr?.url +
+                        ", session " +
+                        session.id +
+                        "). ",
+                    );
+                    store.focus();
+                  }}
+                >
+                  <GitFork />
+                  Continue from latest {project?.defaultBranch ?? "main"}
+                </Link>
+              </DropdownMenuItem>
+            )}
+            {hasWorkspace && (
+              <>
+                <DropdownMenuItem asChild>
+                  <Link to="/settings/$section" params={{ section: "storage" }}>
+                    <HardDrive />
+                    Storage & runners
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  disabled={workspace.isPending}
+                  onSelect={() => workspace.mutate(session.workspace?.pinned ? "unpin" : "pin")}
+                >
+                  {session.workspace?.pinned ? "Unpin" : "Pin"} workspace
+                </DropdownMenuItem>
+                {session.workspace?.paused ? (
+                  <DropdownMenuItem onSelect={() => workspace.mutate("wake")}>
+                    Resume runner
+                  </DropdownMenuItem>
+                ) : session.worktreeRemovedAt ? (
+                  <DropdownMenuItem onSelect={() => workspace.mutate("restore")}>
+                    Restore checkout
+                  </DropdownMenuItem>
+                ) : (
+                  session.worktreePath && (
+                    <DropdownMenuItem
+                      disabled={workspace.isPending || session.workspace?.pinned}
+                      onSelect={() => workspace.mutate("finish")}
+                    >
+                      Finish and release
+                    </DropdownMenuItem>
+                  )
+                )}
+                <DropdownMenuSeparator />
+              </>
             )}
             <DropdownMenuItem onSelect={actions.copyMarkdown}>
               <ClipboardCopy />

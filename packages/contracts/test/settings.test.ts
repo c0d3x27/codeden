@@ -4,8 +4,8 @@ import { CustomModel, defaultSettings, ModelRef, Settings, speechExcerpt } from 
 describe("Settings.providers.disabled", () => {
   it("defaults to none, round-trips provider ids and rejects malformed ones", () => {
     expect(defaultSettings().providers.disabled).toEqual([]);
-    const parsed = Settings.parse({ providers: { disabled: ["cursor", "gemini"] } });
-    expect(parsed.providers.disabled).toEqual(["cursor", "gemini"]);
+    const parsed = Settings.parse({ providers: { disabled: ["cursor", "antigravity"] } });
+    expect(parsed.providers.disabled).toEqual(["cursor", "antigravity"]);
     expect(Settings.parse(JSON.parse(JSON.stringify(parsed)))).toEqual(parsed);
     expect(() => Settings.parse({ providers: { disabled: ["Not A Provider"] } })).toThrow();
   });
@@ -154,6 +154,21 @@ describe("Settings.sessions", () => {
     expect(Settings.parse(JSON.parse(JSON.stringify(off)))).toEqual(off);
     expect(off.sessions.prFeedback).toBe(false);
     expect(Settings.safeParse({ sessions: { prFeedback: "yes" } }).success).toBe(false);
+  });
+});
+
+describe("Settings.utilityModel.allowFallback", () => {
+  it("preserves fallback for existing settings and round-trips strict selection", () => {
+    expect(defaultSettings().utilityModel.allowFallback).toBe(true);
+    expect(
+      Settings.parse({ utilityModel: { provider: "opencode" } }).utilityModel.allowFallback,
+    ).toBe(true);
+    const strict = Settings.parse({
+      utilityModel: { provider: "opencode", model: "local/test-model", allowFallback: false },
+    });
+    expect(strict.utilityModel.allowFallback).toBe(false);
+    expect(Settings.parse(JSON.parse(JSON.stringify(strict)))).toEqual(strict);
+    expect(Settings.safeParse({ utilityModel: { allowFallback: "false" } }).success).toBe(false);
   });
 });
 

@@ -131,18 +131,34 @@ export function stepWalkers(
   occupied: ReadonlySet<number>,
 ): Walker[] {
   const id = (t: Tile) => cellId(grid, t);
-  const claimed = new Set(walkers.map((w) => id(walkerTile(w))));
-  const standing = new Map(walkers.map((w, i) => [id(walkerTile(w)), i]));
+  // Keep a body-width between centres, including diagonal neighbours. Reserve both
+  // ends of a step so a turn can't cut through another moving figure. Overlapping
+  // margins are fine: a walker may only enter cells reserved by itself.
+  const claimed = new Map<number, Set<number>>();
+  const reserve = (tile: Tile, index: number) => {
+    const reach = Math.floor(0.45 / grid.cell);
+    for (let dc = -reach; dc <= reach; dc++)
+      for (let dr = -reach; dr <= reach; dr++) {
+        if (Math.hypot(dc, dr) * grid.cell >= 0.45) continue;
+        const t = { c: tile.c + dc, r: tile.r + dr };
+        if (t.c < 0 || t.c >= grid.cols || t.r < 0 || t.r >= grid.rows) continue;
+        const key = id(t);
+        const owners = claimed.get(key) ?? new Set<number>();
+        owners.add(index);
+        claimed.set(key, owners);
+      }
+  };
+  for (const [i, w] of walkers.entries()) reserve(walkerTile(w), i);
   return walkers.map((w, i) => {
     if (arrived(w)) return w;
     const next = w.path[w.at + 1] as Tile;
     const nextId = id(next);
-    if (!occupied.has(nextId) && !claimed.has(nextId)) {
-      claimed.add(nextId);
+    const blocker = Array.from(claimed.get(nextId) ?? []).find((owner) => owner !== i);
+    if (!occupied.has(nextId) && blocker === undefined) {
+      reserve(next, i);
       return { ...w, at: w.at + 1, waited: 0 };
     }
     const waited = w.waited + 1;
-    const blocker = standing.get(nextId);
     const blockerWalker = blocker === undefined ? undefined : walkers[blocker];
     // Anyone gives way after waiting a while: the other may have no way around.
     const yields =
@@ -151,7 +167,8 @@ export function stepWalkers(
       (blockerWalker !== undefined && arrived(blockerWalker)) ||
       waited >= 2 * REPATH_AFTER;
     if (yields && waited % REPATH_AFTER === 0) {
-      const around = new Set([...occupied, ...claimed]);
+      const around = new Set(occupied);
+      for (const [cell, owners] of claimed) if (!owners.has(i) || owners.size > 1) around.add(cell);
       around.delete(id(walkerTile(w)));
       const path = findPath(grid, walkerTile(w), walkerGoal(w), around);
       if (path && path.length > 1) return { ...w, path, at: 0, waited };

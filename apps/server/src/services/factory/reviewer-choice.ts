@@ -1,4 +1,4 @@
-import type { FactoryTuning, ReasoningEffort } from "@codeden/contracts";
+import type { FactoryTuning, ModelSpeed, ReasoningEffort } from "@codeden/contracts";
 import { earliestUntil, type Unavailable, unavailableText, untilText } from "./availability";
 
 /**
@@ -19,6 +19,7 @@ export interface ReviewerChoice {
    * the model's default, and always under `auto` or on a fallback.
    */
   effort: ReasoningEffort | null;
+  speed?: ModelSpeed | null;
   /** True when the reviewer runs on a different provider from the author. */
   crossProvider: boolean;
   /** Why the review doesn't run where the settings ask (fallback, same provider). */
@@ -36,7 +37,7 @@ export interface ReviewerInput {
   author: { provider: string | null; model: string | null };
   tuning: Pick<
     FactoryTuning,
-    "reviewerProvider" | "reviewerModel" | "reviewerEffort" | "reviewerFallback"
+    "reviewerProvider" | "reviewerModel" | "reviewerEffort" | "reviewerSpeed" | "reviewerFallback"
   >;
   /** Providers that can take new work now. */
   available: readonly string[];
@@ -69,6 +70,7 @@ export function pickReviewer(input: ReviewerInput): ReviewerChoice | ReviewerWai
         provider: wanted,
         model: tuning.reviewerModel,
         effort: tuning.reviewerEffort,
+        speed: tuning.reviewerSpeed,
         crossProvider: wanted !== author.provider,
         note: null,
       };

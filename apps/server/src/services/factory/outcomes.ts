@@ -118,7 +118,7 @@ export function escalate(
 }
 
 /**
- * The item is truly stuck (it used its rebuild, or CI can never run): it fails as `stuck`,
+ * The item is truly stuck (it used its rebuild or required checks remain blocked): it fails as `stuck`,
  * which never counts towards the pause, and the user and the PM hear about it.
  */
 export function markStuck(

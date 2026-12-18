@@ -11,11 +11,11 @@ import {
 } from "@codeden/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProviderSession } from "../src/adapter";
+import { AntigravityAdapter } from "../src/antigravity/adapter";
 import { buildQueryOptions } from "../src/claude/options";
 import { ClaudeSession } from "../src/claude/session";
 import { CodexSession } from "../src/codex/session";
 import { CursorAdapter } from "../src/cursor/adapter";
-import { GeminiAdapter } from "../src/gemini/adapter";
 import { OpenCodeAdapter } from "../src/opencode/adapter";
 
 /**
@@ -238,14 +238,23 @@ describe("MCP tokens stay off provider command lines", () => {
     expect(readFileSync(log, "utf8")).toContain(TOKEN);
   });
 
-  it("Gemini (ACP): the token goes over stdin (session/new)", async () => {
-    const log = join(dir, "gemini.log");
+  it("Antigravity (ACP): the token goes over stdin (session/new)", async () => {
+    const log = join(dir, "antigravity.log");
     const script = join(dir, "script.json");
     writeFileSync(script, "[]");
-    const adapter = new GeminiAdapter({ executable: fixture("fake-gemini", "gemini.mjs") });
+    const adapter = new AntigravityAdapter({
+      executable: fixture("fake-antigravity", "antigravity.mjs"),
+    });
     sessions.push(
       await adapter.openSession(
-        options({ env: { FAKE_GEMINI_LOG: log, FAKE_GEMINI_SCRIPT: script } }),
+        options({
+          env: {
+            HOME: dir,
+            USERPROFILE: dir,
+            FAKE_ANTIGRAVITY_LOG: log,
+            FAKE_ANTIGRAVITY_SCRIPT: script,
+          },
+        }),
       ),
     );
     expectNoTokenIn(spawned);

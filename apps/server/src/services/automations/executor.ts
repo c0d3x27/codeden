@@ -291,6 +291,7 @@ export class AutomationExecutor {
       provider: action.provider,
       model: action.model,
       effort: action.effort,
+      speed: action.speed,
       autonomy: req.autonomy,
       purpose: run.purpose,
       workKey: run.workKey,

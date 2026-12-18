@@ -8,7 +8,7 @@ import { CommandOutput } from "./command-output";
 import { useShownOutput } from "./cut-output";
 import { entryIcon, entryLabel } from "./tool-meta";
 
-function Details({ sessionId, entry }: { sessionId: string; entry: WorkEntry }) {
+function Details({ sessionId, entry, paused }: ToolRowProps) {
   const openTab = useLayoutStore((s) => s.openRightTab);
   const shown = useShownOutput(sessionId, entry);
   if (entry.kind === "reasoning") {
@@ -24,7 +24,7 @@ function Details({ sessionId, entry }: { sessionId: string; entry: WorkEntry }) 
         <CommandOutput
           command={entry.command}
           output={shown.text}
-          running={entry.status === "in_progress"}
+          running={!paused && entry.status === "in_progress"}
           exitCode={entry.exitCode}
           cwd={entry.cwd}
           notice={shown.notice}
@@ -97,6 +97,7 @@ interface ToolRowProps {
   sessionId: string;
   entry: WorkEntry;
   defaultOpen?: boolean;
+  paused?: boolean;
 }
 
 /**
@@ -108,11 +109,11 @@ export function ToolRow(props: ToolRowProps) {
   return <ToolRowView key={`${props.sessionId}:${props.entry.id}`} {...props} />;
 }
 
-function ToolRowView({ sessionId, entry, defaultOpen = false }: ToolRowProps) {
+function ToolRowView({ sessionId, entry, paused, defaultOpen = false }: ToolRowProps) {
   const [open, setOpen] = useState(defaultOpen);
   const Icon = entryIcon(entry);
   const { verb, target, meta } = entryLabel(entry);
-  const running = entry.status === "in_progress";
+  const running = !paused && entry.status === "in_progress";
   const failed = entry.status === "failed" || entry.status === "declined";
   const ms = entry.kind === "tool_call" ? entry.durationMs : undefined;
   const showDetails =
@@ -141,7 +142,7 @@ function ToolRowView({ sessionId, entry, defaultOpen = false }: ToolRowProps) {
         <span
           className={cn("col-start-2 ml-2 truncate text-muted-foreground", running && "text-shine")}
         >
-          {verb}
+          {paused ? "Pending" : verb}
         </span>
         {target && (
           <span
@@ -176,7 +177,7 @@ function ToolRowView({ sessionId, entry, defaultOpen = false }: ToolRowProps) {
       </button>
       {showDetails && (
         <div className="mt-1 mb-2 ml-6">
-          <Details sessionId={sessionId} entry={entry} />
+          <Details sessionId={sessionId} entry={entry} paused={paused} />
         </div>
       )}
     </div>

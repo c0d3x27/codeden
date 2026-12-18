@@ -11,3 +11,7 @@ ignoredBuiltDependencies:
 # install), reinstall it without asking "Proceed? (Y/n)": nothing answers that in an agent's
 # shell, so the install would wait forever. pnpm 10 reads this here, not from .npmrc.
 confirmModulesPurge: false
+
+# Keep the patched WebSocket version for the Box dependency too.
+overrides:
+  "@upstash/box>ws": 8.23.1

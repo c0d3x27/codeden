@@ -207,6 +207,42 @@ describe("sessions in a docker project", () => {
     expect(backend.calls).not.toContain("provision");
   });
 
+  it("defers a required remote orchestrator until its first message", async () => {
+    server.services.settings.update({ worktrees: { remoteOnly: "docker" } });
+    const created = await api("POST", "/sessions", {
+      role: "orchestrator",
+      projectId: null,
+      provider: "fake",
+      purpose: "Coordinate",
+      workspace: { mode: "repo_root" },
+    });
+    expect(created.body.status, JSON.stringify(created.body)).toBe("started");
+    const id = created.body.sessionId as string;
+    await server.services.sessions.launching.get(id);
+    expect(server.services.sessionRepo.get(id).workspace?.dormant).toBe(true);
+    expect(backend.specs).toHaveLength(0);
+    const result = await api("POST", `/sessions/${id}/messages`, { input: { text: "plan" } });
+    expect(result.status, JSON.stringify(result.body)).toBe(200);
+    expect(recordOf(id)?.backend).toBe("docker");
+    expect(server.services.sessionRepo.get(id).runnerId).toBe(recordOf(id)?.runnerId);
+  });
+  it("pauses a runner without deleting its disk and wakes only for new work", async () => {
+    const id = await startSession("pause me");
+    await waitUntil(() => server.services.sessionRepo.get(id).status === "idle");
+    const power = await server.services.worktreeCleanup.storage.act({
+      sessionId: id,
+      action: "pause",
+    });
+    expect(power.ok, power.message).toBe(true);
+    expect(backend.sandboxState).toBe("exited");
+    expect(backend.removed).toHaveLength(0);
+    await api("GET", `/sessions/${id}`);
+    expect(backend.sandboxState).toBe("exited");
+    const result = await api("POST", `/sessions/${id}/messages`, { input: { text: "resume" } });
+    expect(result.status, JSON.stringify(result.body)).toBe(200);
+    expect(backend.sandboxState).toBe("running");
+    expect(backend.specs).toHaveLength(1);
+  });
   it("lose their container when archived; uncommitted changes keep it unless forced", async () => {
     const id = await startSession("archive me");
     await waitUntil(() => server.services.sessionRepo.get(id).status === "idle");

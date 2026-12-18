@@ -5,17 +5,19 @@ import {
   type Artifact,
   type ArtifactKind,
   type Attachment,
+  FACTORY_STARTER,
+  type FactoryScreenshots,
   type ItemOf,
   MAX_ATTACHMENT_BYTES,
   type UserInput,
 } from "@codeden/contracts";
-import { and, desc, eq, type SQL } from "drizzle-orm";
+import { and, desc, eq, type SQL, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { rowToArtifact } from "../db/rows";
-import { artifacts } from "../db/schema";
+import { artifacts, sessions } from "../db/schema";
 import type { EventStore } from "../events/store";
 import { safeFileName } from "./artifact-names";
-import { badRequest, notFound } from "./errors";
+import { badRequest, conflict, notFound } from "./errors";
 import { realPathOf, resolveInside } from "./files/path-guard";
 import type { StagedUpload, UploadStore } from "./uploads";
 
@@ -75,6 +77,12 @@ export class ArtifactService {
   ) {}
 
   save(input: SaveArtifactInput): Artifact {
+    if (
+      (input.projectId && this.store.purgeRecord(input.projectId)) ||
+      (input.sessionId && this.store.sessionPurged(input.sessionId))
+    ) {
+      throw conflict("Artifact belongs to a purged project", "project_purge_fenced");
+    }
     const id = randomUUID();
     const folder = input.sessionId ?? "shared";
     const relative =
@@ -141,6 +149,39 @@ export class ArtifactService {
       .limit(500)
       .all()
       .map(rowToArtifact);
+  }
+
+  /** Limit in SQL after selecting the project's own factory sessions, including archived ones. */
+  factoryScreenshots(projectId: string): FactoryScreenshots {
+    return this.db
+      .select({
+        artifactId: artifacts.id,
+        sessionId: sessions.id,
+        createdAt: artifacts.createdAt,
+        title: sessions.title,
+        purpose: sessions.purpose,
+        issue: sessions.issue,
+      })
+      .from(artifacts)
+      .innerJoin(sessions, eq(sessions.id, artifacts.sessionId))
+      .where(
+        and(
+          eq(artifacts.projectId, projectId),
+          eq(sessions.projectId, projectId),
+          eq(artifacts.kind, "screenshot"),
+          eq(artifacts.mediaType, "image/png"),
+          sql`json_extract(${sessions.startedBy}, '$.kind') = ${FACTORY_STARTER.kind}`,
+          sql`json_extract(${sessions.startedBy}, '$.id') = ${FACTORY_STARTER.id}`,
+        ),
+      )
+      .orderBy(desc(artifacts.createdAt), desc(artifacts.id))
+      .limit(24)
+      .all()
+      .map(({ title, purpose, issue, ...shot }) => ({
+        ...shot,
+        title: issue?.title ?? title ?? purpose,
+        issueNumber: issue?.number ?? null,
+      }));
   }
 
   /** Absolute path of an artifact's file, guaranteed to be inside the artifacts folder. */

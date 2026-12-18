@@ -11,6 +11,11 @@ export const WindowState = z.object({
   maximized: z.boolean().default(false),
   /** Zoom factor (1 = 100%); missing (older files) or unreadable is 100%, never a lost window. */
   zoomFactor: z.number().catch(ZOOM_DEFAULT).transform(clampZoom),
+  /**
+   * Whether the UI was dark when the window last saved its state: the window and its loading
+   * screen open in that theme next time (missing, in older files: dark, the UI's default).
+   */
+  dark: z.boolean().optional(),
 });
 export type WindowState = z.infer<typeof WindowState>;
 

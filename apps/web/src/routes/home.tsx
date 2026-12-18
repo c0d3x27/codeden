@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { Bot, FolderPlus, GitPullRequest, ListChecks, ShieldAlert, Sparkles } from "lucide-react";
 import { RoleChat } from "@/components/orchestration/role-chat";
+import { WorkOverview } from "@/components/orchestration/work-overview";
 import { ProjectTile } from "@/components/shell/sidebar/project-group";
 import { useSnapshotData } from "@/lib/queries";
 import { useComposerStore } from "@/stores/composer";
@@ -95,6 +96,7 @@ export function HomePage() {
   return (
     <RoleChat
       kind="orchestrator"
+      overview={<WorkOverview />}
       projectId={null}
       empty={(draftKey) => <OrchestratorEmpty draftKey={draftKey} />}
     />

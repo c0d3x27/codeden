@@ -73,6 +73,53 @@ afterEach(async () => {
 });
 
 describe("ProjectService", () => {
+  it("initializes and registers an empty local Git project without a remote", async () => {
+    const folder = join(dir, "offline");
+    mkdirSync(folder);
+    const created = await service.create({ source: { type: "init", path: folder } });
+    expect(created.project).toMatchObject({
+      kind: "local",
+      isGitRepo: true,
+      defaultBranch: "main",
+    });
+    expect(created.detected).toMatchObject({ github: null, remoteUrl: null });
+    expect(git(folder, "rev-parse", "--verify", "HEAD").toString().trim()).toMatch(/^[a-f0-9]+$/);
+    expect(git(folder, "remote").toString().trim()).toBe("");
+    const worktree = join(dir, "offline-worktree");
+    git(folder, "worktree", "add", "-b", "test-worktree", worktree);
+    expect(existsSync(join(worktree, ".git"))).toBe(true);
+    git(folder, "worktree", "remove", worktree);
+  });
+
+  it("deletes a newly initialized repository and preserves other project files", async () => {
+    const folder = join(dir, "disposable");
+    const other = join(dir, "keep");
+    const dataHome = join(dir, "data");
+    for (const path of [folder, other, dataHome]) mkdirSync(path);
+    const { project } = await service.create({ source: { type: "init", path: folder } });
+    const kept = await service.create({ source: { type: "local", path: other } });
+    writeFileSync(join(other, "keep.txt"), "keep");
+    expect(existsSync(join(folder, ".git"))).toBe(true);
+    service.deleteFolder(project.id, project.name, dataHome);
+    expect(existsSync(folder)).toBe(false);
+    expect(service.get(project.id).archivedAt).not.toBeNull();
+    expect(existsSync(join(other, "keep.txt"))).toBe(true);
+    expect(service.get(kept.project.id).archivedAt).toBeNull();
+  });
+
+  it("refuses to initialize non-empty and already registered folders", async () => {
+    const folder = join(dir, "occupied");
+    mkdirSync(folder);
+    writeFileSync(join(folder, ".keep"), "untouched");
+    await expect(service.create({ source: { type: "init", path: folder } })).rejects.toThrow();
+    expect(existsSync(join(folder, ".git"))).toBe(false);
+    const registered = join(dir, "registered");
+    mkdirSync(registered);
+    await service.create({ source: { type: "local", path: registered } });
+    await expect(service.create({ source: { type: "init", path: registered } })).rejects.toThrow();
+    expect(existsSync(join(registered, ".git"))).toBe(false);
+  });
+
   it("adds plain folders as local projects with unique slugs", async () => {
     mkdirSync(join(dir, "a", "app"), { recursive: true });
     mkdirSync(join(dir, "b", "app"), { recursive: true });

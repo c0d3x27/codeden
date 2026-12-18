@@ -51,7 +51,7 @@ interface InFlightFacts {
 
 function inFlightFacts(ctx: FactoryContext, projectId: string): InFlightFacts {
   return {
-    available: ctx.sessions.providers(),
+    available: ctx.sessions.providers(projectId),
     limits: ctx.projects.get(projectId).factoryLimits,
   };
 }

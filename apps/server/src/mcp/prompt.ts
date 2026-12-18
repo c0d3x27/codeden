@@ -1,11 +1,13 @@
 import type { Project, Session } from "@codeden/contracts";
 import { CODEDEN_HOME_RULE, rolePrompt } from "../services/orchestration/prompts";
+import { allowedLevel } from "../services/sessions/permissions";
 
 /** Name of CodeDen's MCP server inside agent sessions (tools appear as `codeden` tools). */
 export const MCP_SERVER_NAME = "codeden";
 
 /** What the CodeDen system prompt depends on: who started the session and where it works. */
-export type PromptSession = Pick<Session, "role" | "startedBy" | "worktreePath" | "autonomy">;
+export type PromptSession = Pick<Session, "role" | "startedBy" | "worktreePath" | "autonomy"> &
+  Partial<Pick<Session, "provider">>;
 
 /** The session's project, when it has one: GitHub projects get the pull request flow. */
 export type PromptProject = Pick<Project, "kind"> | null;
@@ -16,6 +18,13 @@ export type PromptProject = Pick<Project, "kind"> | null;
  */
 const USER_DECISIONS =
   "destructive or irreversible steps (deleting data or someone else's work, force-pushing, rewriting shared history), spending money or creating accounts or credentials, outward-facing actions your brief didn't ask for (publishing, releases, deploys, messages or comments to other people), protected areas, or a request with two readings that lead to substantially different work";
+
+/**
+ * How findings about code are reported: which revision was examined, against the default
+ * branch, and what was proven versus only found. Your reply is prose for the user.
+ */
+const REPORT_RULE =
+  "- When you report on code you examined (a review, an audit, a scan), name the repository, branch and exact commit you examined (`git rev-parse HEAD`) and how it compares with origin's default branch (`git ls-remote --symref origin HEAD`, then ahead/behind counts); if they differ, say the results are for your commit only. Keep scans run, confirmed findings, unverified findings and untested fixes apart: a read-only scan proves no fix. When a source can't be reached (an alerts API, a tool), say so instead of estimating counts. Make tool calls only through your tools, never as tool-call markup in your reply.";
 
 const TOOLS = `## CodeDen tools
 
@@ -44,7 +53,7 @@ function workspaceLine(session: PromptSession): string {
  */
 function permissionLine(session: PromptSession): string {
   const where = session.worktreePath ? "your worktree" : "your working directory";
-  switch (session.autonomy) {
+  switch (allowedLevel(session.autonomy, session)) {
     case "read_only":
       return "- Your permission level is Read-only: you can read and run the project's checks, but not edit files, commit or push. Report what you found instead of asking to change things.";
     case "supervised":
@@ -53,6 +62,8 @@ function permissionLine(session: PromptSession): string {
       return `- Your permission level is Auto: edits and commands inside ${where} are pre-approved, so go ahead. Risky actions ask the user for approval automatically, so you don't need to ask first.`;
     case "full":
       return `- Your permission level is Full: edits and commands inside ${where} are pre-approved, so go ahead. Anything outside it is refused or goes to the user for approval automatically, so you don't need to ask first.`;
+    case "unrestricted":
+      return "- Your permission level is Unrestricted: edits and commands are pre-approved inside and outside your worktree, so go ahead and keep to what your brief asks. CodeDen's own home and the agent CLIs' logins still go to the user for approval automatically.";
   }
 }
 
@@ -100,6 +111,7 @@ export function agentPrompt(session: PromptSession, project: PromptProject): str
     starterLine(session),
     `- ${CODEDEN_HOME_RULE}`,
     '- End each turn with what you did and what you assumed, not with a question. Put optional next steps in `suggest_followups` instead of asking "Want me to ...?".',
+    REPORT_RULE,
   ].filter((l): l is string => l !== null);
   return [
     "# Working inside CodeDen",
@@ -116,5 +128,23 @@ export function agentPrompt(session: PromptSession, project: PromptProject): str
 
 /** The CodeDen section appended to a session's system prompt, by role (§7.5, §8.3). */
 export function codedenSystemPrompt(session: PromptSession, project: PromptProject): string {
-  return session.role === "agent" ? agentPrompt(session, project) : rolePrompt(session.role);
+  const prompt =
+    session.role === "agent" ? agentPrompt(session, project) : rolePrompt(session.role);
+  const sections = [prompt];
+  if (session.role === "pm" && project?.kind === "local") {
+    sections.push(
+      "For native local Git projects, use list_local_issues, get_local_issue and create_local_issue when listed, not GitHub issue tools. File work requested by the user with acceptance criteria and let the native factory handle the pipeline. Never start a duplicate builder or bypass review, checks or merge policy. Automated discovery belongs to the native scout.",
+    );
+  }
+  if (session.provider === "opencode") {
+    const example = {
+      agent: "codeden_finish",
+      pm: "codeden_list_sessions",
+      orchestrator: "codeden_list_projects",
+    }[session.role];
+    sections.unshift(
+      `OpenCode tool names: CodeDen MCP tools are registered with the codeden_ prefix (for example ${example}). Only use tools listed for your current role and session. Bare CodeDen tool names in the instructions below are descriptive names, not callable OpenCode names. Invoke the exact registered name via the tool interface, never print the call as text. Do not prefix built-in tools or other servers' tools.`,
+    );
+  }
+  return sections.join("\n\n");
 }

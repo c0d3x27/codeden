@@ -1,5 +1,13 @@
 import { z } from "zod";
-import { AutonomyLevel, Id, ProviderId, ReasoningEffort, Role, Timestamp } from "./common";
+import {
+  AutonomyLevel,
+  Id,
+  ModelSpeed,
+  ProviderId,
+  ReasoningEffort,
+  Role,
+  Timestamp,
+} from "./common";
 import { ApprovalDecider, ApprovalDecision } from "./items";
 
 /**
@@ -30,6 +38,8 @@ export const ProviderCapabilities = z.object({
   images: z.boolean(),
   planMode: z.boolean(),
   reasoningEffort: z.boolean(),
+  /** Sessions can select one of the speeds listed by the model. */
+  modelSpeed: z.boolean().optional(),
   /** MCP servers can be injected (required for CodeDen tools). */
   mcp: z.boolean(),
   skills: z.boolean(),
@@ -58,6 +68,10 @@ export const ProviderCapabilities = z.object({
    * False or absent: it needs credentials.
    */
   credentialFree: z.boolean().optional(),
+  /** Interactive CLI sign-in supported on a private Box for a user-started task. */
+  boxLogin: z.literal("device").optional(),
+  /** Delegated environment names recognised by this adapter on a dedicated runner. */
+  runnerCredentials: z.array(z.string().regex(/^[A-Z][A-Z0-9_]*(API_KEY|AUTH_TOKEN)$/)).optional(),
   /**
    * The conversation can be compacted on demand (`ProviderSession.compact`, the runner's
    * `session.compact`): the provider summarizes its history to free up context, as a turn of its
@@ -105,6 +119,8 @@ export const ModelInfo = z.object({
   label: z.string(),
   description: z.string().optional(),
   efforts: z.array(ReasoningEffort).default([]),
+  /** Explicit tiers, including standard. Missing when the model has no speed control. */
+  speeds: z.array(z.object({ id: ModelSpeed, description: z.string().optional() })).optional(),
   defaultEffort: ReasoningEffort.optional(),
   isDefault: z.boolean().optional(),
   contextWindow: z.int().positive().optional(),
@@ -121,6 +137,24 @@ export const ProjectModels = z.object({
   warnings: z.array(z.string()).default([]),
 });
 export type ProjectModels = z.infer<typeof ProjectModels>;
+
+/**
+ * Static configuration evidence only, not a network sandbox or proof of inference.
+ * No URL, file path, credentials or provider error contents cross the runner boundary.
+ */
+export const LocalEndpointEvidence = z.object({
+  state: z.enum(["configured", "unverified"]),
+  reason: z.enum([
+    "loopback_config",
+    "unsupported_provider",
+    "explicit_config_required",
+    "config_unreadable",
+    "config_override",
+    "model_not_configured",
+    "endpoint_not_loopback",
+  ]),
+});
+export type LocalEndpointEvidence = z.infer<typeof LocalEndpointEvidence>;
 
 /** Static description of a provider adapter as loaded by a runner. */
 export const ProviderInfo = z.object({
@@ -258,7 +292,11 @@ export const SessionOptions = z.object({
    */
   projectDir: z.string().min(1).optional(),
   model: z.string().optional(),
+  /** Internal runner guard for native local factory sessions. */
+  localFactory: z.boolean().optional(),
   effort: ReasoningEffort.optional(),
+  /** Explicit speed on a model that offers speed selection. */
+  speed: ModelSpeed.optional(),
   autonomy: AutonomyLevel,
   /** Extra system prompt appended to the provider's own. */
   systemPrompt: z.string().optional(),

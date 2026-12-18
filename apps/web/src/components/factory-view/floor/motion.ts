@@ -22,7 +22,7 @@ import {
   type Walker,
   walkerTile,
 } from "../scene/walk";
-import { type FigureStatus, figureStatus } from "./figure-look";
+import { type FigureStatus, figureStatus, STEP_OUT } from "./figure-look";
 import type { FigureFrame } from "./frames";
 import { seatFrames } from "./seat-frames";
 
@@ -140,10 +140,22 @@ export class FloorMotion {
     const walking = new Set(this.movers.filter((m) => !m.ghost).map((m) => m.key));
     if (except) walking.add(except);
     const out = new Set<number>();
+    const approvals = new Set(
+      scene.agents.filter((a) => a.status === "approval").map((a) => a.key),
+    );
     for (const [key, s] of scene.seating.seats) {
       if (walking.has(key)) continue;
       const seat = seatAt(layout, s.station, s.tile);
-      if (seat && !seat.offFloor) for (const id of footprint(grid, seat.stand)) out.add(id);
+      if (!seat || seat.offFloor) continue;
+      for (const id of footprint(grid, seat.stand)) out.add(id);
+      if (seat.desk && approvals.has(key)) {
+        const side = { x: seat.stand.x + STEP_OUT.x, z: seat.stand.z + STEP_OUT.z };
+        for (const id of footprint(grid, side)) out.add(id);
+      }
+    }
+    for (const m of this.movers) {
+      if (m.key !== except && (m.delay > 0 || arrived(m.walker)))
+        for (const id of footprint(grid, m.to)) out.add(id);
     }
     for (const s of this.stills) for (const id of footprint(grid, s.at)) out.add(id);
     return out;
@@ -341,9 +353,11 @@ export class FloorMotion {
     const moving = new Set<string>();
     for (const m of this.movers) {
       moving.add(m.key);
-      const walking = m.delay === 0 && (m.from !== m.to || !arrived(m.walker));
-      const x = m.from.x + (m.to.x - m.from.x) * k;
-      const z = m.from.z + (m.to.z - m.from.z) * k;
+      const walking = m.delay === 0 && m.from !== m.to;
+      // A short weight transfer at each footfall, without coming to a halt every cell.
+      const travel = k - 0.032 * Math.sin(k * 2 * Math.PI);
+      const x = m.from.x + (m.to.x - m.from.x) * travel;
+      const z = m.from.z + (m.to.z - m.from.z) * travel;
       out.push({
         key: m.key,
         agent: m.agent,
@@ -386,7 +400,7 @@ export class FloorMotion {
 }
 
 /** A standing figure keeps others this far from where it stands (its body, and a little room). */
-const BODY_REACH = 0.32;
+const BODY_REACH = 0.45;
 
 /** The cells a figure standing at `p` takes: those whose centre lies within its reach. */
 export function footprint(grid: WalkGrid, p: Point): number[] {

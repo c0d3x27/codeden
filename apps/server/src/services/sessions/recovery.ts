@@ -67,9 +67,11 @@ export class SessionRecovery {
     // Only sessions that were cut off before this runner was ready. A session started on it
     // meanwhile can turn `running` while `runner.status` is in flight (its first events can
     // arrive in the same read as the reply) and must not be mistaken for a cut-off one.
+    // An archived session is done: carrying it on would bring back an agent nobody watches
+    // (messaging it is what brings it back, and archiving stops it).
     const candidates = repo
       .list({ status: [...CUT_OFF] })
-      .filter((s) => !sessions.launching.has(s.id) && onThisRunner(s.id))
+      .filter((s) => !s.archivedAt && !sessions.launching.has(s.id) && onThisRunner(s.id))
       .map((s) => s.id);
     // Still cut off: not being started, and no message, Retry or queued delivery on its way.
     const stillCutOff = (id: string) => {

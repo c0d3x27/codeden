@@ -14,22 +14,44 @@
     <meta name="apple-mobile-web-app-title" content="CodeDen" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black" />
     <title>CodeDen</title>
+    <script src="/boot.js"></script>
     <style>
-      #startup-fallback {
-        visibility: hidden;
-        animation: show-startup-fallback 0s 1.5s forwards;
+      /*
+       * The loading screen, painted from this file alone before any script or stylesheet of the
+       * app has loaded; React replaces it with the app. The colours match the app's background
+       * and the CodeDen mark (components/shell/logo.tsx).
+       */
+      html { background: #f9fafb; color-scheme: light; }
+      html.dark { background: #0f1115; color-scheme: dark; }
+      #boot {
+        position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center;
+        justify-content: center; gap: 14px;
+        font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: #6b7280;
       }
-      @keyframes show-startup-fallback {
-        to { visibility: visible; }
-      }
+      html.dark #boot { color: #8b909a; }
+      #boot svg { width: 44px; height: 44px; animation: boot-pulse 1.6s ease-in-out infinite; }
+      #boot rect { fill: rgba(15, 17, 21, 0.06); }
+      html.dark #boot rect { fill: rgba(255, 255, 255, 0.06); }
+      #boot p { margin: 0; opacity: 0; animation: boot-show 0.3s ease-out forwards; }
+      /* Only a load that takes a moment says so, and only a slow one offers a reload. */
+      #boot .boot-status { animation-delay: 0.4s; }
+      #boot .boot-slow { animation-delay: 10s; font-size: 12px; }
+      #boot a { color: inherit; }
+      @keyframes boot-pulse { 50% { opacity: 0.55; } }
+      @keyframes boot-show { to { opacity: 1; } }
+      @media (prefers-reduced-motion: reduce) { #boot svg { animation: none; } }
     </style>
   </head>
   <body>
     <div id="root">
-      <main id="startup-fallback">
-        <h1>CodeDen is loading</h1>
-        <p>If this page stays here, <a href="/">open CodeDen again</a>.</p>
-      </main>
+      <div id="boot" role="status" aria-label="Starting CodeDen">
+        <svg viewBox="0 0 32 32" aria-hidden="true">
+          <rect width="32" height="32" rx="8" />
+          <path fill="#f59e0b" fill-rule="evenodd" d="M15.04 5.78L10.7 5.78A1.04 1.04 0 0 0 9.8 6.3L4.5 15.48A1.04 1.04 0 0 0 4.5 16.52L9.8 25.7A1.04 1.04 0 0 0 10.7 26.22L15.04 26.22L15.04 21.54L13.1 21.54A0.52 0.52 0 0 1 12.65 21.28L9.75 16.26A0.52 0.52 0 0 1 9.75 15.74L12.65 10.72A0.52 0.52 0 0 1 13.1 10.46L15.04 10.46ZM16.96 5.78L21.3 5.78A1.04 1.04 0 0 1 22.2 6.3L27.5 15.48A1.04 1.04 0 0 1 27.5 16.52L22.2 25.7A1.04 1.04 0 0 1 21.3 26.22L16.96 26.22ZM19.32 12.22A0.42 0.42 0 0 1 20.1 12.01L22.25 15.74A0.52 0.52 0 0 1 22.25 16.26L20.1 19.99A0.42 0.42 0 0 1 19.32 19.78Z" />
+        </svg>
+        <p class="boot-status">Starting CodeDen…</p>
+        <p class="boot-slow">Taking longer than usual? <a href="/">Reload</a></p>
+      </div>
     </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

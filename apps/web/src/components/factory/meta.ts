@@ -138,7 +138,7 @@ export const PR_STATE_LABEL: Record<FactoryPrState, { label: string; tone: Tone;
   stuck: {
     label: "Stuck",
     tone: "failed",
-    help: "The factory can't settle this by itself: it was already rebuilt once, or CI can never run. It is in your inbox.",
+    help: "Open the inbox to see what’s blocking this pull request and how to resume it.",
   },
 };
 

@@ -1,7 +1,7 @@
 import {
   type Automation,
+  type AutomationLevel,
   type AutomationRun,
-  type AutonomyLevel,
   type GitHubIssueRef,
   type GithubIssue,
   type InboxItem,
@@ -54,7 +54,7 @@ export interface TriageDeps {
    * The permission level of a session it starts: its policy's, capped at the level a person
    * approved (undefined: the project's default). The policy's own level when absent.
    */
-  sessionAutonomy?: (automation: Automation, project: Project) => AutonomyLevel | undefined;
+  sessionAutonomy?: (automation: Automation, project: Project) => AutomationLevel | undefined;
   /** Running or queued work in a project (sessions and automation runs). */
   activeWork: (projectId: string) => WorkSummary[];
   /** A report arrived: complete the triage runs waiting on this issue. */

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AutonomyLevel, Id, ProviderId, ReasoningEffort, Timestamp } from "../common";
+import { AutonomyLevel, Id, ModelSpeed, ProviderId, ReasoningEffort, Timestamp } from "../common";
 import { ProjectExecution } from "../execution";
 import { AutonomyMode, DEFAULT_VISION_PATH, FactoryLimits } from "../factory";
 
@@ -46,6 +46,8 @@ const projectBase = {
   defaultModel: z.string().nullable().default(null),
   /** The reasoning effort that goes with `defaultModel`; null: the model's default. */
   defaultEffort: ReasoningEffort.nullable().default(null),
+  /** Optional speed on the selected provider and model. */
+  defaultSpeed: ModelSpeed.nullable().optional(),
   /** Overrides the global default per-session autonomy level (§11.2). */
   autonomy: AutonomyLevel.nullable(),
   /** Project autonomy mode (§10.1). */

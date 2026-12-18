@@ -21,6 +21,7 @@ import {
   WALL_H,
   type WorkshopLayout,
 } from "../scene/layout";
+import { architecture } from "./architecture";
 import { hasLaptop } from "./desk-props";
 import { at, type Kit, setColour } from "./kit";
 import type { FloorPalette } from "./palette";
@@ -94,6 +95,7 @@ export function buildWorkshop(layout: WorkshopLayout, p: FloorPalette, kit: Kit)
   const cx = (x0 + x1) / 2;
   const cz = (z0 + z1) / 2;
 
+  group.add(architecture(layout.bounds, WALL_H, layout.zones, p, kit, unit));
   // The floor, painted in one texture.
   const floorTex = kit.canvasTexture(floorCanvas(layout, p));
   const floor = new Mesh(

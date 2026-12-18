@@ -1,4 +1,4 @@
-import type { RunnerBackendId, RunnerRecordState } from "@codeden/contracts";
+import type { RunnerBackendId, RunnerPool, RunnerRecordState } from "@codeden/contracts";
 import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 /**
@@ -16,6 +16,7 @@ export const runners = sqliteTable(
     /** The runner's journal id from its `welcome`; what `sessions.runner_id` holds. */
     runnerId: text("runner_id"),
     sandboxRef: text("sandbox_ref"),
+    pool: text("pool", { mode: "json" }).$type<RunnerPool>(),
     projectId: text("project_id"),
     sessionId: text("session_id"),
     state: text("state").$type<RunnerRecordState>().notNull(),

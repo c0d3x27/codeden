@@ -1,39 +1,41 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import type {
-  AutonomyLevel,
-  CompactSessionResponse,
-  ForkSessionRequest,
-  ForkSessionResponse,
-  HandoffSessionRequest,
-  HandoffSessionResponse,
-  JsonValue,
-  ProviderInfo,
-  QueuedMessage,
-  QueueSender,
-  RespondRequest,
-  ReviewSessionRequest,
-  ReviewSessionResponse,
-  RoleDefaults,
-  SendMessageRequest,
-  SendMessageResponse,
-  Session,
-  SessionDetail,
-  StartSessionRequest,
-  StartSessionResponse,
-  UpdateSessionRequest,
-  UserInput,
-  WorkspaceRequest,
+import {
+  type AutonomyLevel,
+  type CompactSessionResponse,
+  type ForkSessionRequest,
+  type ForkSessionResponse,
+  type HandoffSessionRequest,
+  type HandoffSessionResponse,
+  isActiveSession,
+  type JsonValue,
+  type ProviderInfo,
+  type QueuedMessage,
+  type QueueSender,
+  type RespondRequest,
+  type ReviewSessionRequest,
+  type ReviewSessionResponse,
+  type RoleDefaults,
+  type SendMessageRequest,
+  type SendMessageResponse,
+  type Session,
+  type SessionDetail,
+  type StartSessionRequest,
+  type StartSessionResponse,
+  type UpdateSessionRequest,
+  type UserInput,
+  type WorkspaceRequest,
 } from "@codeden/contracts";
 import type { SandboxService } from "../../execution/sandboxes";
 import type { McpTokenStore } from "../../mcp/tokens";
 import type { SettingsStore } from "../../settings-store";
 import type { ArtifactService } from "../artifacts";
-import { badRequest, conflict, ServiceError } from "../errors";
+import { badRequest, conflict, RunnerLoginRequired, ServiceError } from "../errors";
 import type { InboxService } from "../inbox-service";
 import { projectDefaultProvider } from "../projects/project-config";
 import type { ProjectService } from "../projects/project-service";
 import type { ProjectRedetector } from "../projects/redetector";
+import { supportedSpeed } from "../providers/model-speed";
 import {
   type RunnerDeps,
   type RunnerPort,
@@ -53,7 +55,13 @@ import { type InputDecorator, mayHaveStarted } from "./input-decorator";
 import type { LaunchFork, SessionLauncher } from "./launcher";
 import type { Outbox } from "./outbox";
 import { isTransientRunnerError, isTurnRunningError, OutboxHolds } from "./outbox-holds";
-import { planModeUnsupported, readOnlyUnsupported } from "./permissions";
+import {
+  allowedLevel,
+  planModeUnsupported,
+  readOnlyUnsupported,
+  unrestrictedRefused,
+} from "./permissions";
+import { ProjectAdmission } from "./project-admission";
 import { AUTO_ORDER, autoOrder } from "./provider-order";
 import type { Answerer, QuestionBroker } from "./questions";
 import { applyPendingConfig, updateSession } from "./reconfigure";
@@ -77,7 +85,8 @@ export interface SessionServiceDeps extends RunnerDeps {
   /** Wait before retrying a queued message the runner could not take (default 30 s). */
   outboxRetryMs?: number;
   /** Refuses starts a project's sandboxes can't host (`docs/remote-runners.md` §8). */
-  sandboxes?: Pick<SandboxService, "assertStartable" | "wants">;
+  sandboxes?: Pick<SandboxService, "assertStartable" | "wants"> &
+    Partial<Pick<SandboxService, "assertPlacement" | "power" | "recordFor" | "identityFor">>;
   /**
    * Brings a project's record up to date with its folder (`isGitRepo`) when the start-up check
    * hasn't reached it yet (#425). Without it, starts trust the record as it is.
@@ -123,11 +132,38 @@ export class SessionService {
    * waits in the queue, which moves on with the rest, instead of starting a turn on it.
    */
   private readonly retiring = new Set<string>();
+  private readonly admission = new ProjectAdmission();
 
   constructor(private readonly deps: SessionServiceDeps) {
     this.holds = new OutboxHolds({
       retryMs: deps.outboxRetryMs,
       onRetry: (id) => void this.flushOutbox(id).catch(() => undefined),
+    });
+  }
+
+  /**
+   * Hold a process-local admission fence for a native merge. A caller still needs
+   * the local operation lock, durable intent and exclusive external Git access.
+   */
+  withQuiescentProject<T>(projectId: string, work: () => Promise<T>): Promise<T> {
+    return this.admission.exclusive(projectId, async () => {
+      const sessions = this.deps.repo.list({ projectId });
+      // list() is capped: never assume the unseen sessions are idle.
+      if (
+        sessions.length >= 1000 ||
+        sessions.some(
+          (s) =>
+            isActiveSession(s) ||
+            this.launching.has(s.id) ||
+            this.delivering.has(s.id) ||
+            this.retiring.has(s.id) ||
+            this.hasOutbox(s.id) ||
+            this.checkRuns?.isRunning(s.id),
+        )
+      ) {
+        throw conflict("Project sessions or checks are not quiescent", "project_busy");
+      }
+      return work();
     });
   }
 
@@ -154,14 +190,27 @@ export class SessionService {
         );
       }
     }
-    if (req.autonomy === "read_only" || req.planMode !== undefined) {
+    if (
+      req.autonomy === "read_only" ||
+      req.autonomy === "unrestricted" ||
+      req.planMode !== undefined
+    ) {
       const session = this.deps.repo.get(id);
       if (req.autonomy === "read_only") {
         this.assertReadOnlySupported(session.role, session.provider, req.autonomy, id);
       }
+      const refused = req.autonomy === "unrestricted" && unrestrictedRefused(session);
+      if (refused) throw badRequest(refused, "unrestricted_refused");
       if (req.planMode !== undefined) {
         this.assertPlanModeSupported(session.role, session.provider, id);
       }
+    }
+    if (req.model !== undefined || req.speed !== undefined) {
+      const session = this.deps.repo.get(id);
+      const model = req.model === undefined ? session.model : req.model;
+      if (req.speed) assertSpeed(this.provider(session.provider, id), model, req.speed);
+      // Changing models never carries a paid tier over implicitly.
+      else if (model !== session.model && session.speed) req = { ...req, speed: null };
     }
     return updateSession(this.deps.repo, this.runnerOf(id), id, req);
   }
@@ -200,8 +249,10 @@ export class SessionService {
 
   async start(req: StartSessionRequest): Promise<StartSessionResponse> {
     const { repo, projects } = this.deps;
+    this.admission.assertOpen(req.projectId);
     // The workspace follows `isGitRepo`: read it once the folder has been checked since start.
     if (req.projectId) await this.deps.projectChecks?.current(req.projectId);
+    this.admission.assertOpen(req.projectId);
     const project = req.projectId ? projects.get(req.projectId) : null;
     if (project?.archivedAt) throw badRequest("The project is archived", "project_archived");
     if (!project && req.role !== "orchestrator") {
@@ -261,6 +312,7 @@ export class SessionService {
         roleProvider: this.deps.settings.get().providers[req.role].provider,
       }),
     };
+    this.admission.assertOpen(req.projectId);
     repo.create(session, meta);
     if (queued) {
       return { status: "queued", sessionId: session.id, behind: queuedBehind };
@@ -276,11 +328,13 @@ export class SessionService {
    */
   async fork(id: string, req: ForkSessionRequest): Promise<ForkSessionResponse> {
     const { repo, projects } = this.deps;
-    await this.sourceProjectChecked(id);
-    const plan = await planFork({ repo, projects, runner: this.runnerOf(id) }, id, req);
-    repo.create(plan.session, plan.meta);
-    this.launchInBackground(plan.session.id, undefined, plan.start.workspace, plan.start.fork);
-    return { sessionId: plan.session.id };
+    return this.admission.shared(repo.get(id).projectId, async () => {
+      await this.sourceProjectChecked(id);
+      const plan = await planFork({ repo, projects, runner: this.runnerOf(id) }, id, req);
+      repo.create(plan.session, plan.meta);
+      this.launchInBackground(plan.session.id, undefined, plan.start.workspace, plan.start.fork);
+      return { sessionId: plan.session.id };
+    });
   }
 
   /**
@@ -291,11 +345,17 @@ export class SessionService {
    */
   async handoff(id: string, req: HandoffSessionRequest): Promise<HandoffSessionResponse> {
     const { repo, projects, utility } = this.deps;
-    await this.sourceProjectChecked(id);
-    const plan = await planHandoff({ repo, projects, runner: this.runnerOf(id), utility }, id, req);
-    repo.create(plan.session, plan.meta);
-    this.launchInBackground(plan.session.id, undefined, plan.start.workspace, plan.start.fork);
-    return { sessionId: plan.session.id };
+    return this.admission.shared(repo.get(id).projectId, async () => {
+      await this.sourceProjectChecked(id);
+      const plan = await planHandoff(
+        { repo, projects, runner: this.runnerOf(id), utility },
+        id,
+        req,
+      );
+      repo.create(plan.session, plan.meta);
+      this.launchInBackground(plan.session.id, undefined, plan.start.workspace, plan.start.fork);
+      return { sessionId: plan.session.id };
+    });
   }
 
   /**
@@ -306,11 +366,13 @@ export class SessionService {
    */
   async review(id: string, req: ReviewSessionRequest): Promise<ReviewSessionResponse> {
     const { repo, projects } = this.deps;
-    await this.sourceProjectChecked(id);
-    const plan = await planReview({ repo, projects, runner: this.runnerOf(id) }, id, req);
-    repo.create(plan.session, plan.meta);
-    this.launchInBackground(plan.session.id, undefined, plan.start.workspace, plan.start.fork);
-    return { sessionId: plan.session.id };
+    return this.admission.shared(repo.get(id).projectId, async () => {
+      await this.sourceProjectChecked(id);
+      const plan = await planReview({ repo, projects, runner: this.runnerOf(id) }, id, req);
+      repo.create(plan.session, plan.meta);
+      this.launchInBackground(plan.session.id, undefined, plan.start.workspace, plan.start.fork);
+      return { sessionId: plan.session.id };
+    });
   }
 
   /** Fork, handoff and review refuse a project that isn't a git repository: check it first. */
@@ -321,6 +383,7 @@ export class SessionService {
 
   /** Start a queued session whose blockers finished (called by the queue). */
   startQueued(session: Session): void {
+    if (this.admission.isExclusive(session.projectId)) return;
     const meta = this.deps.repo.find(session.id)?.startMeta;
     const pending = meta?.pending ?? { workspace: { mode: "worktree" as const } };
     this.deps.repo.setStartMeta(session.id, (m) => ({
@@ -328,7 +391,13 @@ export class SessionService {
       pending: null,
     }));
     this.deps.repo.update(session.id, (s) =>
-      s.status === "queued" ? { ...s, status: "starting" } : s,
+      s.status === "queued"
+        ? {
+            ...s,
+            status: "starting",
+            workspace: s.workspace?.waiting ? { ...s.workspace, waiting: undefined } : s.workspace,
+          }
+        : s,
     );
     this.launchInBackground(session.id, pending.input, pending.workspace);
   }
@@ -341,9 +410,11 @@ export class SessionService {
   ): Promise<SendMessageResponse> {
     const session = this.deps.repo.get(id);
     assertProjectActive(this.deps.projects, session);
+    this.admission.assertOpen(session.projectId);
     // A newer session holds the role: this one stays archived (§8.1).
     if (isArchivedRoleSession(session)) throw archivedRoleRefusal(session);
-    if (NOT_STARTED.has(session.status)) return this.enqueue(id, req.input, from);
+    if (NOT_STARTED.has(session.status) || session.workspace?.waiting?.login)
+      return this.enqueue(id, req.input, from);
     // A turn on its way to the runner counts as running, though there is nothing to steer yet.
     // So does a session being retired: the message moves on with its queue (`stopKeepingQueue`).
     const delivering = this.delivering.has(id) || this.retiring.has(id);
@@ -373,6 +444,11 @@ export class SessionService {
     try {
       await this.sendNow(session, req.input, from);
     } catch (error) {
+      if (error instanceof RunnerLoginRequired && from === "user") {
+        const queued = this.enqueue(id, req.input, from, place);
+        this.waitForLogin(id, error);
+        return queued;
+      }
       // The provider is still running a turn the server had not seen: the message waits for it.
       if (isTurnRunningError(error)) {
         if (req.whenBusy === "reject") throw conflict("A turn is running", "turn_running");
@@ -429,6 +505,7 @@ export class SessionService {
   async compact(id: string): Promise<CompactSessionResponse> {
     const session = this.deps.repo.get(id);
     assertProjectActive(this.deps.projects, session);
+    this.admission.assertOpen(session.projectId);
     const refusal = compactRefusal(session, this.provider(session.provider, id), {
       delivering: this.delivering.has(id),
       queued: this.deps.outbox.count(id),
@@ -548,7 +625,9 @@ export class SessionService {
     const next = this.deps.outbox.peek(id);
     if (!next) return;
     const session = this.deps.repo.get(id);
+    if (session.workspace?.waiting?.login) return;
     if (!FLUSHABLE.has(session.status) || isArchivedRoleSession(session)) return;
+    if (this.admission.isExclusive(session.projectId)) return;
     // Its project was archived while the message waited: it stays queued, undelivered.
     if (inArchivedProject(this.deps.projects, session)) return;
     this.deps.outbox.remove(next, "sent");
@@ -560,6 +639,11 @@ export class SessionService {
         this.flushIfSettled(id);
         return;
       }
+      if (error instanceof RunnerLoginRequired) {
+        this.deps.outbox.restore(next);
+        this.waitForLogin(id, error);
+        return;
+      }
       const transient = isTransientRunnerError(error);
       this.holds.hold(id, transient);
       this.deps.outbox.restore(next);
@@ -569,6 +653,17 @@ export class SessionService {
     }
   }
 
+  private waitForLogin(id: string, error: RunnerLoginRequired) {
+    this.deps.repo.update(id, (s) => ({
+      ...s,
+      status: "idle",
+      workspace: {
+        ...s.workspace,
+        loginSince: new Date().toISOString(),
+        waiting: { reason: error.message, login: error.login, retryAt: new Date().toISOString() },
+      },
+    }));
+  }
   /** A runner is ready again: retry the paused deliveries of its sessions (§4.2). */
   releaseOutboxes(which?: (sessionId: string) => boolean): void {
     this.holds.releaseAll(which);
@@ -618,6 +713,25 @@ export class SessionService {
    * meanwhile are delivered once it is settled again (`flushIfSettled`).
    */
   private async sendNow(session: Session, raw: UserInput, from: QueueSender): Promise<void> {
+    this.admission.assertOpen(session.projectId);
+    if (this.deps.repo.moving(session.id))
+      throw conflict("Workspace transition in progress. Retry when it finishes.", "workspace_busy");
+    if (session.workspace?.releasing)
+      throw conflict("Workspace release in progress", "workspace_busy");
+    if (
+      (session.worktreePath || session.workspace?.owner) &&
+      session.cwd &&
+      this.deps.repo
+        .inFolder(session.cwd)
+        .some(
+          (other) =>
+            other.id !== session.id && (isActiveSession(other) || this.delivering.has(other.id)),
+        )
+    )
+      throw conflict(
+        "Another task is using this checkout. Wait for it to finish or fork it.",
+        "workspace_busy",
+      );
     this.delivering.add(session.id);
     try {
       // A new message takes over from a check run; the loop's own message comes after its run.
@@ -664,6 +778,21 @@ export class SessionService {
 
   /** Hand a turn's input to the runner, resuming the session when it no longer hosts it. */
   private async deliver(session: Session, input: UserInput): Promise<void> {
+    const sandboxes = this.deps.sandboxes;
+    sandboxes?.assertPlacement?.(session);
+    if (session.worktreeRemovedAt && session.workspace?.backup)
+      session = (await this.deps.launcher.restoreWorktree(session)).session;
+    if (
+      sandboxes?.power &&
+      sandboxes.recordFor?.(session) &&
+      (session.workspace?.paused || !this.runnerOf(session.id).isConnected())
+    ) {
+      await sandboxes.power(session, true);
+      this.deps.repo.workspaceUpdate([session.id], (s) => ({
+        ...s,
+        workspace: { ...s.workspace, paused: false },
+      }));
+    }
     const runner = this.runnerOf(session.id);
     await applyPendingConfig(this.deps.repo, runner, session);
     const previous = session.status;
@@ -763,9 +892,12 @@ export class SessionService {
   /** A session of a `docker` project that has no container (its start failed). */
   private needsSandbox(session: Session): boolean {
     const sandboxes = this.deps.sandboxes;
-    if (!sandboxes || !session.projectId || session.runnerId) return false;
+    if (!sandboxes || session.runnerId) return false;
     try {
-      return sandboxes.wants(session, this.deps.projects.get(session.projectId));
+      return sandboxes.wants(
+        session,
+        session.projectId ? this.deps.projects.get(session.projectId) : null,
+      );
     } catch {
       return false;
     }
@@ -786,7 +918,8 @@ export class SessionService {
   private resolveProvider(req: StartSessionRequest, projectDefault: string | null): string {
     const loaded = this.deps.runner.providers().map((p) => p.id);
     const { disabled } = this.deps.settings.get().providers;
-    const connected = this.deps.runner.isConnected();
+    const connected =
+      this.deps.settings.get().worktrees.remoteOnly === "off" && this.deps.runner.isConnected();
     if (req.provider && req.provider !== "auto") {
       if (disabled.includes(req.provider)) {
         throw badRequest(
@@ -823,7 +956,8 @@ export class SessionService {
    */
   configuredProvider(role: Session["role"], projectDefault: string | null): string | null {
     const available = this.deps.runner.providers().map((p) => p.id);
-    const connected = this.deps.runner.isConnected();
+    const connected =
+      this.deps.settings.get().worktrees.remoteOnly === "off" && this.deps.runner.isConnected();
     const { providers } = this.deps.settings.get();
     const roleDefault = providers[role].provider;
     for (const choice of [projectDefault, roleDefault === "auto" ? null : roleDefault]) {
@@ -841,15 +975,27 @@ export class SessionService {
     const settings = this.deps.settings.get();
     const now = new Date().toISOString();
     const provider = this.resolveProvider(req, project ? projectDefaultProvider(project) : null);
-    const defaults = roleModelDefaults(
-      settings.providers[req.role],
-      provider,
-      this.provider(provider),
+    const preset: RoleDefaults =
+      req.role === "agent" &&
+      project?.defaultProvider === provider &&
+      (project.defaultModel || project.defaultEffort || project.defaultSpeed)
+        ? {
+            provider,
+            model: project.defaultModel,
+            effort: project.defaultEffort,
+            speed: project.defaultSpeed,
+          }
+        : settings.providers[req.role];
+    const defaults = roleModelDefaults(preset, provider, this.provider(provider));
+    const autonomy = allowedLevel(
+      req.autonomy ?? project?.autonomy ?? settings.autonomy.default,
+      req,
     );
-    const autonomy = req.autonomy ?? project?.autonomy ?? settings.autonomy.default;
     // A `docker` project's sessions run in containers, which no provider credentials reach yet.
     this.deps.sandboxes?.assertStartable(req.role, project, this.provider(provider));
+    const boxIdentity = this.deps.sandboxes?.identityFor?.(req, project, this.provider(provider));
     this.assertReadOnlySupported(req.role, provider, autonomy);
+    if (req.speed) assertSpeed(this.provider(provider), req.model ?? defaults.model, req.speed);
     // Either value is refused where plan mode doesn't exist, as for PATCH.
     if (req.planMode !== undefined) this.assertPlanModeSupported(req.role, provider);
     return {
@@ -858,6 +1004,7 @@ export class SessionService {
       role: req.role,
       parentSessionId: req.parentSessionId ?? null,
       startedBy: req.startedBy,
+      ...(boxIdentity ? { boxIdentity } : {}),
       purpose: work.purpose,
       workKey: work.workKey,
       scope: work.scope,
@@ -866,6 +1013,12 @@ export class SessionService {
       provider,
       model: req.model ?? defaults.model,
       effort: req.effort ?? defaults.effort,
+      speed:
+        req.speed !== undefined
+          ? req.speed
+          : preset.provider === provider && (!req.model || req.model === preset.model)
+            ? supportedSpeed(this.provider(provider), defaults.model, preset.speed)
+            : null,
       autonomy,
       planMode: req.planMode ?? false,
       // Frozen now, from the project's own folder (§9 Project checks).
@@ -914,4 +1067,18 @@ function roleModelDefaults(
 
 function fallbackMeta(): StoredStartMeta {
   return { workspaceMode: "worktree", workspaceFallback: null, forced: null, queuedBehind: [] };
+}
+
+/** Only allow an explicit speed for a model the runner advertises it on. */
+function assertSpeed(
+  provider: ProviderInfo | undefined,
+  model: string | null,
+  speed: NonNullable<Session["speed"]>,
+) {
+  if (!supportedSpeed(provider, model, speed)) {
+    throw badRequest(
+      "This model does not offer the selected speed. Refresh models and try again.",
+      "speed_unsupported",
+    );
+  }
 }

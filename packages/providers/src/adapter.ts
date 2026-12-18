@@ -3,6 +3,7 @@ import type {
   AutonomyLevel,
   ErrorKind,
   ModelInfo,
+  ModelSpeed,
   ProjectModels,
   ProviderCapabilities,
   ProviderHistoryEntry,
@@ -143,6 +144,7 @@ export interface ProviderSession {
 export interface SessionConfigChange {
   model?: string | null;
   effort?: ReasoningEffort | null;
+  speed?: ModelSpeed | null;
 }
 
 /**

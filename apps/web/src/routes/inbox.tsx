@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { EmptyState, SectionLabel } from "@/components/common/bits";
 import { DismissView, useBulkDismiss } from "@/components/inbox/bulk-dismiss";
 import { FOCUSED_ENTRY, InboxEntry, inboxEntryId } from "@/components/inbox/inbox-entry";
+import { pickable, SelectBar, useInboxSelection } from "@/components/inbox/select-bar";
 import { ConflictCard } from "@/components/project/conflict-card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -123,6 +124,15 @@ export function InboxPage({ focusItemId }: { focusItemId?: string }) {
     body === "list" && showConflicts
       ? conflictList.map((c) => ({ id: c.id, title: `Already running: ${c.request.purpose}` }))
       : [];
+  const selection = useInboxSelection(viewItems);
+  const selectFor = (item: InboxItem) =>
+    selection.selecting
+      ? {
+          checked: selection.picked.has(item.id),
+          disabled: !pickable(item),
+          onChange: (on: boolean) => selection.toggle(item.id, on),
+        }
+      : undefined;
 
   return (
     <>
@@ -130,19 +140,25 @@ export function InboxPage({ focusItemId }: { focusItemId?: string }) {
         icon={<Inbox />}
         title="Inbox"
         meta={countKnown("all") ? `${counts.all} waiting on you` : "Loading…"}
-        actions={<DismissView items={viewItems} alsoStaying={viewConflicts} />}
+        actions={
+          <>
+            <SelectBar selection={selection} view={viewItems} />
+            {!selection.selecting && <DismissView items={viewItems} alsoStaying={viewConflicts} />}
+          </>
+        }
       />
       <div className="min-h-0 flex-1 overflow-y-auto scroll-thin">
         <div className="mx-auto w-full max-w-3xl px-4 py-5 sm:px-6 sm:py-6">
-          <div className="mb-6 flex w-fit max-w-full flex-wrap items-center gap-1 rounded-lg border border-border bg-card/50 p-0.5 text-xs">
+          <div className="mb-6 grid grid-cols-2 gap-1 rounded-xl bg-muted/60 p-1 text-[13px] sm:flex sm:w-fit sm:flex-wrap">
             {FILTERS.map((f) => (
               <button
                 key={f.id}
                 type="button"
                 onClick={() => setFilter(f.id)}
+                aria-pressed={filter === f.id}
                 className={cn(
-                  "flex h-7 items-center gap-1.5 rounded-md px-2.5 whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground pointer-coarse:h-10",
-                  filter === f.id && "bg-accent text-foreground",
+                  "flex min-h-8 items-center justify-center gap-1.5 rounded-lg px-2.5 text-muted-foreground transition-colors hover:text-foreground pointer-coarse:min-h-11",
+                  filter === f.id && "bg-card font-medium text-foreground shadow-xs",
                 )}
               >
                 {f.label}
@@ -206,7 +222,12 @@ export function InboxPage({ focusItemId }: { focusItemId?: string }) {
                   </div>
                   <div className="space-y-5">
                     {g.items.map((item) => (
-                      <InboxEntry key={item.id} item={item} focused={item.id === focusItemId} />
+                      <InboxEntry
+                        key={item.id}
+                        item={item}
+                        focused={item.id === focusItemId}
+                        select={selectFor(item)}
+                      />
                     ))}
                   </div>
                 </section>

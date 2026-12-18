@@ -53,7 +53,19 @@ export async function runCommand(args: string[], parsed: ParsedCli): Promise<num
       loopbackOnly: values["loopback-only"],
       args: positionals.slice(2),
     });
-  if (command) {
+  const service = command === "serve";
+  if (command === "status") {
+    const running = await findRunningServer(ensureHome(home).serverLock);
+    if (running) {
+      console.log(
+        `CodeDen ${running.health.version} on port ${running.port} · uptime ${Math.floor(running.health.uptimeSec)}s`,
+      );
+      return 0;
+    }
+    console.error("No healthy CodeDen server for this home.");
+    return 1;
+  }
+  if (command && !service) {
     console.error(`Unknown command "${command}".\n\n${HELP}`);
     return 2;
   }
@@ -62,6 +74,10 @@ export async function runCommand(args: string[], parsed: ParsedCli): Promise<num
   const token = ensureInstallToken(paths.token);
   const running = await findRunningServer(paths.serverLock);
   if (running) {
+    if (service) {
+      console.error("This home already has a running server.");
+      return 1;
+    }
     const url = `http://127.0.0.1:${running.port}/?token=${token}`;
     console.log(`CodeDen is already running: ${url}`);
     if (!values["no-open"]) openBrowser(url);
@@ -98,7 +114,7 @@ export async function runCommand(args: string[], parsed: ParsedCli): Promise<num
         launcherVersion: launch.binVersion,
         warning: launch.warning,
         restart:
-          launch.source === "packaged"
+          !service && launch.source === "packaged"
             ? (target) => {
                 process.off("SIGINT", shutdown);
                 process.off("SIGTERM", shutdown);
@@ -127,7 +143,7 @@ export async function runCommand(args: string[], parsed: ParsedCli): Promise<num
   }
 
   console.log(`CodeDen ${CODEDEN_VERSION} is running at ${server.url}`);
-  console.log(`Open: ${server.launchUrl}`);
+  if (!service) console.log(`Open: ${server.launchUrl}`);
   if (server.network.enabled && server.network.store.loopbackOnly) {
     console.log("Network access is on, loopback only: reachable through the trusted proxy:");
     for (const origin of server.network.store.trustedOrigins) console.log(`  ${origin}`);
@@ -136,7 +152,7 @@ export async function runCommand(args: string[], parsed: ParsedCli): Promise<num
     for (const a of server.network.addresses()) console.log(`  ${a.label.padEnd(16)} ${a.url}`);
   }
   console.log("Press Ctrl+C to stop the server (agents keep running in the runner).");
-  if (!values["no-open"]) openBrowser(server.launchUrl);
+  if (!service && !values["no-open"]) openBrowser(server.launchUrl);
 
   process.on("SIGINT", shutdown);
   process.on("SIGTERM", shutdown);

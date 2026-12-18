@@ -9,6 +9,7 @@ import {
   SquareTerminal,
   X,
 } from "lucide-react";
+import { useEffect, useState } from "react";
 import { DiffPanel, FilesPanel, TerminalView } from "@/components/on-demand";
 import { Button } from "@/components/ui/button";
 import { useSession } from "@/lib/queries";
@@ -29,8 +30,23 @@ const TABS: { id: RightTab; label: string; icon: LucideIcon }[] = [
   { id: "details", label: "Details", icon: Info },
 ];
 
-/** Right panel (§13): diff, files, browser, terminal, issue/PR, details, and subagent threads. */
-export function RightPanel({ sessionId, width }: { sessionId: string; width: number | string }) {
+/**
+ * Right panel (§13): diff, files, browser, terminal, issue/PR, details, and subagent threads.
+ * With `slideIn`, it slides in from the right when it opens (not when the page loads open).
+ */
+export function RightPanel({
+  sessionId,
+  width,
+  slideIn,
+}: {
+  sessionId: string;
+  width: number | string;
+  slideIn?: boolean;
+}) {
+  const [slide] = useState(() => Boolean(slideIn) && useLayoutStore.getState().rightSlideIn);
+  useEffect(() => {
+    if (useLayoutStore.getState().rightSlideIn) useLayoutStore.setState({ rightSlideIn: false });
+  }, []);
   const tab = useLayoutStore((s) => s.rightTab);
   const openTab = useLayoutStore((s) => s.openRightTab);
   const toggleRight = useLayoutStore((s) => s.toggleRight);
@@ -41,7 +57,14 @@ export function RightPanel({ sessionId, width }: { sessionId: string; width: num
   const systemUsage = useLayoutStore((s) => s.systemUsageVisible);
 
   return (
-    <aside style={{ width }} className="flex h-full shrink-0 flex-col bg-panel">
+    <aside
+      style={{ width }}
+      className={cn(
+        "flex h-full shrink-0 flex-col bg-panel",
+        slide &&
+          "animate-in fade-in-0 slide-in-from-right duration-300 ease-out motion-reduce:animate-none",
+      )}
+    >
       <div className="flex h-12 shrink-0 items-center gap-0.5 border-b border-border px-2">
         <div
           className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto scroll-thin"

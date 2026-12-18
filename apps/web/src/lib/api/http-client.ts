@@ -1,7 +1,9 @@
 import {
   ArchivedSessionsPage,
   AttachmentUpload,
+  BoxAccountResult,
   ClaudeSdkStatus,
+  CliUpdateStatus,
   CompactSessionResponse,
   CreateProjectResponse,
   DiffResult,
@@ -19,8 +21,10 @@ import {
   InboxItem,
   LoginCommandResponse,
   Project,
+  ProjectBranchesResponse,
   ProjectChecksResponse,
   ProjectModelsResponse,
+  ProjectPurgePreview,
   ProviderHistoryResponse,
   RefreshModelsResponse,
   RefreshProjectResponse,
@@ -44,10 +48,12 @@ import {
   Snapshot,
   SpeechSummaryResponse,
   StartSessionResponse,
+  StorageReport,
   SystemUsage,
   ToolOutputResponse,
   TranscriptSearchResponse,
   UpdateStatus,
+  WorkspaceResult,
 } from "@codeden/contracts";
 import { httpAutomationsApi } from "./automations-api";
 import type { CodeDenClient, SendMode } from "./client";
@@ -185,12 +191,18 @@ export function createHttpClient(origin: string, opts: HttpClientOptions = {}): 
       post(`/inbox/${enc(id)}/resolve`, resolution, (v) => InboxItem.parse(v)),
     retryInbox: (id) =>
       post(`/inbox/${enc(id)}/retry`, undefined, (v) => RetryInboxResponse.parse(v).item),
-    dismissInbox: (ids) => post("/inbox/dismiss", { ids }, (v) => DismissInboxResponse.parse(v)),
+    dismissInbox: (ids, opts = {}) =>
+      post("/inbox/dismiss", { ids, picked: opts.picked ?? false }, (v) =>
+        DismissInboxResponse.parse(v),
+      ),
     restoreInbox: (ids) => post("/inbox/restore", { ids }, (v) => RestoreInboxResponse.parse(v)),
 
     createProject: (input) => post("/projects", input, (v) => CreateProjectResponse.parse(v)),
     updateProject: (id, patch) =>
       call("PATCH", `/projects/${enc(id)}`, patch, (v) => Project.parse(v)),
+    storage: () => get("/execution/storage", (v) => StorageReport.parse(v)),
+    boxAccount: (input) => post("/execution/account", input, (v) => BoxAccountResult.parse(v)),
+    workspaceAction: (input) => post("/execution/storage", input, (v) => WorkspaceResult.parse(v)),
     executionBackends: ({ projectId, refresh } = {}) => {
       const params = new URLSearchParams();
       if (projectId) params.set("projectId", projectId);
@@ -208,6 +220,12 @@ export function createHttpClient(origin: string, opts: HttpClientOptions = {}): 
     async archiveProject(id) {
       await call("DELETE", `/projects/${enc(id)}`);
     },
+    listPurgeProjects: () => get("/projects?archived=true", (v) => Project.array().parse(v)),
+    previewProjectPurge: (id) =>
+      get(`/projects/${enc(id)}/purge`, (v) => ProjectPurgePreview.parse(v)),
+    async purgeProject(id, request) {
+      await call("POST", `/projects/${enc(id)}/purge`, request);
+    },
     async deleteProjectFolder(id, confirmation) {
       await call("POST", `/projects/${enc(id)}/delete-folder`, { confirmation });
     },
@@ -221,6 +239,10 @@ export function createHttpClient(origin: string, opts: HttpClientOptions = {}): 
 
     getSetupStatus: (o) =>
       get(`/setup/status${o?.refresh ? "?refresh=1" : ""}`, (v) => SetupStatus.parse(v)),
+    getCliUpdates: (refresh) =>
+      get(`/setup/cli-updates${refresh ? "?refresh=1" : ""}`, (v) => CliUpdateStatus.parse(v)),
+    installCliUpdate: (request) =>
+      post("/setup/cli-updates", request, (v) => CliUpdateStatus.parse(v)),
     loginCommand: (tool) => post(`/setup/login/${tool}`, {}, (v) => LoginCommandResponse.parse(v)),
     refreshModels: (providerId) =>
       post(`/providers/${encodeURIComponent(providerId)}/refresh-models`, {}, (v) =>
@@ -284,6 +306,8 @@ export function createHttpClient(origin: string, opts: HttpClientOptions = {}): 
       ),
     listProjectChecks: (id) =>
       get(`/projects/${enc(id)}/checks`, (v) => ProjectChecksResponse.parse(v)),
+    listProjectBranches: (id) =>
+      get(`/projects/${enc(id)}/branches`, (v) => ProjectBranchesResponse.parse(v)),
     openTerminal: (o) => openTerminalSocket(wsBase, o),
     artifactUrl: (id) => `${origin}/api/artifacts/${enc(id)}`,
     remoteImageUrl: async (url) => {

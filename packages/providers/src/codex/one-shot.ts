@@ -72,6 +72,16 @@ export class CodexUtilityModel implements UtilityModel {
         threadId,
         input: [{ type: "text", text: request.prompt, text_elements: [] }],
         effort: "low",
+        ...(request.speed
+          ? {
+              serviceTierForTurn:
+                request.speed === "fast"
+                  ? "priority"
+                  : request.speed === "standard"
+                    ? "default"
+                    : request.speed,
+            }
+          : {}),
       });
       return await done;
     } finally {
