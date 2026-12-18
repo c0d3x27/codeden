@@ -5,12 +5,16 @@ on:
     paths:
       - "apps/server/src/services/projects/**"
       - "apps/server/test/project-delete-folder.test.ts"
+      - "apps/server/test/project-archive.test.ts"
+      - "apps/server/test/project-purge.test.ts"
       - ".github/workflows/project-deletion-windows.yml"
   push:
     branches: [main]
     paths:
       - "apps/server/src/services/projects/**"
       - "apps/server/test/project-delete-folder.test.ts"
+      - "apps/server/test/project-archive.test.ts"
+      - "apps/server/test/project-purge.test.ts"
       - ".github/workflows/project-deletion-windows.yml"
 
 permissions:
@@ -29,4 +33,4 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Project archive and deletion regression tests
-        run: pnpm exec vitest run apps/server/test/project-delete-folder.test.ts
+        run: pnpm exec vitest run apps/server/test/project-delete-folder.test.ts apps/server/test/project-archive.test.ts apps/server/test/project-purge.test.ts

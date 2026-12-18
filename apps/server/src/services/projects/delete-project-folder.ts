@@ -3,7 +3,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 import { conflict } from "../errors";
 
-interface DeleteFolderGuard {
+export interface DeleteFolderGuard {
   /** CodeDen's persistent home (events, credentials, worktrees). */
   dataHome: string;
   /** Default location of cloned projects, itself not deletable. */
@@ -28,7 +28,7 @@ function unsafe(): never {
  * inside the tree are rejected. The removal is deliberately non-forceful and non-following.
  * A filesystem error during removal can leave partial contents; callers must report that fact.
  */
-export function deleteProjectFolder(path: string, guard: DeleteFolderGuard): void {
+export function inspectProjectFolder(path: string, guard: DeleteFolderGuard): string {
   if (!isAbsolute(path)) unsafe();
   const folder = resolve(path);
   const root = parse(folder).root;
@@ -128,6 +128,11 @@ export function deleteProjectFolder(path: string, guard: DeleteFolderGuard): voi
     }
   }
 
+  return folder;
+}
+
+export function deleteProjectFolder(path: string, guard: DeleteFolderGuard): void {
+  const folder = inspectProjectFolder(path, guard);
   try {
     rmSync(folder, { recursive: true, force: false, maxRetries: 0 });
   } catch {
