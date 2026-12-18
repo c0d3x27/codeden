@@ -4,7 +4,9 @@
 // persist to FAKE_OPENCODE_STATE so a new process can resume them.
 // FAKE_OPENCODE_MODE: "no-providers" (nothing configured), "models-error" (`/api/model` 500),
 // "v1" (`--version` reports 1.19.5), "hang" (never prints its URL), "no-archive" (PATCH
-// rejects `archived`, like an OpenCode without archiving).
+// rejects `archived`, like an OpenCode without archiving), "generate-error" (session generate
+// fails), "generate-hang" (session generate never answers), "other-model" (sessions open on
+// another model than asked), "unpriced-default" (the default provider has no listed prices).
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 
@@ -316,7 +318,7 @@ const server = createServer((req, res) => {
       return send(res, 200, { data: mode === "no-providers" ? [] : [{ id: "c1", integrationID: "anthropic", active: true }, { id: "c2", integrationID: "openai", active: false }] });
     }
     if (path === "/api/model") return mode === "models-error" ? send(res, 500, { message: "models down" }) : send(res, 200, { data: [...(mode === "no-providers" ? [] : MODELS), ...CONFIG_MODELS] });
-    if (path === "/api/model/default") return send(res, 200, { data: mode === "no-providers" ? null : MODELS[0] });
+    if (path === "/api/model/default") return send(res, 200, { data: mode === "no-providers" ? null : mode === "unpriced-default" ? MODELS[6] : MODELS[0] });
     if (path === "/api/mcp") return send(res, 200, { data: [{ name: "playwright", status: "connected" }, ...Object.keys(config.mcp?.servers ?? {}).map((name) => ({ name, status: "connected" }))] });
     if (path === "/api/command" || path === "/api/skill") {
       const directory = url.searchParams.get("location[directory]") ?? process.cwd();
@@ -335,10 +337,10 @@ const server = createServer((req, res) => {
       setTimeout(() => execute(sid, `${body.name} ${body.text}`), 5);
       return send(res, 204);
     }
-    if (path === "/api/experimental/generate/text") return send(res, 200, { data: { text: ` echo: ${body.prompt} via ${body.model ? `${body.model.providerID}/${body.model.id}` : "default"} ` } });
     if (path === "/api/session" && req.method === "POST") {
       const sid = id("ses");
-      sessions[sid] = { id: sid, ...body, cost: 0, tokens };
+      const other = mode === "other-model" ? { model: { providerID: "openai", id: "gpt-5.5" } } : {};
+      sessions[sid] = { id: sid, ...body, ...other, cost: 0, tokens };
       save();
       emit("session.created", { sessionID: sid, title: body.title });
       return send(res, 200, { data: sessions[sid] });
@@ -346,6 +348,11 @@ const server = createServer((req, res) => {
     if ((p = m(/^\/api\/session\/([^/]+)$/))) {
       const s = sessions[decodeURIComponent(p[1])];
       if (!s) return send(res, 404, { _tag: "SessionNotFoundError", message: "Session not found" });
+      if (req.method === "DELETE") {
+        delete sessions[s.id];
+        save();
+        return send(res, 204);
+      }
       if (req.method === "PATCH" && mode === "no-archive" && "archived" in body) {
         return send(res, 400, { _tag: "InvalidRequestError", message: "Unexpected key archived", kind: "Payload" });
       }
@@ -356,6 +363,14 @@ const server = createServer((req, res) => {
       }
       save();
       return send(res, 200, { data: s });
+    }
+    if ((p = m(/^\/api\/session\/([^/]+)\/generate$/))) {
+      const s = sessions[decodeURIComponent(p[1])];
+      if (!s) return send(res, 404, { _tag: "SessionNotFoundError", message: "Session not found" });
+      if (mode === "generate-hang") return;
+      if (mode === "generate-error") return send(res, 503, { message: "provider unavailable" });
+      // Transient text: nothing is added to the session.
+      return send(res, 200, { data: { text: ` echo: ${body.prompt} via ${s.model.providerID}/${s.model.id} `, tokens, cost: 0 } });
     }
     if ((p = m(/^\/api\/session\/([^/]+)\/model$/))) {
       const s = sessions[decodeURIComponent(p[1])];
