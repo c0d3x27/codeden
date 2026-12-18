@@ -39,9 +39,11 @@ export type ApiError = z.infer<typeof ApiError>;
 export const PackageManager = z.enum(["pnpm", "npm", "yarn", "bun"]);
 export type PackageManager = z.infer<typeof PackageManager>;
 
-/** Where a new project comes from: an existing folder, or a git URL to clone. */
+/** Where a new project comes from: a folder, a new local Git checkout, or a GitHub clone. */
 export const ProjectSource = z.discriminatedUnion("type", [
   z.object({ type: z.literal("local"), path: z.string().min(1) }),
+  /** Initialize an existing, empty directory with a first commit and no remote. */
+  z.object({ type: z.literal("init"), path: z.string().min(1) }),
   z.object({
     type: z.literal("clone"),
     /** `https://github.com/owner/repo(.git)`, `git@github.com:owner/repo.git`, or `owner/repo`. */

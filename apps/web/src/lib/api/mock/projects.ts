@@ -55,7 +55,7 @@ export function mockProjectApi(world: MockWorld): MockProjectApi {
     async createProject(input) {
       const { source } = input;
       const path =
-        source.type === "local"
+        source.type !== "clone"
           ? source.path
           : `C:\\Users\\leon\\Code\\${source.url
               .split("/")

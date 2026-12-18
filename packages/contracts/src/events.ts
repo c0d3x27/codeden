@@ -21,6 +21,7 @@ import { Project } from "./entities/project";
 import { Session } from "./entities/session";
 import { FACTORY_EVENT_PAYLOADS } from "./factory-api";
 import { GITHUB_EVENT_PAYLOADS } from "./github";
+import { LocalIssueCommentedPayload, LocalIssueUpdatedPayload } from "./local-forge";
 import { ConflictRecord, Notice } from "./orchestration";
 import { PtyId } from "./runner/commands";
 import { RunnerDeletedPayload, RunnerRecordRef, RunnerRegisteredPayload } from "./runners";
@@ -172,6 +173,9 @@ export const EventEnvelope = z.discriminatedUnion("type", [
   globalEvent("pr.merged", GITHUB_EVENT_PAYLOADS["pr.merged"]),
   globalEvent("pr.closed", GITHUB_EVENT_PAYLOADS["pr.closed"]),
   globalEvent("review.submitted", GITHUB_EVENT_PAYLOADS["review.submitted"]),
+  // Native local issue ledger (separate from GitHub projections).
+  globalEvent("local.issue.updated", LocalIssueUpdatedPayload),
+  globalEvent("local.issue.commented", LocalIssueCommentedPayload),
   // Factory loop (§10.1): the loop record, work items (with merge checks), daily digests and the
   // lessons its reviewers recorded.
   globalEvent("factory.loop.updated", FACTORY_EVENT_PAYLOADS["factory.loop.updated"]),

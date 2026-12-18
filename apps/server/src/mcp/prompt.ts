@@ -119,5 +119,9 @@ export function agentPrompt(session: PromptSession, project: PromptProject): str
 
 /** The CodeDen section appended to a session's system prompt, by role (§7.5, §8.3). */
 export function codedenSystemPrompt(session: PromptSession, project: PromptProject): string {
-  return session.role === "agent" ? agentPrompt(session, project) : rolePrompt(session.role);
+  const prompt =
+    session.role === "agent" ? agentPrompt(session, project) : rolePrompt(session.role);
+  return session.role === "pm" && project?.kind === "local"
+    ? `${prompt}\n\nFor local Git projects, use list_local_issues, get_local_issue and create_local_issue when listed. Only file work the user requested. Filing an issue does not start a factory.`
+    : prompt;
 }
