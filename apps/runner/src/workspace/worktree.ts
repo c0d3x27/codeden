@@ -105,7 +105,7 @@ async function existingBase(repo: string, base: string): Promise<string> {
 function missingBase(base: string): CommandError {
   return new CommandError(
     "base_ref_missing",
-    `Can't start from "${base}": no such branch or commit in this repository, locally or on origin. Check the configured base branch and choose an existing branch or commit before starting this session.`,
+    `Can't start from "${base}": no such branch or commit in this repository, locally or on origin. If it is the project's default branch, pick an existing one in the project's Settings.`,
   );
 }
 
