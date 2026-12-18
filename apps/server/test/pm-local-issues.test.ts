@@ -78,6 +78,6 @@ describe("native PM issue tools", () => {
     expect(
       (await call("create_local_issue", { title: "Unrequested", body: "Do more work." })).isError,
     ).toBe(true);
-    expect(services.localForge.issues.list(h.projectId)).toHaveLength(1);
+    expect(services.factory.localForge.issues.list(h.projectId)).toHaveLength(1);
   });
 });

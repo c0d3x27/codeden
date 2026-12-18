@@ -21,6 +21,7 @@ export {
   OPENCODE_UPGRADE_COMMAND,
 } from "./detect";
 export { classifyOpenCodeError } from "./errors";
+export { inspectLocalOpenCodeEndpoint } from "./local-endpoint";
 export { locateOpenCode, nativeBehindShim } from "./locate";
 export { OpenCodeEventMapper } from "./mapper";
 export { fallbackOpenCodeModels, modelInfoFromOpenCode, openCodeModelList } from "./models";

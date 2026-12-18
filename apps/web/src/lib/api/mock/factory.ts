@@ -419,6 +419,33 @@ export function mockFactoryApi(world: MockWorld): FactoryApi {
 
   return {
     status: (id) => delay(status(id), 140),
+    async createLocalIssue() {
+      throw new Error("Native local issues require a real local repository");
+    },
+    async updateLocalIssue() {
+      throw new Error("Native local issues require a real local repository");
+    },
+    async replaceLocalIssue() {
+      throw new Error("Native local recovery requires a real local repository");
+    },
+    async localIssueComments() {
+      throw new Error("Native local issues require a real local repository");
+    },
+    async commentLocalIssue() {
+      throw new Error("Native local issues require a real local repository");
+    },
+    async mergeLocalChange() {
+      throw new Error("Native local merging requires a real local repository");
+    },
+    async reconcileLocalMerge() {
+      throw new Error("Native local recovery requires a real local repository");
+    },
+    async retryLocalReview() {
+      throw new Error("Native local recovery requires a real local repository");
+    },
+    async recoverLocalCheck() {
+      throw new Error("Native local recovery requires a real local repository");
+    },
     preview: async (_id, action) => ({
       phase: action ? "ready" : "idle",
       branch: "main",
@@ -494,6 +521,12 @@ export function mockFactoryApi(world: MockWorld): FactoryApi {
       visions.set(projectId, contents);
       const path = project(projectId)?.visionPath ?? ".codeden/VISION.md";
       return { path, exists: true, contents, parsed: parseVision(contents) };
+    },
+    async localVisionStatus() {
+      throw new Error("Native local vision requires a real local repository");
+    },
+    async commitLocalVision() {
+      throw new Error("Native local vision requires a real local repository");
     },
     async killSwitch(scope, on, opts = {}) {
       if (scope === "global") {

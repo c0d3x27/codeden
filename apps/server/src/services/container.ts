@@ -19,7 +19,7 @@ import { ServiceError } from "./errors";
 import { type Exec, runTool } from "./exec";
 import { type FactoryOptions, FactoryService } from "./factory/factory-service";
 import { type FactoryGithub, GithubFactoryPort } from "./factory/github-port";
-import { LocalForge } from "./factory/local-forge";
+import type { LocalForge } from "./factory/local-forge";
 import { runnerAudit } from "./factory/runner-audit";
 import { FILE_RESET_NOTICES, reportFileReset } from "./file-reset-notice";
 import { ConfigFiles } from "./files/config-files";
@@ -573,7 +573,7 @@ export function createServices(opts: ServicesOptions): AppServices {
     claudeSdk,
     usage,
     factory,
-    localForge: new LocalForge(opts.db, opts.store),
+    localForge: factory.localForge,
     previews,
     worktreeCleanup,
     unwatchedApprovals,

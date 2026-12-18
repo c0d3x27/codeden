@@ -1,8 +1,9 @@
-import type {
-  GitHubRepo,
-  Project,
-  ProjectDetection,
-  ProjectRefreshOutcome,
+import {
+  type GitHubRepo,
+  isFactoryMode,
+  type Project,
+  type ProjectDetection,
+  type ProjectRefreshOutcome,
 } from "@codeden/contracts";
 
 /** The result of applying a fresh detection to a stored project. */
@@ -48,7 +49,8 @@ const keeping =
 /**
  * Apply what re-detecting a project's folder found (§9). Pure: the caller appends the event.
  *
- * - local → GitHub: a GitHub `origin` upgrades the project to `kind: "github"`.
+ * - local → GitHub: a GitHub `origin` upgrades the project to `kind: "github"`, except while
+ *   native factory mode is selected.
  * - not a git checkout → checkout: the default branch is recorded, so worktrees work.
  * - another GitHub repository (or URL) on `origin`: the coordinates follow it.
  * - a GitHub project without a GitHub `origin`: never downgraded; a `remoteWarning` is set and
@@ -145,6 +147,9 @@ function reconcileRemote(
   }
 
   if (gh) {
+    if (isFactoryMode(project.autonomyMode)) {
+      return keep("unchanged", "Exit local factory mode before connecting this project to GitHub");
+    }
     return update(
       {
         ...project,

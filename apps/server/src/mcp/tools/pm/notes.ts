@@ -5,7 +5,7 @@ import { defineTool, ToolError } from "../../define";
 /** `read_project_notes` (§8.3): the PM's durable memory for the project. */
 export const readProjectNotes = defineTool({
   name: "read_project_notes",
-  description: `Read your notes for this project (${NOTES_PATH}): decisions, conventions, follow-ups you recorded earlier.`,
+  description: `Read your durable notes for this project: decisions, conventions, follow-ups. Native factory notes are stored outside Git; other projects use ${NOTES_PATH}.`,
   roles: ["pm"],
   scope: "project",
   input: z.object({}),
@@ -18,7 +18,8 @@ export const readProjectNotes = defineTool({
 /** `update_project_notes` (§8.3): written by the server; the PM has no write access. */
 export const updateProjectNotes = defineTool({
   name: "update_project_notes",
-  description: `Update your notes for this project (${NOTES_PATH}). mode 'append' (default) adds a section; 'replace' rewrites them. Keep them short and current.`,
+  description:
+    "Update durable project notes. Native factory notes are stored outside Git. Append (default) adds a section; replace rewrites them. Keep notes short and current.",
   roles: ["pm"],
   scope: "project",
   input: z.object({

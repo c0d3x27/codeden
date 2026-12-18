@@ -37,7 +37,7 @@ export const listLocalIssues = defineTool({
     limit: z.int().min(1).max(100).optional(),
   }),
   handler: async ({ state = "open", limit = 100 }, { services, projectId }) => {
-    const issues = services.localForge.issues
+    const issues = services.factory.localForge.issues
       .list(projectId)
       .filter((issue) => state === "all" || issue.state === state);
     return { count: issues.length, issues: issues.slice(0, limit) };
@@ -54,7 +54,7 @@ export const getLocalIssue = defineTool({
   input: z.object({ number: z.int().positive() }),
   handler: async ({ number }, { services, projectId }) => {
     const ref = { backend: "local", projectId, number } as const;
-    const ledger = services.localForge.issues;
+    const ledger = services.factory.localForge.issues;
     return { issue: ledger.get(ref), comments: ledger.comments(ref) };
   },
 });
@@ -62,7 +62,7 @@ export const getLocalIssue = defineTool({
 export const createLocalIssue = defineTool({
   name: "create_local_issue",
   description:
-    "File user-requested work in this project's native local issue ledger. Include concrete requirements and acceptance criteria. Only use when the user's own message requested the work. Filing an issue records the work; it does not dispatch a factory. An existing open issue with the same title is returned instead of duplicating it.",
+    "File user-requested work in this project's native local issue ledger. Include concrete requirements and acceptance criteria. The native factory handles assignment, review, checks and merging under its existing limits; do not start a parallel agent for the same issue. Only use when the user's own message requested the work. An existing open issue with the same title is returned instead of duplicating it.",
   roles: ["pm"],
   scope: "project",
   alwaysLoad: true,
@@ -78,7 +78,7 @@ export const createLocalIssue = defineTool({
     if (!userAskedThisTurn(services, { caller, sessionId })) {
       throw new ToolError("Only a user-directed PM turn may create native issues.");
     }
-    const ledger = services.localForge.issues;
+    const ledger = services.factory.localForge.issues;
     const titleKey = (title: string) => title.trim().replace(/\s+/g, " ").toLowerCase();
     const existing = ledger
       .list(projectId)

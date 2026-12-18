@@ -7,11 +7,15 @@ import {
   agentEventToNewEvent,
   type BillingMode,
   FactoryLimits,
+  isActiveSession,
+  type LocalEndpointEvidence,
   type ModelInfo,
   type Notice,
   type Project,
   type ProviderInfo,
   type ProviderStatus,
+  type RunnerCommandOf,
+  type RunnerCommandResult,
   type Session,
   type StartSessionRequest,
   type StartSessionResponse,
@@ -92,6 +96,7 @@ export interface FactoryEnv {
   providers: string[];
   /** The models a provider lists (none unless a test sets them), as the runner reports them. */
   models: Record<string, ModelInfo[]>;
+  localEndpointEvidence: LocalEndpointEvidence;
   /** What detection reports per provider, over "installed and signed in". */
   detected: Record<string, Partial<ProviderStatus>>;
   /** How many times the factory asked the runner to detect providers. */
@@ -128,6 +133,10 @@ export function createFactoryEnv(
   opts: {
     limits?: Partial<FactoryLimits>;
     providers?: string[];
+    /** Real Git fixtures can supply their executor instead of the default scripted one. */
+    exec?: Exec;
+    localFactoryPreview?: boolean;
+    checkRun?: (command: RunnerCommandOf<"check.run">) => Promise<RunnerCommandResult<"check.run">>;
     /**
      * Where the process clock starts (default `TEST_START`); day-boundary tests start near
      * midnight. A test that already fakes `Date` (`vi.useFakeTimers`) keeps its own clock.
@@ -144,12 +153,14 @@ export function createFactoryEnv(
   const inbox = new InboxService(db.db, store, () => async () => {});
   const settings = new SettingsStore(join(dir, "settings.json"));
   const execs: FactoryEnv["execs"] = [];
-  const exec: Exec = async (command, args, opts): Promise<ExecResult> => {
-    execs.push({ command, args, cwd: opts?.cwd });
-    // Like spawning a real process: a working directory that doesn't exist can't start.
-    if (opts?.cwd && !existsSync(opts.cwd)) throw new Error(`spawn ${command} ENOENT`);
-    return { code: 0, stdout: "", stderr: "", notFound: false, timedOut: false, path: null };
-  };
+  const exec: Exec =
+    opts.exec ??
+    (async (command, args, opts): Promise<ExecResult> => {
+      execs.push({ command, args, cwd: opts?.cwd });
+      // Like spawning a real process: a working directory that doesn't exist can't start.
+      if (opts?.cwd && !existsSync(opts.cwd)) throw new Error(`spawn ${command} ENOENT`);
+      return { code: 0, stdout: "", stderr: "", notFound: false, timedOut: false, path: null };
+    });
   const projects = new ProjectService({ db: db.db, store, exec, projectsDir: dir });
   const gh = new FakeFactoryGithub();
   const repoDir = join(dir, "repo");
@@ -207,6 +218,7 @@ export function createFactoryEnv(
     billing: {},
     providers: opts.providers ?? ["claude", "codex"],
     models: {},
+    localEndpointEvidence: { state: "unverified", reason: "explicit_config_required" },
     detected: {},
     detections: 0,
     rateLimits: [],
@@ -215,6 +227,12 @@ export function createFactoryEnv(
   } as unknown as FactoryEnv;
 
   const sessions = {
+    withQuiescentProject: async <T>(projectId: string, work: () => Promise<T>): Promise<T> => {
+      if (repo.list({ projectId }).some(isActiveSession) || env.queued.length) {
+        throw new ServiceError(409, "project_busy", "Project is not quiescent");
+      }
+      return work();
+    },
     start: async (req: StartSessionRequest): Promise<StartSessionResponse> => {
       env.starts.push(req);
       const provider =
@@ -234,6 +252,7 @@ export function createFactoryEnv(
         scope: { projectId: req.projectId, ...req.scope },
         provider,
         model: req.model ?? null,
+        autonomy: req.autonomy ?? sampleSession.autonomy,
         speed: req.speed ?? null,
         status: "running",
         issue: req.issue ?? null,
@@ -308,12 +327,24 @@ export function createFactoryEnv(
             id,
             displayName: id,
             models: env.models[id] ?? [],
-            capabilities: { modelSpeed: env.models[id]?.some((m) => m.speeds?.length) },
+            capabilities: {
+              readOnly: true,
+              projectModels: id === "opencode",
+              modelSpeed: env.models[id]?.some((m) => m.speeds?.length),
+            },
           }) as ProviderInfo,
       ),
     isConnected: () => true,
     // Provider detection: installed and signed in unless a test says otherwise.
     request: async (command: { name: string }) => {
+      if (command.name === "check.run" && opts.checkRun) {
+        return opts.checkRun(command as RunnerCommandOf<"check.run">);
+      }
+      if (command.name === "provider.localEndpoint") return env.localEndpointEvidence;
+      if (command.name === "provider.models") {
+        const request = command as RunnerCommandOf<"provider.models">;
+        return { models: env.models[request.providerId] ?? [], warnings: [] };
+      }
       if (command.name !== "provider.detect") throw new Error(`unexpected ${command.name}`);
       env.detections += 1;
       return {
@@ -367,7 +398,13 @@ export function createFactoryEnv(
           worktreeRemovedAt: s.worktreePath ? at : null,
         }));
       },
-      options: { autoTick: false, now: () => env.now(), ciGraceMs: 60_000, settleMs: 0 },
+      options: {
+        autoTick: false,
+        localFactoryPreview: opts.localFactoryPreview,
+        now: () => env.now(),
+        ciGraceMs: 60_000,
+        settleMs: 0,
+      },
     });
   env.factory = build();
   env.restart = () => {

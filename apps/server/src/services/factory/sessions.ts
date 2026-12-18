@@ -3,6 +3,8 @@ import {
   type DiscoveryArea,
   type FactoryItem,
   isActiveSession,
+  type LocalChange,
+  type LocalIssue,
   type ModelInfo,
   type ReasoningEffort,
   type Session,
@@ -23,6 +25,8 @@ import type {
   ProviderRunnable,
   Unavailable,
 } from "./availability";
+import { localReviewRequest } from "./local-review-request";
+import { localBuilderRequest } from "./local-session-request";
 import { type BriefLessons, builderPrompt, NO_LESSONS, reviewerPrompt } from "./prompts";
 import { revertPrompt } from "./prompts-revert";
 import { FACTORY_STARTER, isFactorySession } from "./starter";
@@ -105,6 +109,10 @@ const TURNED_OFF: Unavailable = { reason: "turned off in Settings", until: null 
 /** Starts and stops the factory's agent sessions through the normal session service (§8.2). */
 export class FactorySessions {
   constructor(private readonly deps: FactorySessionsDeps) {}
+
+  withQuiescentProject<T>(projectId: string, work: () => Promise<T>): Promise<T> {
+    return this.deps.sessions.withQuiescentProject(projectId, work);
+  }
 
   /** Factory sessions of a project, newest first. */
   list(projectId: string): Session[] {
@@ -347,6 +355,20 @@ export class FactorySessions {
     });
   }
 
+  /** Native local issue, started through the same session service and factory starter. */
+  startLocalBuilder(
+    issue: LocalIssue,
+    baseSha: string,
+    vision: string,
+    agent: AgentChoice,
+  ): Promise<StartSessionResponse> {
+    return this.start(localBuilderRequest(issue, baseSha, vision, agent));
+  }
+
+  startLocalReviewer(change: LocalChange, agent: AgentChoice): Promise<StartSessionResponse> {
+    return this.start(localReviewRequest(change, agent));
+  }
+
   /** Start a builder on `agent`'s provider, model and effort (`agent-choice.ts`). */
   startBuilder(
     item: FactoryItem,
@@ -552,6 +574,11 @@ export class FactorySessions {
     return this.stopWhere(projectId, () => true);
   }
 
+  /** Stop active or pending factory work without disturbing idle evidence. */
+  stopActive(projectId: string): Promise<string[]> {
+    return this.stopWhere(projectId, (s) => isActiveSession(s) || this.hasPendingMessage(s.id));
+  }
+
   /**
    * Stop the scout and its area reviewers (a drain begins: they only find new work). Returns
    * the stopped ids.
@@ -559,7 +586,10 @@ export class FactorySessions {
   stopScouts(projectId: string): Promise<string[]> {
     return this.stopWhere(
       projectId,
-      (s) => s.workKey === SCOUT_WORK_KEY || s.workKey.startsWith(LENS_WORK_KEY_PREFIX),
+      (s) =>
+        s.workKey === SCOUT_WORK_KEY ||
+        s.workKey.startsWith(LENS_WORK_KEY_PREFIX) ||
+        s.workKey.startsWith("factory:local:scout:"),
     );
   }
 

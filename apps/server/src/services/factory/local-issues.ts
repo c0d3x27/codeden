@@ -6,12 +6,13 @@ import {
   LocalIssueDraft,
   LocalIssuePatch,
   type LocalIssueRef,
+  LocalIssueReplacementRequest,
 } from "@codeden/contracts";
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { Db } from "../../db/client";
 import { events, sessions } from "../../db/schema";
 import type { EventStore } from "../../events/store";
-import { forbidden, notFound } from "../errors";
+import { conflict, forbidden, notFound } from "../errors";
 import { assertLocalActor, localProject } from "./local-access";
 
 /**
@@ -98,6 +99,9 @@ export class LocalIssues {
     assertLocalActor(this.db, ref.projectId, actor);
     const before = this.get(ref);
     const changes = LocalIssuePatch.parse(patch);
+    if (before.supersededBy && changes.state === "open") {
+      throw conflict("A superseded issue cannot be reopened", "local_issue_superseded");
+    }
     const issue = LocalIssue.parse({
       ...before,
       ...changes,
@@ -108,6 +112,51 @@ export class LocalIssues {
     });
     this.save(issue, actor);
     return issue;
+  }
+
+  /** The controller holds the stopped-project fence; both issues and the reason are atomic. */
+  replace(ref: LocalIssueRef, request: LocalIssueReplacementRequest) {
+    const actor = { kind: "owner" } as const;
+    assertLocalActor(this.db, ref.projectId, actor);
+    const data = LocalIssueReplacementRequest.parse(request);
+    const before = this.get(ref);
+    if (
+      before.state !== "open" ||
+      before.supersededBy ||
+      before.updatedAt !== data.expectedUpdatedAt
+    ) {
+      throw conflict("Issue changed or is already closed", "stale_local_issue");
+    }
+    const number = (this.list(ref.projectId).at(-1)?.ref.number ?? 0) + 1;
+    const at = this.now().toISOString();
+    const previous = LocalIssue.parse({
+      ...before,
+      state: "closed",
+      supersededBy: number,
+      updatedAt: at,
+    });
+    const replacement = LocalIssue.parse({
+      ...LocalIssueDraft.parse(before),
+      ref: { ...ref, number },
+      author: actor,
+      state: "open",
+      replaces: ref.number,
+      createdAt: at,
+      updatedAt: at,
+    });
+    const comment = LocalIssueComment.parse({
+      id: randomUUID(),
+      issue: ref,
+      author: actor,
+      body: `Replaced by local issue #${number}: ${data.reason}`,
+      createdAt: at,
+    });
+    this.store.append([
+      { type: "local.issue.updated", sessionId: null, payload: { issue: previous, actor } },
+      { type: "local.issue.updated", sessionId: null, payload: { issue: replacement, actor } },
+      { type: "local.issue.commented", sessionId: null, payload: { comment } },
+    ]);
+    return { previous, replacement };
   }
 
   comment(ref: LocalIssueRef, body: string, actor: LocalForgeActor): LocalIssueComment {

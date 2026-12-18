@@ -242,7 +242,8 @@ export class ProjectService {
 
   /**
    * Detect the folder's git checkout and GitHub remote again and apply what changed (§9, see
-   * `reconcileProject`): a folder that gained a GitHub `origin` becomes a `github` project; one
+   * `reconcileProject`): a folder that gained a GitHub `origin` becomes a `github` project,
+   * except in a native factory mode, which requires an explicit mode exit first. A project
    * that lost it keeps its coordinates and gets a `remoteWarning`. Appends `project.updated`
    * only when something changed.
    */
@@ -257,7 +258,9 @@ export class ProjectService {
         detected: null,
       };
     }
-    const detected = await detectProject(this.deps.exec, before.path);
+    const detected = await detectProject(this.deps.exec, before.path, {
+      offline: before.kind === "local" && isFactoryMode(before.autonomyMode),
+    });
     // Re-read: another change (a rename, a pin) may have landed while git ran.
     return this.apply(id, detected);
   }

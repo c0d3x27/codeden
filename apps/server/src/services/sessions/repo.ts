@@ -514,6 +514,32 @@ export class SessionRepo {
     return row ? rowToTurn(row) : null;
   }
 
+  /** A provider diagnostic in the latest completed root turn, never an executable tool call. */
+  latestTurnHasTextToolCall(session: Session, ...toolNames: string[]): boolean {
+    if (!session.rootThreadId) return false;
+    const turnId = this.rootTurnIds(session).at(-1);
+    if (!turnId || this.turn(session.id, turnId)?.status !== "completed") return false;
+    return this.db
+      .select({ data: items.data })
+      .from(items)
+      .where(
+        and(
+          eq(items.sessionId, session.id),
+          eq(items.threadId, session.rootThreadId),
+          eq(items.turnId, turnId),
+          eq(items.kind, "tool_call"),
+        ),
+      )
+      .all()
+      .some(
+        ({ data }) =>
+          data.kind === "tool_call" &&
+          data.status === "failed" &&
+          toolNames.includes(data.toolName) &&
+          data.error?.code === "tool_call_as_text",
+      );
+  }
+
   /** The index of the checkpoint written when a turn ended (§9), or null when there is none. */
   turnCheckpoint(sessionId: string, turnId: string): number | null {
     const row = this.db
