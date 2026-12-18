@@ -31,6 +31,7 @@ import {
   redactUrls,
   sameRealPath,
 } from "./detect";
+import { initializeLocalRepository } from "./initialize-local";
 import { type Reconciled, reconcileProject } from "./reconcile";
 
 export { redactUrls };
@@ -41,6 +42,8 @@ export interface ProjectServiceDeps {
   exec: Exec;
   /** Where clones go when the user doesn't pick a folder (`~/codeden-projects`). */
   projectsDir: string;
+  /** CodeDen's data directory, never a target for initializing a repository. */
+  dataHome?: string;
 }
 
 const CLONE_TIMEOUT_MS = 10 * 60_000;
@@ -115,8 +118,18 @@ export class ProjectService {
   }
 
   async create(req: CreateProjectRequest): Promise<CreateProjectResponse> {
-    const folder =
-      req.source.type === "local" ? resolve(req.source.path) : await this.clone(req.source);
+    const source = req.source;
+    let folder: string;
+    if (source.type === "clone") {
+      folder = await this.clone(source);
+    } else if (source.type === "init") {
+      folder = await initializeLocalRepository(this.deps.exec, source.path, {
+        dataHome: this.deps.dataHome,
+        registeredPaths: this.list({ includeArchived: true }).map((p) => p.path),
+      });
+    } else {
+      folder = resolve(source.path);
+    }
     let stat: ReturnType<typeof statSync>;
     try {
       stat = statSync(folder);

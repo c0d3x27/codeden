@@ -138,6 +138,9 @@ export function applyProjection(tx: Tx, e: EventEnvelope): NewEvent[] {
     case "runner.disconnected":
       applyRunnerProjection(tx, e);
       return [];
+    // The local forge reads these events directly until its indexed projection is added.
+    case "local.issue.updated":
+    case "local.issue.commented":
     case "settings.updated":
     case "automation.updated":
     case "runner.draining":
