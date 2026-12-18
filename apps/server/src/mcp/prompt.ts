@@ -6,7 +6,8 @@ import { allowedLevel } from "../services/sessions/permissions";
 export const MCP_SERVER_NAME = "codeden";
 
 /** What the CodeDen system prompt depends on: who started the session and where it works. */
-export type PromptSession = Pick<Session, "role" | "startedBy" | "worktreePath" | "autonomy">;
+export type PromptSession = Pick<Session, "role" | "startedBy" | "worktreePath" | "autonomy"> &
+  Partial<Pick<Session, "provider">>;
 
 /** The session's project, when it has one: GitHub projects get the pull request flow. */
 export type PromptProject = Pick<Project, "kind"> | null;
@@ -119,5 +120,23 @@ export function agentPrompt(session: PromptSession, project: PromptProject): str
 
 /** The CodeDen section appended to a session's system prompt, by role (§7.5, §8.3). */
 export function codedenSystemPrompt(session: PromptSession, project: PromptProject): string {
-  return session.role === "agent" ? agentPrompt(session, project) : rolePrompt(session.role);
+  const prompt =
+    session.role === "agent" ? agentPrompt(session, project) : rolePrompt(session.role);
+  const sections = [prompt];
+  if (session.role === "pm" && project?.kind === "local") {
+    sections.push(
+      "For native local Git projects, use list_local_issues, get_local_issue and create_local_issue when listed, not GitHub issue tools. File work requested by the user with acceptance criteria and let the native factory handle the pipeline. Never start a duplicate builder or bypass review, checks or merge policy. Automated discovery belongs to the native scout.",
+    );
+  }
+  if (session.provider === "opencode") {
+    const example = {
+      agent: "codeden_finish",
+      pm: "codeden_list_sessions",
+      orchestrator: "codeden_list_projects",
+    }[session.role];
+    sections.unshift(
+      `OpenCode tool names: CodeDen MCP tools are registered with the codeden_ prefix (for example ${example}). Only use tools listed for your current role and session. Bare CodeDen tool names in the instructions below are descriptive names, not callable OpenCode names. Invoke the exact registered name via the tool interface, never print the call as text. Do not prefix built-in tools or other servers' tools.`,
+    );
+  }
+  return sections.join("\n\n");
 }

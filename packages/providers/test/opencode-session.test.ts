@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentEvent, ItemOf, SessionOptions } from "@codeden/contracts";
@@ -133,6 +133,48 @@ afterEach(async () => {
   delete process.env.FAKE_OPENCODE_LOG;
   delete process.env.FAKE_OPENCODE_STATE;
   delete process.env.FAKE_OPENCODE_MODE;
+});
+
+describe("native local factory session guard", () => {
+  const model = "local/test-model";
+
+  function writeConfig(file: string, baseURL: string) {
+    writeFileSync(
+      file,
+      JSON.stringify({
+        provider: { local: { options: { baseURL }, models: { "test-model": {} } } },
+      }),
+    );
+  }
+
+  it("refuses a non-loopback configuration before spawning a provider", async () => {
+    const file = join(dir, "local-config.json");
+    writeConfig(file, "https://example.com/v1");
+    await expect(
+      open({ localFactory: true, model, projectDir: dir, env: { OPENCODE_CONFIG: file } }),
+    ).rejects.toThrow("Local factory endpoint is unverified");
+    expect(logged()).toHaveLength(0);
+  });
+
+  it("pins the model and rejects configuration drift before another prompt", async () => {
+    const file = join(dir, "local-config.json");
+    writeConfig(file, "http://127.0.0.1:18080/v1");
+    const { session, reader } = await open({
+      localFactory: true,
+      model,
+      projectDir: dir,
+      env: { OPENCODE_CONFIG: file },
+    });
+    await reader.turn("hello");
+    await expect(session.configure?.({ model: "cloud/other" })).rejects.toThrow("model is fixed");
+    await expect(session.setAutonomy?.("read_only")).rejects.toThrow("autonomy is fixed");
+    const before = requests(/prompt$/, "POST").length;
+    writeConfig(file, "http://127.0.0.1:8081/v1");
+    await expect(session.send({ text: "again", attachments: [] })).rejects.toThrow(
+      "configuration changed",
+    );
+    expect(requests(/prompt$/, "POST")).toHaveLength(before);
+  });
 });
 
 describe("OpenCode session", () => {

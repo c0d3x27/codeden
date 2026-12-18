@@ -21,6 +21,15 @@ import { Project } from "./entities/project";
 import { Session } from "./entities/session";
 import { FACTORY_EVENT_PAYLOADS } from "./factory-api";
 import { GITHUB_EVENT_PAYLOADS } from "./github";
+import {
+  LocalChangePublishedPayload,
+  LocalChangeReviewedPayload,
+  LocalChecksUpdatedPayload,
+  LocalIssueCommentedPayload,
+  LocalIssueUpdatedPayload,
+  LocalMergeUpdatedPayload,
+  LocalRevisionRequestedPayload,
+} from "./local-forge";
 import { ConflictRecord, Notice } from "./orchestration";
 import { PtyId } from "./runner/commands";
 import { RunnerDeletedPayload, RunnerRecordRef, RunnerRegisteredPayload } from "./runners";
@@ -78,6 +87,7 @@ export const EventEnvelope = z.discriminatedUnion("type", [
   globalEvent("project.created", z.object({ project: Project })),
   globalEvent("project.updated", z.object({ project: Project })),
   globalEvent("project.archived", z.object({ projectId: Id })),
+  globalEvent("project.notes.updated", z.object({ projectId: Id, content: z.string() })),
   /**
    * The user rearranged the project list (§13). `projectIds` is every non-archived project in
    * its new order; each one's `sortOrder` becomes its index. Archived projects keep theirs.
@@ -172,6 +182,14 @@ export const EventEnvelope = z.discriminatedUnion("type", [
   globalEvent("pr.merged", GITHUB_EVENT_PAYLOADS["pr.merged"]),
   globalEvent("pr.closed", GITHUB_EVENT_PAYLOADS["pr.closed"]),
   globalEvent("review.submitted", GITHUB_EVENT_PAYLOADS["review.submitted"]),
+  // Native local issue ledger (separate from GitHub projections).
+  globalEvent("local.issue.updated", LocalIssueUpdatedPayload),
+  globalEvent("local.issue.commented", LocalIssueCommentedPayload),
+  globalEvent("local.change.published", LocalChangePublishedPayload),
+  globalEvent("local.change.reviewed", LocalChangeReviewedPayload),
+  globalEvent("local.revision.requested", LocalRevisionRequestedPayload),
+  globalEvent("local.checks.updated", LocalChecksUpdatedPayload),
+  globalEvent("local.merge.updated", LocalMergeUpdatedPayload),
   // Factory loop (§10.1): the loop record, work items (with merge checks), daily digests and the
   // lessons its reviewers recorded.
   globalEvent("factory.loop.updated", FACTORY_EVENT_PAYLOADS["factory.loop.updated"]),

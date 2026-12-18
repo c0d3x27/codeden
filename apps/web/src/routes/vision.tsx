@@ -1,5 +1,5 @@
 import { type ParsedVision, parseVision } from "@codeden/contracts";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronLeft, FileWarning, ShieldAlert, Target } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -100,6 +100,36 @@ export function VisionPage({ projectId }: { projectId: string }) {
   const { data } = useVision(projectId);
   const [draft, setDraft] = useState<string | null>(null);
   const [review, setReview] = useState(false);
+  const [confirmCommit, setConfirmCommit] = useState(false);
+  const localKey = ["factory", "local-vision", projectId] as const;
+  const local = useQuery({
+    queryKey: localKey,
+    queryFn: () => client.factory.localVisionStatus(projectId),
+    enabled: project?.kind === "local" && project.isGitRepo,
+  });
+  const commit = useMutation({
+    mutationFn: () => {
+      if (!data || !local.data?.baseSha || data.path.replaceAll("\\", "/") !== local.data.path) {
+        throw new Error("Refresh the saved vision first");
+      }
+      return client.factory.commitLocalVision(projectId, {
+        expectedPath: local.data.path,
+        expectedBaseSha: local.data.baseSha,
+        expectedContents: data.contents,
+        confirmed: true,
+      });
+    },
+    onSuccess: (res) => {
+      setConfirmCommit(false);
+      queryClient.setQueryData(localKey, res);
+      void queryClient.invalidateQueries({ queryKey: factoryKeys.status(projectId) });
+      toast.success("Vision committed locally", { description: res.baseSha ?? undefined });
+    },
+    onError: (e) => {
+      void queryClient.invalidateQueries({ queryKey: localKey });
+      toast.error("Couldn't commit the vision", { description: e.message });
+    },
+  });
   // CodeMirror keeps LF line endings; compare and edit the file in that form.
   const saved = data?.contents.replace(/\r\n/g, "\n");
   useEffect(() => setDraft(saved ?? null), [saved]);
@@ -109,6 +139,7 @@ export function VisionPage({ projectId }: { projectId: string }) {
     onSuccess: (res) => {
       setReview(false);
       queryClient.setQueryData(factoryKeys.vision(projectId), res);
+      void queryClient.invalidateQueries({ queryKey: localKey });
       void queryClient.invalidateQueries({ queryKey: ["factory", "status", projectId] });
       toast.success("Vision saved", { description: res.path });
     },
@@ -140,6 +171,38 @@ export function VisionPage({ projectId }: { projectId: string }) {
         <div className="flex items-center gap-2 border-b border-status-waiting/25 bg-status-waiting/[0.06] px-5 py-2 text-2xs">
           <FileWarning className="size-3.5 text-status-waiting" />
           No vision file yet. This is the template; edit it and save to create {data.path}.
+        </div>
+      )}
+      {project?.kind === "local" && project.isGitRepo && (
+        <div className="space-y-2 border-b border-border px-5 py-3 text-xs">
+          <p>
+            Local base vision: {local.data?.state ?? (local.isError ? "unavailable" : "checking")}
+          </p>
+          {local.data?.detail && <p>{local.data.detail}</p>}
+          {local.data?.baseSha && <p className="break-all font-mono">Base: {local.data.baseSha}</p>}
+          {local.data?.state === "uncommitted" && !dirty && (
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={commit.isPending || Boolean(project.archivedAt)}
+                onClick={() => setConfirmCommit(!confirmCommit)}
+              >
+                {confirmCommit ? "Cancel commit" : "Commit saved vision"}
+              </Button>
+              {confirmCommit && (
+                <div className="space-y-2">
+                  <p>
+                    Confirm the factory and external writers are stopped. Only the saved vision will
+                    be committed to the local base branch; nothing is pushed.
+                  </p>
+                  <Button size="sm" disabled={commit.isPending} onClick={() => commit.mutate()}>
+                    Confirm local commit
+                  </Button>
+                </div>
+              )}
+            </>
+          )}
         </div>
       )}
       <div className="flex min-h-0 flex-1">

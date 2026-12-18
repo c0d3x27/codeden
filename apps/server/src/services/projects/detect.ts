@@ -166,12 +166,12 @@ export function detectPlainFolder(dir: string): ProjectDetection | null {
  * Inspect a folder: git checkout, remote, GitHub coordinates, branches, package manager.
  * `askOrigin` also asks the remote for its default branch, a network call: adding a project
  * sets it; the checks that run at server start and after turns, which keep a stored default
- * branch, read only what the clone already has.
+ * branch, read only what the clone already has. `offline` never contacts or reads the remote.
  */
 export async function detectProject(
   exec: Exec,
   dir: string,
-  opts: { askOrigin?: boolean } = {},
+  opts: { askOrigin?: boolean; offline?: boolean } = {},
 ): Promise<ProjectDetection> {
   const root = await git(exec, dir, ["rev-parse", "--show-toplevel"]);
   const base = baseDetection(dir, root);
@@ -184,7 +184,8 @@ export async function detectProject(
   // A token embedded in the remote URL must never reach the event log or the UI.
   const remoteUrl = rawRemote ? redactUrls(rawRemote) : null;
   const defaultBranch =
-    (rawRemote ? await originDefault(exec, dir, opts.askOrigin === true) : null) ?? current;
+    (rawRemote && !opts.offline ? await originDefault(exec, dir, opts.askOrigin === true) : null) ??
+    current;
   const gh = remoteUrl ? parseGitHubRemote(remoteUrl) : null;
   return {
     ...base,

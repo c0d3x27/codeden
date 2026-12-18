@@ -93,6 +93,9 @@ export class SessionHost {
     if (this.sessions.has(cmd.sessionId) || this.opening.has(cmd.sessionId)) {
       throw new CommandError("session_exists", `Session ${cmd.sessionId} is already running`);
     }
+    if (cmd.options.localFactory && cmd.providerId !== "opencode") {
+      throw new CommandError("unknown_provider", "Local factory requires OpenCode");
+    }
     const adapter = this.registry.get(cmd.providerId);
     if (!adapter) {
       const available = this.registry.list().map((a) => a.id);

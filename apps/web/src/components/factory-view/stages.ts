@@ -5,6 +5,7 @@ import {
   type FactoryWorkItem,
   factoryNeed,
   factoryNeedLabel,
+  type LocalIssueRef,
   REVIEWS_OFF_HINT,
   type SessionStatus,
 } from "@codeden/contracts";
@@ -106,8 +107,11 @@ export interface SessionInfo {
   workKey?: string;
 }
 
+/** Local references exist only in the view projection, never as GitHub objects. */
+export type ViewWorkItem = FactoryWorkItem & { localIssue?: LocalIssueRef };
+
 export interface ViewCard {
-  item: FactoryWorkItem;
+  item: ViewWorkItem;
   place: ViewPlace;
   state: CardState;
   /** The entry the factory keeps for its current pull request, if the PR list has one. */
@@ -349,7 +353,8 @@ export function viewPipeline(
 }
 
 /** A card's short label: its issue number, else its PR number, else its title. */
-export function cardNumber(w: FactoryWorkItem): string {
+export function cardNumber(w: ViewWorkItem): string {
+  if (w.localIssue) return `Local #${w.localIssue.number}`;
   if (w.issue) return `#${w.issue.number}`;
   if (w.pr) return `PR #${w.pr.number}`;
   return w.title.slice(0, 18);

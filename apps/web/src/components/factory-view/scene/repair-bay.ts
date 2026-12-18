@@ -38,6 +38,7 @@ const ORDER: StoppedKind[] = ["retry", "stuck", "merge"];
 
 /** The kind of a Needs you card, when the shared rule doesn't say (a need without a stop). */
 function kindOf(card: ViewCard): StoppedKind | null {
+  if (card.item.localIssue) return card.need?.kind === "merge" ? "merge" : "stuck";
   const kind = stoppedKind(card.item, card.pr);
   if (kind) return kind;
   if (card.need?.kind === "merge") return "merge";
@@ -58,8 +59,10 @@ export function repairBay(pipeline: ViewPipeline): BayCrate[] {
     if (!kind) continue;
     const entry: BayEntry = {
       card,
-      label: stoppedLabel(card.item, card.pr) ?? card.need?.label ?? BAY_TITLE[kind],
-      action: stoppedAction(card.item, card.pr),
+      label: card.item.localIssue
+        ? card.activity
+        : (stoppedLabel(card.item, card.pr) ?? card.need?.label ?? BAY_TITLE[kind]),
+      action: card.item.localIssue ? null : stoppedAction(card.item, card.pr),
     };
     groups.set(kind, [...(groups.get(kind) ?? []), entry]);
   }

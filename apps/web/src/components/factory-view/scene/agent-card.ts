@@ -76,6 +76,7 @@ export function stepTime(ms: number): string {
 }
 
 function stepOf(a: SceneAgent): string {
+  if (a.card?.item.localIssue) return a.card.activity;
   if (!a.step) return a.activity ?? "—";
   const queued = a.step === "merging" ? a.card?.pr?.queuePosition : null;
   return queued ? `${STEP_LABEL[a.step]} (number ${queued} in line)` : STEP_LABEL[a.step];
@@ -84,11 +85,13 @@ function stepOf(a: SceneAgent): string {
 export function agentCard(a: SceneAgent, now: number): AgentCardModel {
   const w = a.card?.item;
   const pr = a.card?.pr?.pr ?? w?.pr ?? w?.ownedPr ?? null;
-  const refs = w
-    ? [w.issue ? `#${w.issue.number}` : null, pr ? `PR #${pr.number}` : null]
-        .filter(Boolean)
-        .join(" · ") || null
-    : null;
+  const refs = w?.localIssue
+    ? `Local #${w.localIssue.number}`
+    : w
+      ? [w.issue ? `#${w.issue.number}` : null, pr ? `PR #${pr.number}` : null]
+          .filter(Boolean)
+          .join(" · ") || null
+      : null;
   const since = a.since ? Date.parse(a.since) : Number.NaN;
   return {
     role:

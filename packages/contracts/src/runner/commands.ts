@@ -11,6 +11,7 @@ import { UnpushedWork } from "../execution";
 import { UserInput } from "../input";
 import { CHECK_MAX_TIMEOUT_SEC, ProjectConfigFile } from "../project-config";
 import {
+  LocalEndpointEvidence,
   ProjectModels,
   ProviderInfo,
   ProviderStatus,
@@ -99,6 +100,13 @@ export const RunnerCommand = z.discriminatedUnion("name", [
     /** The project's folder on the runner's machine (its main checkout). */
     projectDir: z.string().min(1),
     refresh: z.boolean().optional(),
+  }),
+  /** Inspect explicit local inference configuration on the runner; no inference is performed. */
+  z.object({
+    name: z.literal("provider.localEndpoint"),
+    providerId: ProviderId,
+    model: z.string().min(1).max(512),
+    projectDir: z.string().min(1),
   }),
   /** One tool-less utility-model call (§7.4) through a provider's `utilityModel()`. */
   z.object({
@@ -449,6 +457,7 @@ export const RunnerCommandResults = {
     providers: z.array(ProviderInfo).optional(),
   }),
   "provider.models": ProjectModels,
+  "provider.localEndpoint": LocalEndpointEvidence,
   "provider.oneShot": z.object({ text: z.string(), model: z.string() }),
   "provider.fork": z.object({ resumeToken: z.string().min(1) }),
   ...ProviderHistoryCommandResults,

@@ -19,9 +19,9 @@ import { readVision } from "./vision";
 export function assertCanEnter(
   ctx: FactoryContext,
   project: Project,
-  opts: { limitsSent: boolean; wasFactory: boolean; limits: FactoryLimits },
+  opts: { limitsSent: boolean; wasFactory: boolean; limits: FactoryLimits; localPreview?: boolean },
 ): void {
-  if (!ctx.github.isGithubProject(project.id)) {
+  if (!opts.localPreview && !ctx.github.isGithubProject(project.id)) {
     throw conflict("The software and dark factory need a GitHub project", "not_a_github_project");
   }
   if (!readVision(project).exists) {
@@ -63,7 +63,22 @@ export async function stopWork(ctx: FactoryContext, projectId: string): Promise<
 
 /** A stopped loop: the scout's round closed and any drain over. */
 export function stoppedLoop(loop: FactoryLoop): FactoryLoop {
-  return { ...loop, state: "stopped", drain: null, scout: { ...loop.scout, round: null } };
+  return {
+    ...loop,
+    state: "stopped",
+    drain: null,
+    scout: { ...loop.scout, round: null },
+    ...(loop.localScout?.state === "running"
+      ? {
+          localScout: {
+            ...loop.localScout,
+            state: "aborted",
+            finishedAt: new Date().toISOString(),
+            detail: "Factory stopped",
+          },
+        }
+      : {}),
+  };
 }
 
 /**
