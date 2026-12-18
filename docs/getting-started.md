@@ -69,6 +69,7 @@ Click **+** next to **Projects** in the sidebar and choose:
 
 - **Local folder.** Browse your disk with the built-in folder picker. Any folder works; GitHub features switch on when it has a GitHub remote, including one added later (by you or an agent, see [GitHub](github.md#when-a-folder-gets-a-github-remote-later)). Use **New folder** in the CodeDen folder browser to create and select a child folder before adding the project.
 - **Clone from GitHub.** Paste a repository URL or `owner/repo` and CodeDen clones it.
+- **Local Git repository.** Choose or create an empty folder. CodeDen initializes Git with a `main` branch and an empty first commit, without creating or contacting a remote. The configured Git identity is used, or a repository-local CodeDen identity when one is missing. This provides local worktrees and checkpoints; offline factory support is not enabled by repository creation alone.
 
 CodeDen then opens the new project's **New session** view, ready for your first task (the last step of first-run setup lands there too).
 
