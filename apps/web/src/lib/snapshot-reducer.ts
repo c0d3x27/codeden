@@ -82,6 +82,21 @@ export function applyDomainEvent(snap: Snapshot, env: EventEnvelope): Snapshot {
     case "project.archived":
       next.projects = snap.projects.filter((p) => p.id !== env.payload.projectId);
       break;
+    case "project.purge.updated": {
+      const purge = env.payload.purge;
+      if (purge.state !== "complete") break;
+      const sessionIds = new Set(purge.sessionIds);
+      const automationIds = new Set(purge.automationIds);
+      const { [purge.projectId]: _count, ...counts } = snap.archivedSessionCounts;
+      next.projects = snap.projects.filter((p) => p.id !== purge.projectId);
+      next.sessions = snap.sessions.filter((s) => !sessionIds.has(s.id));
+      next.archivedSessionCounts = counts;
+      next.inbox = snap.inbox.filter(
+        (i) => i.projectId !== purge.projectId && (!i.sessionId || !sessionIds.has(i.sessionId)),
+      );
+      next.automations = snap.automations.filter((a) => !automationIds.has(a.id));
+      break;
+    }
     case "projects.reordered":
       next.projects = withOrder(snap.projects, env.payload.projectIds);
       break;

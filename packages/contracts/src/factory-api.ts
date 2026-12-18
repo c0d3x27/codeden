@@ -39,6 +39,7 @@ import {
   SpotCheck,
   SpotCheckPercent,
 } from "./factory-spot-checks";
+import { LocalFactoryStatus, LocalPipelineStep, LocalScoutRound } from "./local-forge";
 
 /**
  * The factory loop of software-factory and dark-factory projects (§10.1): work items, merge
@@ -665,6 +666,24 @@ export const FactoryLoop = z.object({
    * this can be older than the last tick (`FactoryStatus.lastTickAt` has that).
    */
   lastTickAt: Timestamp.nullable(),
+  /** The last native local pipeline step; absent on GitHub loops. */
+  localPipeline: LocalPipelineStep.optional(),
+  /** One durable resume intent per interrupted native reviewer; never replay ambiguous delivery. */
+  localReviewResumes: z
+    .array(z.object({ sessionId: Id, priorTurnCount: z.int().nonnegative() }))
+    .optional(),
+  /** One corrective submission retry per native reviewer, saved before delivery. */
+  localReviewSubmissionRetries: z
+    .array(z.object({ sessionId: Id, priorTurnCount: z.int().nonnegative() }))
+    .optional(),
+  /** One additional owner-authorized retry per native reviewer, persisted before delivery. */
+  localReviewOwnerRetries: z
+    .array(z.object({ sessionId: Id, priorTurnCount: z.int().positive() }))
+    .optional(),
+  /** Explicit owner consent for native execution; absent on legacy and GitHub loops. */
+  localActivatedAt: Timestamp.nullable().optional(),
+  /** Native discovery is separate from the GitHub scout and never creates remote work. */
+  localScout: LocalScoutRound.nullable().optional(),
   updatedAt: Timestamp,
 });
 export type FactoryLoop = z.infer<typeof FactoryLoop>;
@@ -792,6 +811,7 @@ export const SetAutonomyModeRequest = z.object({
   mode: AutonomyMode,
   limits: FactoryLimits.optional(),
   tuning: FactoryTuningPatch.optional(),
+  localActivation: z.literal(true).optional(),
 });
 export type SetAutonomyModeRequest = z.infer<typeof SetAutonomyModeRequest>;
 /** What a client sends; `mode` is typed as today's ids (the schema also reads the old one). */
@@ -1035,6 +1055,8 @@ export const FactoryStatus = z.object({
   /** Active obstacle with an actionable next step, omitted while the factory is advancing. */
   stallReason: z.string().optional(),
   projectId: Id,
+  /** Present only for a native local Git factory; legacy GitHub lists are empty. */
+  local: LocalFactoryStatus.optional(),
   mode: AutonomyMode,
   experimental: z.boolean(),
   loopState: FactoryLoopState,

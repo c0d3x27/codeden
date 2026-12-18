@@ -297,6 +297,9 @@ export class WorktreeCleanup {
   }> {
     const done = (o: WorktreeCleanupOutcome) => ({ outcome: o });
     const session = this.deps.repo.get(id);
+    if (session.projectId && this.deps.store.purgeRecord(session.projectId)) {
+      return done(outcome("failed", "A permanent project purge owns this worktree"));
+    }
     if (!session.worktreePath || session.worktreeRemovedAt || !session.projectId) {
       return done(outcome("none"));
     }

@@ -1,3 +1,4 @@
+import "./support/offline-box";
 import {
   defaultSettings,
   type ProviderCapabilities,
@@ -88,7 +89,7 @@ it("bridges live binary frames and closes the link without a public endpoint", a
 it("does not remove an unowned Box or expose backend errors", async () => {
   const backend = new UpstashBackend("unused", "test-key");
   vi.spyOn(backend, "list").mockResolvedValue([]);
-  const get = vi.spyOn(Box, "get");
+  const get = vi.spyOn(Box, "get").mockRejectedValue(new Error("Unexpected Box access"));
   await expect(
     backend.remove({ container: "other", backend: "upstash-box", volume: "other" }),
   ).rejects.toThrow(/different installation/);

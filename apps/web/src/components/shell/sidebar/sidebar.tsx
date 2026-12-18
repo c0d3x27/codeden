@@ -7,8 +7,10 @@ import {
   Pin,
   Plus,
   Search,
+  Trash2,
   X,
 } from "lucide-react";
+import { useState } from "react";
 import { Hotkey, SectionLabel } from "@/components/common/bits";
 import { StatusDot } from "@/components/common/status-dot";
 import { Button } from "@/components/ui/button";
@@ -23,11 +25,13 @@ import { Logo } from "../logo";
 import { NavRow, rowBase } from "./nav-row";
 import { NewSessionAction } from "./new-session-action";
 import { SortableProjectGroup } from "./project-list";
+import { PurgeProjectsDialog } from "./purge-projects-dialog";
 import { SidebarFooter } from "./sidebar-footer";
 
 /** Sessions appear under their project. The Inbox collects decisions across projects. */
 export function Sidebar({ width, onClose }: { width: number | string; onClose?: () => void }) {
   const { data } = useSnapshot();
+  const [purgeOpen, setPurgeOpen] = useState(false);
   const density = useLayoutStore((s) => s.density);
   const toggleSidebar = useLayoutStore((s) => s.toggleSidebar);
   const openPalette = useUiStore((s) => s.setPaletteOpen);
@@ -174,9 +178,17 @@ export function Sidebar({ width, onClose }: { width: number | string; onClose?: 
               <FolderPlus className="size-4" /> Add your first project
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => setPurgeOpen(true)}
+            className={cn(rowBase, "text-muted-foreground")}
+          >
+            <Trash2 className="size-4" /> Permanently purge project…
+          </button>
         </div>
       </ScrollArea>
 
+      <PurgeProjectsDialog open={purgeOpen} onOpenChange={setPurgeOpen} />
       <SidebarFooter />
     </aside>
   );

@@ -15,6 +15,8 @@ export const factoryKeys = {
   status: (projectId: string) => ["factory", "status", projectId] as const,
   item: (projectId: string, itemId: string) => ["factory", "item", projectId, itemId] as const,
   vision: (projectId: string) => ["factory", "vision", projectId] as const,
+  localComments: (projectId: string, number: number) =>
+    ["factory", "local-comments", projectId, number] as const,
   scorecard: (projectId: string, days: ScorecardDays) =>
     ["factory", "scorecard", projectId, days] as const,
   stepTimes: (projectId: string, range: StepTimeRange) =>
@@ -41,6 +43,13 @@ const FACTORY_EVENTS = new Set<string>([
 
 /** Refetch factory views when the loop, its items, the project or the kill switches change. */
 export function invalidateFactory(queryClient: QueryClient, env: EventEnvelope): void {
+  if (env.type.startsWith("local.")) {
+    void queryClient.invalidateQueries({ queryKey: ["factory", "status"] });
+    if (env.type === "local.issue.commented") {
+      void queryClient.invalidateQueries({ queryKey: ["factory", "local-comments"] });
+    }
+    return;
+  }
   if (FACTORY_EVENTS.has(env.type)) {
     void queryClient.invalidateQueries({ queryKey: ["factory", "status"] });
     void queryClient.invalidateQueries({ queryKey: ["factory", "item"] });
@@ -91,6 +100,7 @@ export function statusRefreshMs(status: FactoryStatus | undefined): number {
     !status ||
     status.activeSessions > 0 ||
     status.inProgress.length > 0 ||
+    status.local?.unfinishedChecks ||
     status.loopState === "discovering";
   return busy ? BUSY_REFRESH_MS : IDLE_REFRESH_MS;
 }

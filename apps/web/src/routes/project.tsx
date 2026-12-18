@@ -169,7 +169,9 @@ export function ProjectPage({
             </div>
           ) : (
             <>
-              {factory && <FactoryPanel project={project} />}
+              {(factory || (project.kind === "local" && project.isGitRepo)) && (
+                <FactoryPanel project={project} />
+              )}
               <NowNext work={work} projectId={projectId} titleOf={titleOf} />
               <ProjectSpendCard projectId={projectId} />
               <section ref={sessionsRef} className="scroll-mt-6" aria-label="Sessions">

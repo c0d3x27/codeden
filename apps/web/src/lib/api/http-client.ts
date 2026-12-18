@@ -21,8 +21,10 @@ import {
   InboxItem,
   LoginCommandResponse,
   Project,
+  ProjectBranchesResponse,
   ProjectChecksResponse,
   ProjectModelsResponse,
+  ProjectPurgePreview,
   ProviderHistoryResponse,
   RefreshModelsResponse,
   RefreshProjectResponse,
@@ -218,6 +220,12 @@ export function createHttpClient(origin: string, opts: HttpClientOptions = {}): 
     async archiveProject(id) {
       await call("DELETE", `/projects/${enc(id)}`);
     },
+    listPurgeProjects: () => get("/projects?archived=true", (v) => Project.array().parse(v)),
+    previewProjectPurge: (id) =>
+      get(`/projects/${enc(id)}/purge`, (v) => ProjectPurgePreview.parse(v)),
+    async purgeProject(id, request) {
+      await call("POST", `/projects/${enc(id)}/purge`, request);
+    },
     async deleteProjectFolder(id, confirmation) {
       await call("POST", `/projects/${enc(id)}/delete-folder`, { confirmation });
     },
@@ -298,6 +306,8 @@ export function createHttpClient(origin: string, opts: HttpClientOptions = {}): 
       ),
     listProjectChecks: (id) =>
       get(`/projects/${enc(id)}/checks`, (v) => ProjectChecksResponse.parse(v)),
+    listProjectBranches: (id) =>
+      get(`/projects/${enc(id)}/branches`, (v) => ProjectBranchesResponse.parse(v)),
     openTerminal: (o) => openTerminalSocket(wsBase, o),
     artifactUrl: (id) => `${origin}/api/artifacts/${enc(id)}`,
     remoteImageUrl: async (url) => {

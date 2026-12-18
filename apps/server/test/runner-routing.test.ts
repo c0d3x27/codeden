@@ -1,3 +1,4 @@
+import "./support/offline-box";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -84,6 +85,7 @@ const createSession = (id: string, runnerId: string | null) =>
 it("keeps a changed Box and reconciles a lost delete acknowledgement from a verified backup", async () => {
   const repo = new SessionRepo(database.db, store);
   const box = new UpstashBackend(dir, "dummy");
+  vi.spyOn(box, "list").mockResolvedValue([]);
   const runner = record({
     id: "box",
     backend: "upstash-box",

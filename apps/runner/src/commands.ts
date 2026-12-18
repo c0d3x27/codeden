@@ -7,7 +7,12 @@ import type {
   RunnerCommandResult,
   RunnerEvent,
 } from "@codeden/contracts";
-import { FORK_POINT_MISSING, type ProviderRegistry, refreshProcessPath } from "@codeden/providers";
+import {
+  FORK_POINT_MISSING,
+  inspectLocalOpenCodeEndpoint,
+  type ProviderRegistry,
+  refreshProcessPath,
+} from "@codeden/providers";
 import type { BrowserCommandHandlers } from "./browser";
 import { CommandError } from "./errors";
 import {
@@ -119,6 +124,13 @@ export async function executeCommand(core: RunnerCore, command: RunnerCommand): 
         return { models: adapter.models(), warnings: [] };
       }
       return adapter.projectModels(command.projectDir, { refresh: command.refresh ?? false });
+    }
+
+    case "provider.localEndpoint": {
+      if (command.providerId !== "opencode" || !registry.get(command.providerId)) {
+        return { state: "unverified", reason: "unsupported_provider" };
+      }
+      return inspectLocalOpenCodeEndpoint(command.model, command.projectDir);
     }
 
     case "provider.oneShot": {

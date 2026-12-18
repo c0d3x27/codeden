@@ -81,6 +81,7 @@ function unreviewed(card: ViewCard): boolean {
 function roleOf(card: ViewCard, session: SessionInfo | undefined): AgentRole {
   const workKey = session?.workKey ?? "";
   const w = card.item;
+  if (w.localIssue) return w.step === "implement" ? "builder" : "reviewer";
   if (workKey.startsWith("factory:integrate:")) return "integrator";
   const prState = card.pr?.state;
   // A rebuild redoes the work from the first step: that is a builder's job.
@@ -145,7 +146,7 @@ function itemStatus(
 /** The session an item's agent in `role` speaks for, if the view knows it. */
 function sessionIdOf(card: ViewCard, role: AgentRole, sessions: ReadonlyMap<string, SessionInfo>) {
   const w = card.item;
-  if (role !== "reviewer") return card.sessionId;
+  if (w.localIssue || role !== "reviewer") return card.sessionId;
   // A reviewer: the item's reviewer session, else the active one when it is a review.
   if (w.reviewerSessionId) return w.reviewerSessionId;
   // No review: its builder, idle beside the desk, isn't a reviewer.
@@ -210,6 +211,7 @@ export function sceneAgents({ f, pipeline, sessions, pmSessionId }: AgentInputs)
     const role = roleOf(card, active);
     const sid = sessionIdOf(card, role, sessions);
     const { session, ...about } = facts(sid);
+    if (card.item.localIssue && (!sid || !session)) continue;
     const key = `item:${card.item.id}:${role}`;
     out.push({
       key,
@@ -217,7 +219,7 @@ export function sceneAgents({ f, pipeline, sessions, pmSessionId }: AgentInputs)
       sessionId: sid,
       card,
       step: stepOf(card, role),
-      activity: null,
+      activity: card.item.localIssue ? card.activity : null,
       ...itemStatus(card, session),
       failed: card.state === "failed" || session?.status === "failed",
       ...about,
@@ -229,25 +231,54 @@ export function sceneAgents({ f, pipeline, sessions, pmSessionId }: AgentInputs)
 
   const pm = facts(pmSessionId);
   const pmLive = pm.session ? liveStatus(pm.session, null) : null;
-  out.push({
-    key: "pm",
-    role: "pm",
-    sessionId: pmSessionId,
-    card: null,
-    step: null,
-    activity: pmLive ? "Answering" : "Listening",
-    status: pm.session?.status === "waiting" ? "approval" : pmLive ? "working" : "idle",
-    blockedOn: null,
-    failed: pm.session?.status === "failed",
-    provider: pm.provider,
-    providerId: pm.providerId,
-    model: pm.model,
-    progress: pm.progress,
-    since: null,
-    seed: pmSessionId ?? "pm",
-    area: null,
-  });
+  if (!f.local || pm.session) {
+    out.push({
+      key: "pm",
+      role: "pm",
+      sessionId: pmSessionId,
+      card: null,
+      step: null,
+      activity: pmLive ? "Answering" : "Listening",
+      status: pm.session?.status === "waiting" ? "approval" : pmLive ? "working" : "idle",
+      blockedOn: null,
+      failed: pm.session?.status === "failed",
+      provider: pm.provider,
+      providerId: pm.providerId,
+      model: pm.model,
+      progress: pm.progress,
+      since: null,
+      seed: pmSessionId ?? "pm",
+      area: null,
+    });
+  }
 
+  if (f.local) {
+    const round = f.local.scout;
+    const sid = f.local.scoutSessionId ?? null;
+    const sc = facts(sid);
+    if (f.mode === "dark_factory" && round && sid && sc.session) {
+      const live = liveStatus(sc.session, round.startedAt);
+      out.push({
+        key: "scout",
+        role: "scout",
+        sessionId: sid,
+        card: null,
+        step: null,
+        activity: round.detail ?? "Inspecting the committed local vision",
+        status: sc.session.status === "waiting" ? "approval" : (live ?? "idle"),
+        blockedOn: null,
+        failed: sc.session.status === "failed",
+        provider: sc.provider,
+        providerId: sc.providerId,
+        model: sc.model,
+        progress: sc.progress,
+        since: round.startedAt,
+        seed: sid,
+        area: null,
+      });
+    }
+    return out;
+  }
   const scout = f.mode === "dark_factory" ? f.scout : null;
   if (!scout) return out;
   const sc = facts(scout.sessionId);

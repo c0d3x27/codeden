@@ -73,9 +73,29 @@ export const ProjectChecksResponse = z.object({
 export type ProjectChecksResponse = z.infer<typeof ProjectChecksResponse>;
 
 /**
- * Confirmation for permanently deleting a registered project\x27s on-disk folder.
+ * Confirmation for permanently deleting a registered project's *on-disk folder*.
  * The server obtains the path from the registered project ID, never from this request.
- * CodeDen event history is archived, not purged.
+ * CodeDen's event history is archived, not purged.
  */
 export const DeleteProjectFolderRequest = z.object({ confirmation: z.string().min(1) });
 export type DeleteProjectFolderRequest = z.infer<typeof DeleteProjectFolderRequest>;
+
+/** A branch of the project's checkout: a local branch, `origin/<name>` as last fetched, or both. */
+export const ProjectBranch = z.object({
+  name: z.string().min(1),
+  local: z.boolean(),
+  remote: z.boolean(),
+});
+export type ProjectBranch = z.infer<typeof ProjectBranch>;
+
+/**
+ * `GET /api/projects/:id/branches` response: the branches a project's default branch can be set
+ * to, read from the refs the checkout already has (nothing is fetched), sorted by name.
+ * `defaultBranch` is the stored `Project.defaultBranch`, which new sessions start from. Refused
+ * with `400 not_a_repo` for a folder that isn't a git repository.
+ */
+export const ProjectBranchesResponse = z.object({
+  defaultBranch: z.string().nullable(),
+  branches: z.array(ProjectBranch),
+});
+export type ProjectBranchesResponse = z.infer<typeof ProjectBranchesResponse>;

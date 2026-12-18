@@ -17,7 +17,7 @@ import { rowToArtifact } from "../db/rows";
 import { artifacts, sessions } from "../db/schema";
 import type { EventStore } from "../events/store";
 import { safeFileName } from "./artifact-names";
-import { badRequest, notFound } from "./errors";
+import { badRequest, conflict, notFound } from "./errors";
 import { realPathOf, resolveInside } from "./files/path-guard";
 import type { StagedUpload, UploadStore } from "./uploads";
 
@@ -77,6 +77,12 @@ export class ArtifactService {
   ) {}
 
   save(input: SaveArtifactInput): Artifact {
+    if (
+      (input.projectId && this.store.purgeRecord(input.projectId)) ||
+      (input.sessionId && this.store.sessionPurged(input.sessionId))
+    ) {
+      throw conflict("Artifact belongs to a purged project", "project_purge_fenced");
+    }
     const id = randomUUID();
     const folder = input.sessionId ?? "shared";
     const relative =

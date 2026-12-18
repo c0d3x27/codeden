@@ -8,6 +8,7 @@ import { AUTONOMY, AUTONOMY_LEVELS } from "@/components/thread/autonomy";
 import { useUnrestrictedConfirm } from "@/components/thread/unrestricted-confirm";
 import { useProjectActions } from "@/lib/project-actions";
 import { useSnapshotData } from "@/lib/queries";
+import { DefaultBranchRow } from "./default-branch-row";
 import { SessionsKeepingLevel } from "./sessions-keeping-level";
 
 const SETTINGS_DEFAULT = "default";
@@ -123,6 +124,7 @@ export function ProjectSettings({ project }: { project: Project }) {
         {dialog}
         <SessionsKeepingLevel projectId={project.id} level={level} />
       </SettingRow>
+      <DefaultBranchRow project={project} />
       <ProjectTokenSaverRow project={project} />
     </SettingsSection>
   );

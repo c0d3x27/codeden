@@ -13,12 +13,14 @@ import type { SettingsStore } from "../settings-store";
 import { AgentConfigService } from "./agent-config/agent-config-service";
 import { reportedCommands } from "./agent-config/slash-commands";
 import { ArtifactService } from "./artifacts";
+
 import { AutomationService, type AutomationServiceDeps } from "./automations/automation-service";
 import { BrowserService } from "./browser/browser-service";
 import { ServiceError } from "./errors";
 import { type Exec, runTool } from "./exec";
 import { type FactoryOptions, FactoryService } from "./factory/factory-service";
 import { type FactoryGithub, GithubFactoryPort } from "./factory/github-port";
+import type { LocalForge } from "./factory/local-forge";
 import { runnerAudit } from "./factory/runner-audit";
 import { FILE_RESET_NOTICES, reportFileReset } from "./file-reset-notice";
 import { ConfigFiles } from "./files/config-files";
@@ -36,6 +38,7 @@ import {
 import type { AutomationPort, GithubPort } from "./orchestration/ports";
 import { Checkout } from "./preview/checkout";
 import { FactoryPreviews } from "./preview/preview";
+import { ProjectPurgeService } from "./projects/project-purge";
 import { ProjectService } from "./projects/project-service";
 import { ProjectRedetector } from "./projects/redetector";
 import { ProviderHistoryService } from "./providers/history";
@@ -162,6 +165,7 @@ export interface AppServices {
   secrets: SecretStore;
   utility: UtilityService;
   projects: ProjectService;
+  projectPurge: ProjectPurgeService;
   /** Re-detects projects' git checkout and GitHub remote (§9): on demand, on start, after turns. */
   redetector: ProjectRedetector;
   sessionRepo: SessionRepo;
@@ -210,6 +214,7 @@ export interface AppServices {
   automations: AutomationService;
   /** Autonomy modes and the dark-factory loop (§10.1). */
   factory: FactoryService;
+  localForge: LocalForge;
   previews: FactoryPreviews;
   /** Session archive and worktree cleanup (§9). */
   worktreeCleanup: WorktreeCleanup;
@@ -246,6 +251,7 @@ export function createServices(opts: ServicesOptions): AppServices {
     store: opts.store,
     exec,
     projectsDir: opts.projectsDir ?? join(userHome, "codeden-projects"),
+    dataHome: opts.paths.home,
   });
   const sessionRepo = new SessionRepo(opts.db, opts.store);
   const uploads = new UploadStore(opts.paths.uploads);
@@ -586,6 +592,16 @@ export function createServices(opts: ServicesOptions): AppServices {
     claudeSdk,
     usage,
     factory,
+    localForge: factory.localForge,
+    projectPurge: new ProjectPurgeService({
+      db: opts.db,
+      store: opts.store,
+      projects,
+      paths: opts.paths,
+      exec,
+      runner: opts.runner,
+      forge: factory.localForge,
+    }),
     previews,
     worktreeCleanup,
     unwatchedApprovals,

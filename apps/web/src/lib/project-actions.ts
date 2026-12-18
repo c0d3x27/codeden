@@ -86,6 +86,33 @@ export function useProjectActions() {
           return false;
         }
       },
+      /**
+       * The branch new sessions start from (`Project.defaultBranch`). Not optimistic: the server
+       * checks the branch against the checkout first, so the stored value only changes once it
+       * agrees. Returns the server's message when it refuses.
+       */
+      setDefaultBranch: async (
+        project: Project,
+        defaultBranch: string,
+      ): Promise<{ ok: true } | { ok: false; error: string }> => {
+        try {
+          const saved = await client.updateProject(project.id, { defaultBranch });
+          setProjects((list) =>
+            list.map((p) =>
+              p.id === project.id ? { ...p, defaultBranch: saved.defaultBranch } : p,
+            ),
+          );
+          toast.success(`Default branch: ${saved.defaultBranch}`, {
+            description: "New sessions start from it. Existing sessions keep their own base.",
+          });
+          return { ok: true };
+        } catch (error) {
+          toast.error(`Couldn't change ${project.name}'s default branch`, {
+            description: message(error),
+          });
+          return { ok: false, error: message(error) };
+        }
+      },
       setAgentCiEnv: async (project: Project, agentCiEnv: boolean) => {
         const set = (value: boolean) =>
           setProjects((list) =>

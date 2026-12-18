@@ -149,6 +149,8 @@ export interface StartServerOptions {
   worktreeCleanup?: ServicesOptions["worktreeCleanup"];
   /** Automatic retry waits (tests). */
   autoRetry?: ServicesOptions["autoRetry"];
+  /** How long unwatched approvals wait for the user (tests shorten it). */
+  unwatchedApprovals?: ServicesOptions["unwatchedApprovals"];
   /** Clone URLs and brokered git credentials for sandbox runners (tests inject one). */
   gitBroker?: ServicesOptions["gitBroker"];
   /**
@@ -295,6 +297,7 @@ async function startOwnedServer(
     updates: opts.updates,
     worktreeCleanup: opts.worktreeCleanup,
     autoRetry: opts.autoRetry,
+    unwatchedApprovals: opts.unwatchedApprovals,
     gitBroker: opts.gitBroker,
     log,
   });

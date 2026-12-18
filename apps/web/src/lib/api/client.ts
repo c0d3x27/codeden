@@ -34,8 +34,11 @@ import type {
   LoginCommandResponse,
   LoginToolId,
   Project,
+  ProjectBranchesResponse,
   ProjectChecksResponse,
   ProjectModelsResponse,
+  ProjectPurgePreview,
+  ProjectPurgeRequest,
   ProviderHistoryResponse,
   RefreshModelsResponse,
   RefreshProjectResponse,
@@ -282,6 +285,9 @@ export interface CodeDenClient {
   archiveProject(projectId: string): Promise<void>;
   /** Permanently remove a registered folder and its contents, then archive the project record. */
   deleteProjectFolder(projectId: string, confirmation: string): Promise<void>;
+  listPurgeProjects(): Promise<Project[]>;
+  previewProjectPurge(projectId: string): Promise<ProjectPurgePreview>;
+  purgeProject(projectId: string, request: ProjectPurgeRequest): Promise<void>;
   readonly automations: AutomationsApi;
   /** Autonomy modes, the vision, the factory panel and kill switches (§10.1, experimental). */
   readonly factory: FactoryApi;
@@ -348,11 +354,10 @@ export interface CodeDenClient {
   searchProjectMentions(projectId: string, query: string): Promise<MentionCandidate[]>;
   /** The `/` commands and skills `provider` would load in the project (the New session draft). */
   listProjectSlashCommands(projectId: string, provider: string): Promise<SlashCommand[]>;
-  /**
-   * The project's checks a new session would freeze (§9 Project checks), for the draft, and
-   * what is wrong with its `.codeden/project.json`.
-   */
+  /** The project checks and any invalid project configuration. */
   listProjectChecks(projectId: string): Promise<ProjectChecksResponse>;
+  /** Branches already present in the checkout. */
+  listProjectBranches(projectId: string): Promise<ProjectBranchesResponse>;
   openTerminal(opts: OpenTerminalOptions): TerminalChannel;
   /** The session browser: live viewer socket, tabs, navigation, dev servers (§12.2). */
   readonly browser: BrowserApi;

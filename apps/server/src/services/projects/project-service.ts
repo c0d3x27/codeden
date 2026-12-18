@@ -10,6 +10,7 @@ import {
   FactoryLimits,
   isFactoryMode,
   type Project,
+  type ProjectBranchesResponse,
   type ProjectDetection,
   type RefreshProjectResponse,
   sortProjects,
@@ -22,8 +23,9 @@ import { projects, sessions } from "../../db/schema";
 import type { EventStore } from "../../events/store";
 import { badRequest, conflict, notFound, ServiceError } from "../errors";
 import type { Exec } from "../exec";
+import { assertDefaultBranch, listProjectBranches } from "./branches";
 import { cloneDestination } from "./clone-destination";
-import { deleteProjectFolder } from "./delete-project-folder";
+import { type DeleteFolderGuard, deleteProjectFolder } from "./delete-project-folder";
 import {
   detectPlainFolder,
   detectProject,
@@ -32,6 +34,7 @@ import {
   redactUrls,
   sameRealPath,
 } from "./detect";
+import { initializeLocalRepository } from "./initialize-local";
 import { type Reconciled, reconcileProject } from "./reconcile";
 
 export { redactUrls };
@@ -42,6 +45,8 @@ export interface ProjectServiceDeps {
   exec: Exec;
   /** Where clones go when the user doesn't pick a folder (`~/codeden-projects`). */
   projectsDir: string;
+  /** CodeDen's data directory, never a target for initializing a repository. */
+  dataHome?: string;
 }
 
 const CLONE_TIMEOUT_MS = 10 * 60_000;
@@ -116,8 +121,18 @@ export class ProjectService {
   }
 
   async create(req: CreateProjectRequest): Promise<CreateProjectResponse> {
-    const folder =
-      req.source.type === "local" ? resolve(req.source.path) : await this.clone(req.source);
+    const source = req.source;
+    let folder: string;
+    if (source.type === "clone") {
+      folder = await this.clone(source);
+    } else if (source.type === "init") {
+      folder = await initializeLocalRepository(this.deps.exec, source.path, {
+        dataHome: this.deps.dataHome,
+        registeredPaths: this.list({ includeArchived: true }).map((p) => p.path),
+      });
+    } else {
+      folder = resolve(source.path);
+    }
     let stat: ReturnType<typeof statSync>;
     try {
       stat = statSync(folder);
@@ -134,6 +149,7 @@ export class ProjectService {
     }
     const now = new Date().toISOString();
     if (existing) {
+      this.assertNotPurging(existing.id);
       // Restored: take what the folder looks like today (it may have gained a GitHub remote).
       const restored = { ...existing, archivedAt: null, updatedAt: now };
       const { project } = this.reconcile(restored, detected, now);
@@ -145,7 +161,33 @@ export class ProjectService {
     return { project, detected };
   }
 
+  /** The branches the project's default branch can be set to (`GET /api/projects/:id/branches`). */
+  branches(id: string): Promise<ProjectBranchesResponse> {
+    return listProjectBranches(this.deps.exec, this.get(id));
+  }
+
+  /**
+   * `update`, after checking a new `defaultBranch` against the checkout (`assertDefaultBranch`):
+   * the route and the orchestrator's `update_project` both come through here, so an invalid or
+   * missing branch is refused before it is stored. Only `defaultBranch` changes, never the
+   * GitHub repository's own default (`github.defaultBranch`).
+   */
+  async updateChecked(id: string, patch: UpdateProjectRequest): Promise<Project> {
+    if (typeof patch.defaultBranch === "string") {
+      const branch = await assertDefaultBranch(this.deps.exec, this.get(id), patch.defaultBranch);
+      return this.update(id, { ...patch, defaultBranch: branch });
+    }
+    return this.update(id, patch);
+  }
+
+  assertNotPurging(id: string): void {
+    if (this.deps.store.purgeRecord(id)) {
+      throw conflict("Permanent project purge is pending or complete", "project_purge_fenced");
+    }
+  }
+
   update(id: string, patch: UpdateProjectRequest): Project {
+    this.assertNotPurging(id);
     const current = this.get(id);
     const next = { ...current, updatedAt: new Date().toISOString() } as Project;
     if (patch.name !== undefined) next.name = patch.name;
@@ -213,6 +255,7 @@ export class ProjectService {
    * that is no longer listed. The check and the event are one synchronous step.
    */
   archive(id: string): void {
+    this.assertNotPurging(id);
     this.get(id);
     const active = this.activeSessionCount(id);
     if (active > 0) {
@@ -234,6 +277,7 @@ export class ProjectService {
    * Guard checks and deletion are synchronous to prevent another session starting mid-delete.
    */
   deleteFolder(id: string, confirmation: string, dataHome: string): void {
+    this.assertNotPurging(id);
     const project = this.get(id);
     if (project.archivedAt !== null) {
       throw conflict("This project is already archived.", "project_archived");
@@ -250,22 +294,27 @@ export class ProjectService {
         "project_has_active_sessions",
       );
     }
-    deleteProjectFolder(project.path, {
-      dataHome,
-      projectsDir: this.deps.projectsDir,
-      otherProjectPaths: this.list({ includeArchived: true })
-        .filter((other) => other.id !== id)
-        .map((other) => other.path),
-    });
+    deleteProjectFolder(project.path, this.folderGuard(id, dataHome));
     this.archive(id);
   }
 
   /**
    * Detect the folder's git checkout and GitHub remote again and apply what changed (§9, see
-   * `reconcileProject`): a folder that gained a GitHub `origin` becomes a `github` project; one
+   * `reconcileProject`): a folder that gained a GitHub `origin` becomes a `github` project,
+   * except in a native factory mode, which requires an explicit mode exit first. A project
    * that lost it keeps its coordinates and gets a `remoteWarning`. Appends `project.updated`
    * only when something changed.
    */
+  folderGuard(id: string, dataHome: string): DeleteFolderGuard {
+    return {
+      dataHome,
+      projectsDir: this.deps.projectsDir,
+      otherProjectPaths: this.list({ includeArchived: true })
+        .filter((other) => other.id !== id)
+        .map((other) => other.path),
+    };
+  }
+
   async refresh(id: string): Promise<RefreshProjectResponse> {
     const before = this.get(id);
     if (!isDirectory(before.path)) {
@@ -277,7 +326,9 @@ export class ProjectService {
         detected: null,
       };
     }
-    const detected = await detectProject(this.deps.exec, before.path);
+    const detected = await detectProject(this.deps.exec, before.path, {
+      offline: before.kind === "local" && isFactoryMode(before.autonomyMode),
+    });
     // Re-read: another change (a rename, a pin) may have landed while git ran.
     return this.apply(id, detected);
   }
@@ -296,6 +347,7 @@ export class ProjectService {
 
   /** Reconcile the project with what was detected, appending `project.updated` if it changed. */
   private apply(id: string, detected: ProjectDetection): RefreshProjectResponse {
+    this.assertNotPurging(id);
     const result = this.reconcile(this.get(id), detected, new Date().toISOString());
     if (result.changed) {
       this.deps.store.append([

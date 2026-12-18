@@ -106,7 +106,7 @@ export const updateProject = defineTool({
     if (Object.values(patch).every((v) => v === undefined))
       throw new ToolError("Nothing to change");
     await assertProviderLoaded(services, patch.defaultProvider);
-    const project = compactProject(services.projects.update(projectId, patch));
+    const project = compactProject(await services.projects.updateChecked(projectId, patch));
     if (patch.autonomy === undefined) return { project };
     return {
       project,
