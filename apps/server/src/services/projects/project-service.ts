@@ -10,6 +10,7 @@ import {
   FactoryLimits,
   isFactoryMode,
   type Project,
+  type ProjectBranchesResponse,
   type ProjectDetection,
   type RefreshProjectResponse,
   sortProjects,
@@ -22,6 +23,7 @@ import { projects, sessions } from "../../db/schema";
 import type { EventStore } from "../../events/store";
 import { badRequest, conflict, notFound, ServiceError } from "../errors";
 import type { Exec } from "../exec";
+import { assertDefaultBranch, listProjectBranches } from "./branches";
 import { cloneDestination } from "./clone-destination";
 import {
   detectPlainFolder,
@@ -142,6 +144,25 @@ export class ProjectService {
     const project = this.build(req, path, detected, now);
     this.deps.store.append([{ type: "project.created", sessionId: null, payload: { project } }]);
     return { project, detected };
+  }
+
+  /** The branches the project's default branch can be set to (`GET /api/projects/:id/branches`). */
+  branches(id: string): Promise<ProjectBranchesResponse> {
+    return listProjectBranches(this.deps.exec, this.get(id));
+  }
+
+  /**
+   * `update`, after checking a new `defaultBranch` against the checkout (`assertDefaultBranch`):
+   * the route and the orchestrator's `update_project` both come through here, so an invalid or
+   * missing branch is refused before it is stored. Only `defaultBranch` changes, never the
+   * GitHub repository's own default (`github.defaultBranch`).
+   */
+  async updateChecked(id: string, patch: UpdateProjectRequest): Promise<Project> {
+    if (typeof patch.defaultBranch === "string") {
+      const branch = await assertDefaultBranch(this.deps.exec, this.get(id), patch.defaultBranch);
+      return this.update(id, { ...patch, defaultBranch: branch });
+    }
+    return this.update(id, patch);
   }
 
   update(id: string, patch: UpdateProjectRequest): Project {

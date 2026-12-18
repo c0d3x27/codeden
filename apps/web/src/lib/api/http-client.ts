@@ -21,6 +21,7 @@ import {
   InboxItem,
   LoginCommandResponse,
   Project,
+  ProjectBranchesResponse,
   ProjectChecksResponse,
   ProjectModelsResponse,
   ProviderHistoryResponse,
@@ -293,6 +294,8 @@ export function createHttpClient(origin: string, opts: HttpClientOptions = {}): 
       get(`/projects/${enc(id)}/commands?provider=${enc(provider)}`, (v) =>
         SlashCommandList.parse(v),
       ),
+    listProjectBranches: (id) =>
+      get(`/projects/${enc(id)}/branches`, (v) => ProjectBranchesResponse.parse(v)),
     listProjectChecks: (id) =>
       get(`/projects/${enc(id)}/checks`, (v) => ProjectChecksResponse.parse(v)),
     openTerminal: (o) => openTerminalSocket(wsBase, o),

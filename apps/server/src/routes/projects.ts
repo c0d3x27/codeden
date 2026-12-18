@@ -2,6 +2,7 @@ import {
   ArchivedSessionsQuery,
   CreateProjectRequest,
   checksOf,
+  type ProjectBranchesResponse,
   type ProjectChecksResponse,
   ProjectCommandsQuery,
   ReorderProjectsRequest,
@@ -44,8 +45,11 @@ export function projectRoutes(s: AppServices) {
       if (patch.execution) {
         await s.sandboxes.assertUsable(s.projects.get(c.req.param("id")), patch.execution.backend);
       }
-      return c.json(s.projects.update(c.req.param("id"), patch));
+      return c.json(await s.projects.updateChecked(c.req.param("id"), patch));
     })
+    .get("/:id/branches", async (c) =>
+      c.json<ProjectBranchesResponse>(await s.projects.branches(c.req.param("id"))),
+    )
     .get("/:id/commands", queryOf(ProjectCommandsQuery), (c) =>
       c.json<SlashCommandList>(
         s.agentConfig.projectSlashCommands(c.req.param("id"), c.req.valid("query").provider),

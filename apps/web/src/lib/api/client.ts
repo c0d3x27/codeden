@@ -34,6 +34,7 @@ import type {
   LoginCommandResponse,
   LoginToolId,
   Project,
+  ProjectBranchesResponse,
   ProjectChecksResponse,
   ProjectModelsResponse,
   ProviderHistoryResponse,
@@ -351,6 +352,8 @@ export interface CodeDenClient {
    * what is wrong with its `.codeden/project.json`.
    */
   listProjectChecks(projectId: string): Promise<ProjectChecksResponse>;
+  /** Branches already present in the checkout. */
+  listProjectBranches(projectId: string): Promise<ProjectBranchesResponse>;
   openTerminal(opts: OpenTerminalOptions): TerminalChannel;
   /** The session browser: live viewer socket, tabs, navigation, dev servers (§12.2). */
   readonly browser: BrowserApi;

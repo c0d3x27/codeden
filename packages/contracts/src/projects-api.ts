@@ -71,3 +71,23 @@ export const ProjectChecksResponse = z.object({
   problems: z.array(z.string()).default([]),
 });
 export type ProjectChecksResponse = z.infer<typeof ProjectChecksResponse>;
+
+/** A branch of the project's checkout: a local branch, `origin/<name>` as last fetched, or both. */
+export const ProjectBranch = z.object({
+  name: z.string().min(1),
+  local: z.boolean(),
+  remote: z.boolean(),
+});
+export type ProjectBranch = z.infer<typeof ProjectBranch>;
+
+/**
+ * `GET /api/projects/:id/branches` response: the branches a project's default branch can be set
+ * to, read from the refs the checkout already has (nothing is fetched), sorted by name.
+ * `defaultBranch` is the stored `Project.defaultBranch`, which new sessions start from. Refused
+ * with `400 not_a_repo` for a folder that isn't a git repository.
+ */
+export const ProjectBranchesResponse = z.object({
+  defaultBranch: z.string().nullable(),
+  branches: z.array(ProjectBranch),
+});
+export type ProjectBranchesResponse = z.infer<typeof ProjectBranchesResponse>;

@@ -103,7 +103,12 @@ export const UpdateProjectRequest = z.object({
   defaultSpeed: ModelSpeed.nullable().optional(),
   autonomy: AutonomyLevel.nullable().optional(),
   timezone: z.string().nullable().optional(),
-  defaultBranch: z.string().nullable().optional(),
+  /**
+   * The branch new sessions start from (`Project.defaultBranch`); sessions that exist keep their
+   * own base. Must name a branch the checkout has, locally or as `origin/<name>` (as last
+   * fetched): anything else is refused (`invalid_branch_name`, `branch_not_found`).
+   */
+  defaultBranch: z.string().trim().min(1).max(255).nullable().optional(),
   /** Pin or unpin the project in the project list (§13). */
   pinned: z.boolean().optional(),
   /** Run this project's agent sessions with `CI=true`, or not (`Project.agentCiEnv`, §4.2). */

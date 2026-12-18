@@ -1,4 +1,9 @@
-import { type BackendStatus, isActiveSession, type Project } from "@codeden/contracts";
+import {
+  type BackendStatus,
+  isActiveSession,
+  type Project,
+  type ProjectBranch,
+} from "@codeden/contracts";
 import type { CodeDenClient } from "../client";
 import { ApiRequestError } from "../http";
 import { defaultFactoryLimits } from "./fixtures/ops";
@@ -16,6 +21,7 @@ type MockProjectApi = Pick<
   | "reorderProjects"
   | "refreshProject"
   | "disconnectGithub"
+  | "listProjectBranches"
   | "archiveProject"
 >;
 
@@ -38,6 +44,16 @@ function mockBackends(project?: Project): BackendStatus[] {
       ? { ...docker, available: false, code: "unsupported_project", reason: NOT_GITHUB }
       : docker,
   ];
+}
+
+/** The mock checkout's branches: the default, a release branch and a remote-only feature. */
+function mockBranches(project: Project): ProjectBranch[] {
+  const main = project.defaultBranch ?? "main";
+  const names = new Set([main, "main", "release/1.x"]);
+  return [
+    ...[...names].map((name) => ({ name, local: true, remote: project.kind === "github" })),
+    { name: "feature/next", local: false, remote: true },
+  ].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 const later = <T>(value: T, ms: number): Promise<T> =>
@@ -136,9 +152,27 @@ export function mockProjectApi(world: MockWorld): MockProjectApi {
       return later({ backends: mockBackends(projectId ? find(projectId) : undefined) }, 120);
     },
 
+    async listProjectBranches(id) {
+      const project = find(id);
+      if (!project.isGitRepo) {
+        throw new ApiRequestError(400, "not_a_repo", `${project.name} is not a git repository`);
+      }
+      return later({ defaultBranch: project.defaultBranch, branches: mockBranches(project) }, 80);
+    },
+
     async updateProject(id, patch) {
       if (patch.execution?.backend === "docker" && find(id).kind !== "github") {
         throw new ApiRequestError(400, "backend_unavailable", NOT_GITHUB);
+      }
+      if (typeof patch.defaultBranch === "string") {
+        const name = patch.defaultBranch.trim();
+        if (!mockBranches(find(id)).some((b) => b.name === name)) {
+          throw new ApiRequestError(
+            400,
+            "branch_not_found",
+            `No branch "${name}" in ${find(id).name}, locally or on origin as last fetched. Pick an existing branch, or fetch it first.`,
+          );
+        }
       }
       const project = {
         ...find(id),
