@@ -11,6 +11,7 @@ import { assertMayAdmit, assertMayRetry } from "../pm/issue-trust";
 import { factoryReportReproduction, factorySubmitAnalysis, factorySubmitReview } from "./builder";
 import { factoryHoldIssue, factoryReleaseIssue } from "./hold";
 import { factorySubmitLocalReview } from "./local-review";
+import { factoryReportLocalScout } from "./local-scout";
 import { factoryFileIssue, factoryPlanRound, factoryReportFindings } from "./scout";
 import { asTool, forSession, inFactoryProject } from "./shared";
 
@@ -183,6 +184,7 @@ export const factoryTools: AnyServerTool[] = [
   factorySubmitAnalysis,
   factorySubmitReview,
   factorySubmitLocalReview,
+  factoryReportLocalScout,
   factoryPlanRound,
   factoryReportFindings,
   factoryFileIssue,

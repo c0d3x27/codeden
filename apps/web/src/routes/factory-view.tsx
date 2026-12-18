@@ -41,6 +41,7 @@ function sessionIdsOf(f: FactoryStatus): string[] {
     if (a.builderSessionId) ids.add(a.builderSessionId);
     if (a.reviewerSessionId) ids.add(a.reviewerSessionId);
   }
+  if (f.local?.scoutSessionId) ids.add(f.local.scoutSessionId);
   const scout = f.mode === "dark_factory" ? f.scout : null;
   if (scout?.sessionId) ids.add(scout.sessionId);
   for (const lens of scout?.lenses ?? []) ids.add(lens.sessionId);
@@ -116,7 +117,7 @@ export function FactoryViewPage({ projectId }: { projectId: string }) {
   // one at a time.
   const pm = useRoleSession("pm", projectId);
   const pmSessionId = pm?.id ?? null;
-  const dark = f?.mode === "dark_factory" && Boolean(f.scout);
+  const dark = f?.mode === "dark_factory" && Boolean(f.scout || f.local?.scout);
   const oneStorey = !useRoomy();
   const [storeyPick, setStoreyPick] = useState<StoreyFocus | null>(null);
   const storeyList = useMemo(

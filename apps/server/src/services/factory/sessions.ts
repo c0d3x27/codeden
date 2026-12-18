@@ -365,6 +365,10 @@ export class FactorySessions {
     return this.start(localBuilderRequest(issue, baseSha, vision, agent));
   }
 
+  startLocalScout(request: StartSessionRequestInit): Promise<StartSessionResponse> {
+    return this.start(request);
+  }
+
   startLocalReviewer(change: LocalChange, agent: AgentChoice): Promise<StartSessionResponse> {
     return this.start(localReviewRequest(change, agent));
   }

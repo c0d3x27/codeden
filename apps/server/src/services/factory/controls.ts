@@ -68,6 +68,16 @@ export function stoppedLoop(loop: FactoryLoop): FactoryLoop {
     state: "stopped",
     drain: null,
     scout: { ...loop.scout, round: null },
+    ...(loop.localScout?.state === "running"
+      ? {
+          localScout: {
+            ...loop.localScout,
+            state: "aborted",
+            finishedAt: new Date().toISOString(),
+            detail: "Factory stopped",
+          },
+        }
+      : {}),
   };
 }
 

@@ -252,7 +252,33 @@ export function sceneAgents({ f, pipeline, sessions, pmSessionId }: AgentInputs)
     });
   }
 
-  if (f.local) return out;
+  if (f.local) {
+    const round = f.local.scout;
+    const sid = f.local.scoutSessionId ?? null;
+    const sc = facts(sid);
+    if (f.mode === "dark_factory" && round && sid && sc.session) {
+      const live = liveStatus(sc.session, round.startedAt);
+      out.push({
+        key: "scout",
+        role: "scout",
+        sessionId: sid,
+        card: null,
+        step: null,
+        activity: round.detail ?? "Inspecting the committed local vision",
+        status: sc.session.status === "waiting" ? "approval" : (live ?? "idle"),
+        blockedOn: null,
+        failed: sc.session.status === "failed",
+        provider: sc.provider,
+        providerId: sc.providerId,
+        model: sc.model,
+        progress: sc.progress,
+        since: round.startedAt,
+        seed: sid,
+        area: null,
+      });
+    }
+    return out;
+  }
   const scout = f.mode === "dark_factory" ? f.scout : null;
   if (!scout) return out;
   const sc = facts(scout.sessionId);
