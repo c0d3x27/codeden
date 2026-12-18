@@ -1,4 +1,6 @@
 import type { AutonomyLevel, Session, UpdateSessionRequest } from "@codeden/contracts";
+import { conflict } from "../errors";
+import { isLocalFactorySession } from "../factory/starter";
 import { type RunnerPort, runnerErrorCode } from "../runner-port";
 import { withLoopSetting } from "./checks";
 import { allowedLevel } from "./permissions";
@@ -57,6 +59,18 @@ export async function updateSession(
   id: string,
   req: UpdateSessionRequest,
 ): Promise<Session> {
+  const current = repo.get(id);
+  if (
+    isLocalFactorySession(current) &&
+    ((req.model !== undefined && req.model !== current.model) ||
+      (req.autonomy !== undefined && req.autonomy !== current.autonomy) ||
+      req.planMode === true)
+  ) {
+    throw conflict(
+      "Local factory assignments have fixed model and autonomy",
+      "local_factory_runtime",
+    );
+  }
   const change: PendingConfig = {};
   if (req.model !== undefined) change.model = req.model;
   if (req.effort !== undefined) change.effort = req.effort;

@@ -14,13 +14,14 @@ import type { ResolvedCommand } from "../util/exec";
 import { type ApprovalDeps, handleForm, handlePermission } from "./approvals";
 import { seg } from "./client";
 import { OpenCodeCommands, type OpenCodeRoute, runCommand, withSkill } from "./commands";
-import { mcpName, openCodeConfig, toPromptBody } from "./config";
+import { mcpName, modelId, openCodeConfig, toPromptBody } from "./config";
 import type { TurnOutcome } from "./errors";
 import { noticeEvent, type SessionNotice, userMessageEvent } from "./items";
+import { readLocalOpenCodeEndpoint } from "./local-endpoint";
 import { OpenCodeEventMapper } from "./mapper";
 import { OpenCodePolicy } from "./policy";
 import { readProjectConfig } from "./project-config";
-import type { OcEvent } from "./protocol";
+import type { OcEvent, OcSession } from "./protocol";
 import { OpenCodeServer } from "./server";
 import { mcpServerNames, OpenCodeModelChoice, openOrResume } from "./session-open";
 
@@ -47,6 +48,7 @@ export class OpenCodeSession implements ProviderSession {
   private readonly mapper: OpenCodeEventMapper;
   private readonly broker: ApprovalBroker;
   private readonly policy: OpenCodePolicy;
+  private localConfigFingerprint: string | undefined;
   /** The `/` commands and skills OpenCode lists for the worktree, and how input is routed. */
   private readonly commands: OpenCodeCommands;
   private server: OpenCodeServer | undefined;
@@ -125,11 +127,17 @@ export class OpenCodeSession implements ProviderSession {
 
   /** Model/effort for the next turn on; OpenCode switches the session's model. */
   async configure(change: SessionConfigChange): Promise<void> {
+    if (this.opts.localFactory && change.model !== undefined && change.model !== this.opts.model) {
+      throw new ProviderSessionError("local_factory_runtime", "Local factory model is fixed");
+    }
     this.models.queue(change);
   }
 
   /** Applies from the next permission request, inside a running turn too (`liveAutonomy`). */
   async setAutonomy(level: AutonomyLevel): Promise<void> {
+    if (this.opts.localFactory && level !== this.opts.autonomy) {
+      throw new ProviderSessionError("local_factory_runtime", "Local factory autonomy is fixed");
+    }
     this.policy.setAutonomy(level);
   }
 
@@ -143,6 +151,7 @@ export class OpenCodeSession implements ProviderSession {
     try {
       const server = await this.ensureServer();
       await this.applyModelChange(server);
+      await this.assertLocalModel(server);
       const route = await this.commands.resolve(input.text, server.client);
       this.mapper.pendingTurnId = turnId;
       this.pendingInput = { turnId, input };
@@ -175,6 +184,7 @@ export class OpenCodeSession implements ProviderSession {
     const turnId = `turn-${randomUUID()}`;
     try {
       const server = await this.ensureServer();
+      await this.assertLocalModel(server);
       this.mapper.pendingTurnId = turnId;
       await server.client.post(`/api/session/${seg(this.sessionId())}/compact`, {});
       this.mapper.beginTurn(turnId);
@@ -200,6 +210,7 @@ export class OpenCodeSession implements ProviderSession {
     if (!turnId || !server || server.exited) {
       throw new ProviderSessionError("no_turn", "No turn is running");
     }
+    await this.assertLocalModel(server);
     await server.client.post(
       `/api/session/${seg(this.sessionId())}/prompt`,
       toPromptBody(input, "steer"),
@@ -273,7 +284,52 @@ export class OpenCodeSession implements ProviderSession {
     return this.starting;
   }
 
+  /** Recheck both the owner checkout and actual worktree before starting or sending. */
+  private assertLocalConfig(): void {
+    if (!this.opts.localFactory) return;
+    const { model, projectDir, cwd } = this.opts;
+    if (!model || !projectDir) {
+      throw new ProviderSessionError(
+        "local_factory_runtime",
+        "Local factory configuration is missing",
+      );
+    }
+    const env = { ...process.env, ...this.opts.env };
+    // These are runner-side checks; never emit the config, its path or its fingerprint.
+    for (const dir of new Set([projectDir, cwd])) {
+      const current = readLocalOpenCodeEndpoint(model, dir, env);
+      if (current.evidence.state !== "configured" || !current.fingerprint) {
+        throw new ProviderSessionError(
+          "local_factory_runtime",
+          "Local factory endpoint is unverified",
+        );
+      }
+      if (this.localConfigFingerprint && this.localConfigFingerprint !== current.fingerprint) {
+        throw new ProviderSessionError(
+          "local_factory_runtime",
+          "Local factory configuration changed",
+        );
+      }
+      this.localConfigFingerprint = current.fingerprint;
+    }
+  }
+
+  private async assertLocalModel(server: OpenCodeServer): Promise<void> {
+    if (!this.opts.localFactory) return;
+    this.assertLocalConfig();
+    const response = await server.client.get<{ data: OcSession }>(
+      `/api/session/${seg(this.sessionId())}`,
+    );
+    if (!response.data?.model || modelId(response.data.model) !== this.opts.model) {
+      throw new ProviderSessionError(
+        "local_factory_runtime",
+        "OpenCode did not retain the selected model",
+      );
+    }
+  }
+
   private async boot(): Promise<OpenCodeServer> {
+    this.assertLocalConfig();
     // The project's own config that the worktree lacks (git doesn't track it there), #643.
     const project = this.opts.projectDir
       ? readProjectConfig(this.opts.projectDir, { skipIn: this.opts.cwd })
@@ -306,6 +362,7 @@ export class OpenCodeSession implements ProviderSession {
         },
       );
       await this.openSession(server);
+      await this.assertLocalModel(server);
       void this.loadMcpNames(server);
       void this.commands.refresh(server.client);
       return server;

@@ -44,22 +44,19 @@ export function FactoryRunButtons({ f, stopped }: { f: FactoryStatus; stopped: b
       <IconAction
         label="Check now"
         hint={
-          stopped ? (
-            "The kill switch is on: the factory doesn't run."
-          ) : (
-            <>
-              <span className="font-medium">Check now.</span>{" "}
-              {checkNowHelp(f.mode === "dark_factory")}
-            </>
-          )
+          stopped
+            ? "The kill switch is on: the factory doesn't run."
+            : f.local
+              ? "Advance one native factory step."
+              : checkNowHelp(f.mode === "dark_factory")
         }
-        disabled={check.isPending || stopped}
+        disabled={check.isPending || stopped || f.local?.previewAvailable === false}
         onClick={() => check.mutate()}
         testId="factory-check-now"
       >
         <RefreshCw />
       </IconAction>
-      {f.mode === "dark_factory" && f.scout && (
+      {f.mode === "dark_factory" && f.scout && !f.local && (
         <IconAction
           label="Run scout now"
           hint={

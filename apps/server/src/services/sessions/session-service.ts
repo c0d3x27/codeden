@@ -1,31 +1,31 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import type {
-  AutonomyLevel,
-  CompactSessionResponse,
-  ForkSessionRequest,
-  ForkSessionResponse,
-  HandoffSessionRequest,
-  HandoffSessionResponse,
-  JsonValue,
-  ProviderInfo,
-  QueuedMessage,
-  QueueSender,
-  RespondRequest,
-  ReviewSessionRequest,
-  ReviewSessionResponse,
-  RoleDefaults,
-  SendMessageRequest,
-  SendMessageResponse,
-  Session,
-  SessionDetail,
-  StartSessionRequest,
-  StartSessionResponse,
-  UpdateSessionRequest,
-  UserInput,
-  WorkspaceRequest,
+import {
+  type AutonomyLevel,
+  type CompactSessionResponse,
+  type ForkSessionRequest,
+  type ForkSessionResponse,
+  type HandoffSessionRequest,
+  type HandoffSessionResponse,
+  isActiveSession,
+  type JsonValue,
+  type ProviderInfo,
+  type QueuedMessage,
+  type QueueSender,
+  type RespondRequest,
+  type ReviewSessionRequest,
+  type ReviewSessionResponse,
+  type RoleDefaults,
+  type SendMessageRequest,
+  type SendMessageResponse,
+  type Session,
+  type SessionDetail,
+  type StartSessionRequest,
+  type StartSessionResponse,
+  type UpdateSessionRequest,
+  type UserInput,
+  type WorkspaceRequest,
 } from "@codeden/contracts";
-import { isActiveSession } from "@codeden/contracts";
 import type { SandboxService } from "../../execution/sandboxes";
 import type { McpTokenStore } from "../../mcp/tokens";
 import type { SettingsStore } from "../../settings-store";
@@ -61,6 +61,7 @@ import {
   readOnlyUnsupported,
   unrestrictedRefused,
 } from "./permissions";
+import { ProjectAdmission } from "./project-admission";
 import { AUTO_ORDER, autoOrder } from "./provider-order";
 import type { Answerer, QuestionBroker } from "./questions";
 import { applyPendingConfig, updateSession } from "./reconfigure";
@@ -131,11 +132,38 @@ export class SessionService {
    * waits in the queue, which moves on with the rest, instead of starting a turn on it.
    */
   private readonly retiring = new Set<string>();
+  private readonly admission = new ProjectAdmission();
 
   constructor(private readonly deps: SessionServiceDeps) {
     this.holds = new OutboxHolds({
       retryMs: deps.outboxRetryMs,
       onRetry: (id) => void this.flushOutbox(id).catch(() => undefined),
+    });
+  }
+
+  /**
+   * Hold a process-local admission fence for a native merge. A caller still needs
+   * the local operation lock, durable intent and exclusive external Git access.
+   */
+  withQuiescentProject<T>(projectId: string, work: () => Promise<T>): Promise<T> {
+    return this.admission.exclusive(projectId, async () => {
+      const sessions = this.deps.repo.list({ projectId });
+      // list() is capped: never assume the unseen sessions are idle.
+      if (
+        sessions.length >= 1000 ||
+        sessions.some(
+          (s) =>
+            isActiveSession(s) ||
+            this.launching.has(s.id) ||
+            this.delivering.has(s.id) ||
+            this.retiring.has(s.id) ||
+            this.hasOutbox(s.id) ||
+            this.checkRuns?.isRunning(s.id),
+        )
+      ) {
+        throw conflict("Project sessions or checks are not quiescent", "project_busy");
+      }
+      return work();
     });
   }
 
@@ -221,8 +249,10 @@ export class SessionService {
 
   async start(req: StartSessionRequest): Promise<StartSessionResponse> {
     const { repo, projects } = this.deps;
+    this.admission.assertOpen(req.projectId);
     // The workspace follows `isGitRepo`: read it once the folder has been checked since start.
     if (req.projectId) await this.deps.projectChecks?.current(req.projectId);
+    this.admission.assertOpen(req.projectId);
     const project = req.projectId ? projects.get(req.projectId) : null;
     if (project?.archivedAt) throw badRequest("The project is archived", "project_archived");
     if (!project && req.role !== "orchestrator") {
@@ -282,6 +312,7 @@ export class SessionService {
         roleProvider: this.deps.settings.get().providers[req.role].provider,
       }),
     };
+    this.admission.assertOpen(req.projectId);
     repo.create(session, meta);
     if (queued) {
       return { status: "queued", sessionId: session.id, behind: queuedBehind };
@@ -297,11 +328,13 @@ export class SessionService {
    */
   async fork(id: string, req: ForkSessionRequest): Promise<ForkSessionResponse> {
     const { repo, projects } = this.deps;
-    await this.sourceProjectChecked(id);
-    const plan = await planFork({ repo, projects, runner: this.runnerOf(id) }, id, req);
-    repo.create(plan.session, plan.meta);
-    this.launchInBackground(plan.session.id, undefined, plan.start.workspace, plan.start.fork);
-    return { sessionId: plan.session.id };
+    return this.admission.shared(repo.get(id).projectId, async () => {
+      await this.sourceProjectChecked(id);
+      const plan = await planFork({ repo, projects, runner: this.runnerOf(id) }, id, req);
+      repo.create(plan.session, plan.meta);
+      this.launchInBackground(plan.session.id, undefined, plan.start.workspace, plan.start.fork);
+      return { sessionId: plan.session.id };
+    });
   }
 
   /**
@@ -312,11 +345,17 @@ export class SessionService {
    */
   async handoff(id: string, req: HandoffSessionRequest): Promise<HandoffSessionResponse> {
     const { repo, projects, utility } = this.deps;
-    await this.sourceProjectChecked(id);
-    const plan = await planHandoff({ repo, projects, runner: this.runnerOf(id), utility }, id, req);
-    repo.create(plan.session, plan.meta);
-    this.launchInBackground(plan.session.id, undefined, plan.start.workspace, plan.start.fork);
-    return { sessionId: plan.session.id };
+    return this.admission.shared(repo.get(id).projectId, async () => {
+      await this.sourceProjectChecked(id);
+      const plan = await planHandoff(
+        { repo, projects, runner: this.runnerOf(id), utility },
+        id,
+        req,
+      );
+      repo.create(plan.session, plan.meta);
+      this.launchInBackground(plan.session.id, undefined, plan.start.workspace, plan.start.fork);
+      return { sessionId: plan.session.id };
+    });
   }
 
   /**
@@ -327,11 +366,13 @@ export class SessionService {
    */
   async review(id: string, req: ReviewSessionRequest): Promise<ReviewSessionResponse> {
     const { repo, projects } = this.deps;
-    await this.sourceProjectChecked(id);
-    const plan = await planReview({ repo, projects, runner: this.runnerOf(id) }, id, req);
-    repo.create(plan.session, plan.meta);
-    this.launchInBackground(plan.session.id, undefined, plan.start.workspace, plan.start.fork);
-    return { sessionId: plan.session.id };
+    return this.admission.shared(repo.get(id).projectId, async () => {
+      await this.sourceProjectChecked(id);
+      const plan = await planReview({ repo, projects, runner: this.runnerOf(id) }, id, req);
+      repo.create(plan.session, plan.meta);
+      this.launchInBackground(plan.session.id, undefined, plan.start.workspace, plan.start.fork);
+      return { sessionId: plan.session.id };
+    });
   }
 
   /** Fork, handoff and review refuse a project that isn't a git repository: check it first. */
@@ -342,6 +383,7 @@ export class SessionService {
 
   /** Start a queued session whose blockers finished (called by the queue). */
   startQueued(session: Session): void {
+    if (this.admission.isExclusive(session.projectId)) return;
     const meta = this.deps.repo.find(session.id)?.startMeta;
     const pending = meta?.pending ?? { workspace: { mode: "worktree" as const } };
     this.deps.repo.setStartMeta(session.id, (m) => ({
@@ -368,6 +410,7 @@ export class SessionService {
   ): Promise<SendMessageResponse> {
     const session = this.deps.repo.get(id);
     assertProjectActive(this.deps.projects, session);
+    this.admission.assertOpen(session.projectId);
     // A newer session holds the role: this one stays archived (§8.1).
     if (isArchivedRoleSession(session)) throw archivedRoleRefusal(session);
     if (NOT_STARTED.has(session.status) || session.workspace?.waiting?.login)
@@ -462,6 +505,7 @@ export class SessionService {
   async compact(id: string): Promise<CompactSessionResponse> {
     const session = this.deps.repo.get(id);
     assertProjectActive(this.deps.projects, session);
+    this.admission.assertOpen(session.projectId);
     const refusal = compactRefusal(session, this.provider(session.provider, id), {
       delivering: this.delivering.has(id),
       queued: this.deps.outbox.count(id),
@@ -583,6 +627,7 @@ export class SessionService {
     const session = this.deps.repo.get(id);
     if (session.workspace?.waiting?.login) return;
     if (!FLUSHABLE.has(session.status) || isArchivedRoleSession(session)) return;
+    if (this.admission.isExclusive(session.projectId)) return;
     // Its project was archived while the message waited: it stays queued, undelivered.
     if (inArchivedProject(this.deps.projects, session)) return;
     this.deps.outbox.remove(next, "sent");
@@ -668,6 +713,7 @@ export class SessionService {
    * meanwhile are delivered once it is settled again (`flushIfSettled`).
    */
   private async sendNow(session: Session, raw: UserInput, from: QueueSender): Promise<void> {
+    this.admission.assertOpen(session.projectId);
     if (this.deps.repo.moving(session.id))
       throw conflict("Workspace transition in progress. Retry when it finishes.", "workspace_busy");
     if (session.workspace?.releasing)

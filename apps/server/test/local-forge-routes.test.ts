@@ -92,6 +92,56 @@ describe("authenticated local forge API", () => {
     expect((await fetch(`${server.url}/api${forge}`)).status).toBe(401);
   });
 
+  it("rejects unauthenticated, cross-project and disabled-preview merge requests", async () => {
+    const path = await project("merge");
+    const other = await project("other");
+    const revision = {
+      ref: { backend: "local", projectId: path.split("/").at(-1), number: 1 },
+      generation: 1,
+      baseSha: "a".repeat(40),
+      headSha: "b".repeat(40),
+    };
+    const merge = `${path}/local-forge/merge`;
+    expect((await call("POST", `${other}/local-forge/merge`, revision)).status).toBe(400);
+    expect((await call("POST", merge, { ...revision, headSha: "main" })).status).toBe(400);
+    expect((await call("POST", merge, revision)).status).toBe(409);
+    expect((await fetch(`${server.url}/api${merge}`, { method: "POST" })).status).toBe(401);
+  });
+
+  it("requires authentication, explicit confirmation and preview for recovery", async () => {
+    const path = await project("recover");
+    const merge = `${path}/local-forge/reconcile-merge`;
+    const check = `${path}/local-forge/recover-check`;
+    const mergeRequest = { attemptId: "merge1", expectedHead: "a".repeat(40), confirmed: true };
+    const checkRequest = { runId: "check1", expectedWorktreePath: null, confirmed: true };
+    expect((await call("POST", merge, { ...mergeRequest, confirmed: false })).status).toBe(400);
+    expect((await call("POST", check, { ...checkRequest, confirmed: false })).status).toBe(400);
+    expect((await call("POST", merge, mergeRequest)).status).toBe(409);
+    expect((await call("POST", check, checkRequest)).status).toBe(409);
+    expect((await fetch(`${server.url}/api${merge}`, { method: "POST" })).status).toBe(401);
+    expect((await fetch(`${server.url}/api${check}`, { method: "POST" })).status).toBe(401);
+  });
+
+  it("requires owner authentication, confirmation and scope for review retry", async () => {
+    const path = await project("review-retry");
+    const other = await project("other-review");
+    const endpoint = `${path}/local-forge/retry-review`;
+    const request = {
+      revision: {
+        ref: { backend: "local", projectId: path.split("/").at(-1), number: 1 },
+        generation: 1,
+        baseSha: "a".repeat(40),
+        headSha: "b".repeat(40),
+      },
+      reviewerSessionId: "reviewer",
+      confirmed: true,
+    };
+    expect((await call("POST", endpoint, { ...request, confirmed: false })).status).toBe(400);
+    expect((await call("POST", `${other}/local-forge/retry-review`, request)).status).toBe(400);
+    expect((await call("POST", endpoint, request)).status).toBe(409);
+    expect((await fetch(`${server.url}/api${endpoint}`, { method: "POST" })).status).toBe(401);
+  });
+
   it("rejects plain folders, invalid issue identifiers, and archived writes", async () => {
     const plain = await project("plain", "local");
     expect((await call("GET", `${plain}/local-forge`)).status).toBe(409);

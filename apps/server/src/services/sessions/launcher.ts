@@ -16,11 +16,13 @@ import { codedenSystemPrompt, MCP_SERVER_NAME } from "../../mcp/prompt";
 import type { McpTokenStore } from "../../mcp/tokens";
 import type { ArtifactService } from "../artifacts";
 import { errorMessage, RunnerLoginRequired, ServiceError } from "../errors";
+import { isLocalFactorySession } from "../factory/starter";
 import type { GitBroker } from "../git-broker";
 import type { InboxService } from "../inbox-service";
 import type { ProjectService } from "../projects/project-service";
 import {
   clonesWorkspaces,
+  isRemoteRunner,
   type RunnerDeps,
   type RunnerPort,
   runnerErrorCode,
@@ -553,6 +555,22 @@ export class SessionLauncher {
   sessionOptions(session: Session, mcpToken: string | null = null): SessionOptions {
     const project = this.projectOf(session);
     const runner = runnerForSession(this.deps, session.id);
+    const localFactory = isLocalFactorySession(session);
+    if (
+      localFactory &&
+      (project?.kind !== "local" ||
+        project.execution.backend !== "local" ||
+        isRemoteRunner(runner) ||
+        session.provider !== "opencode" ||
+        !session.model ||
+        session.model === "default")
+    ) {
+      throw new ServiceError(
+        409,
+        "local_factory_runtime",
+        "Local factory session needs its local runner and explicit OpenCode model",
+      );
+    }
     const proxyUrl = runner.mcpProxyUrl();
     const mcpServers: McpServerConfig[] = [];
     if (proxyUrl && mcpToken) {
@@ -573,6 +591,7 @@ export class SessionLauncher {
       // in its own clone and can't see it.
       ...(project && !clonesWorkspaces(runner) ? { projectDir: project.path } : {}),
       model: session.model ?? undefined,
+      ...(localFactory ? { localFactory: true } : {}),
       effort: session.effort ?? undefined,
       speed: session.speed ?? undefined,
       autonomy: allowedLevel(session.autonomy, session),

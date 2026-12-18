@@ -10,6 +10,7 @@ import { type AnyServerTool, defineTool } from "../../define";
 import { assertMayAdmit, assertMayRetry } from "../pm/issue-trust";
 import { factoryReportReproduction, factorySubmitAnalysis, factorySubmitReview } from "./builder";
 import { factoryHoldIssue, factoryReleaseIssue } from "./hold";
+import { factorySubmitLocalReview } from "./local-review";
 import { factoryFileIssue, factoryPlanRound, factoryReportFindings } from "./scout";
 import { asTool, forSession, inFactoryProject } from "./shared";
 
@@ -64,6 +65,7 @@ export const factoryStatus = defineTool({
         by: h.by,
         since: h.since,
       })),
+      local: s.local ?? null,
       mergeChecks: s.mergeChecks,
       // The PRs the factory owns: the merge queue first, then the rest and today's merges.
       pullRequests: s.pullRequests.map((p) => ({
@@ -180,6 +182,7 @@ export const factoryTools: AnyServerTool[] = [
   factoryReportReproduction,
   factorySubmitAnalysis,
   factorySubmitReview,
+  factorySubmitLocalReview,
   factoryPlanRound,
   factoryReportFindings,
   factoryFileIssue,

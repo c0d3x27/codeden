@@ -137,7 +137,7 @@ export class OrchestrationService {
     });
     this.notices = new NoticeStore(deps.db, deps.store);
     this.cards = new NoticeCards(deps.store);
-    this.notes = new ProjectNotes(deps.projects);
+    this.notes = new ProjectNotes(deps.projects, deps.db, deps.store);
     this.github = deps.github ?? new UnavailableGithubPort();
     this.automation = deps.automation ?? new UnavailableAutomationPort();
     this.conflicts = new ConflictService({

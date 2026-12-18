@@ -138,6 +138,24 @@ export const ProjectModels = z.object({
 });
 export type ProjectModels = z.infer<typeof ProjectModels>;
 
+/**
+ * Static configuration evidence only, not a network sandbox or proof of inference.
+ * No URL, file path, credentials or provider error contents cross the runner boundary.
+ */
+export const LocalEndpointEvidence = z.object({
+  state: z.enum(["configured", "unverified"]),
+  reason: z.enum([
+    "loopback_config",
+    "unsupported_provider",
+    "explicit_config_required",
+    "config_unreadable",
+    "config_override",
+    "model_not_configured",
+    "endpoint_not_loopback",
+  ]),
+});
+export type LocalEndpointEvidence = z.infer<typeof LocalEndpointEvidence>;
+
 /** Static description of a provider adapter as loaded by a runner. */
 export const ProviderInfo = z.object({
   id: ProviderId,
@@ -274,6 +292,8 @@ export const SessionOptions = z.object({
    */
   projectDir: z.string().min(1).optional(),
   model: z.string().optional(),
+  /** Internal runner guard for native local factory sessions. */
+  localFactory: z.boolean().optional(),
   effort: ReasoningEffort.optional(),
   /** Explicit speed on a model that offers speed selection. */
   speed: ModelSpeed.optional(),

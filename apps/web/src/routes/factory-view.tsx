@@ -3,9 +3,12 @@ import { Link } from "@tanstack/react-router";
 import { Bot, Factory, Maximize2, MessageSquare, Minimize2 } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import { EmptyState } from "@/components/common/bits";
+import { LocalFactoryPanel } from "@/components/factory/local-factory-panel";
 import type { SceneChat } from "@/components/factory-view/floor/floor-scene";
 import { useChatColumn, useNow, useRoomy, useWide } from "@/components/factory-view/hooks";
 import { ItemSheet } from "@/components/factory-view/item-sheet";
+import { LocalPipelineBoard } from "@/components/factory-view/local-pipeline-board";
+import { localViewPipeline } from "@/components/factory-view/local-view";
 import { OutsideWork, outsideSessions } from "@/components/factory-view/outside-work";
 import { PipelineBoard } from "@/components/factory-view/pipeline-board";
 import { QuickChat } from "@/components/factory-view/quick-chat";
@@ -33,6 +36,10 @@ function sessionIdsOf(f: FactoryStatus): string[] {
   const ids = new Set<string>();
   for (const w of [...f.backlog, ...f.inProgress, ...f.viewRecent, ...f.recent]) {
     for (const id of [w.activeSessionId, w.sessionId, w.reviewerSessionId]) if (id) ids.add(id);
+  }
+  for (const a of f.local?.assignments ?? []) {
+    if (a.builderSessionId) ids.add(a.builderSessionId);
+    if (a.reviewerSessionId) ids.add(a.reviewerSessionId);
   }
   const scout = f.mode === "dark_factory" ? f.scout : null;
   if (scout?.sessionId) ids.add(scout.sessionId);
@@ -100,7 +107,11 @@ export function FactoryViewPage({ projectId }: { projectId: string }) {
     );
   }, [sessionList, itemSessions, providers]);
   const now = useNow();
-  const pipeline = useMemo(() => (f ? viewPipeline(f, sessions, now) : null), [f, sessions, now]);
+  const pipeline = useMemo(
+    () =>
+      f ? (f.local ? localViewPipeline(f, sessions, now) : viewPipeline(f, sessions, now)) : null,
+    [f, sessions, now],
+  );
   // A dark factory's Floor has two storeys: the Workshop and the Lookout above it. Phones show
   // one at a time.
   const pm = useRoleSession("pm", projectId);
@@ -259,9 +270,18 @@ export function FactoryViewPage({ projectId }: { projectId: string }) {
                   Factory floor needs WebGL; showing the board.
                 </p>
               )}
-              {!focusing && <StatsStrip f={f} />}
-              {!focusing && <OutsideWork f={f} pipeline={pipeline} count={outside} />}
-              <PipelineBoard f={f} pipeline={pipeline} now={now} onOpen={setSelected} />
+              {f.local ? (
+                <>
+                  <LocalPipelineBoard pipeline={pipeline} onOpen={setSelected} />
+                  <LocalFactoryPanel project={project} status={f} />
+                </>
+              ) : (
+                <>
+                  {!focusing && <StatsStrip f={f} />}
+                  {!focusing && <OutsideWork f={f} pipeline={pipeline} count={outside} />}
+                  <PipelineBoard f={f} pipeline={pipeline} now={now} onOpen={setSelected} />
+                </>
+              )}
             </main>
           )}
           {!focusing && chatColumn && chatOpen && !scene && (
@@ -311,7 +331,26 @@ export function FactoryViewPage({ projectId }: { projectId: string }) {
             </SheetContent>
           </Sheet>
         )}
-        <ItemSheet projectId={projectId} card={current} onClose={() => setSelected(null)} />
+        {f.local ? (
+          <Sheet
+            open={Boolean(current?.item.localIssue)}
+            onOpenChange={(open) => !open && setSelected(null)}
+          >
+            <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-2xl">
+              <SheetTitle>Local issue #{current?.item.localIssue?.number}</SheetTitle>
+              <SheetDescription>
+                Native issue, revision, review and check evidence.
+              </SheetDescription>
+              <LocalFactoryPanel
+                project={project}
+                status={f}
+                focusIssueNumber={current?.item.localIssue?.number}
+              />
+            </SheetContent>
+          </Sheet>
+        ) : (
+          <ItemSheet projectId={projectId} card={current} onClose={() => setSelected(null)} />
+        )}
       </div>
     </Frame>
   );

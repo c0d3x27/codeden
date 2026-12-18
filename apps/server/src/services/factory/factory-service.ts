@@ -32,6 +32,15 @@ import {
   isFactoryMode,
   type KillSwitchMode,
   type KillSwitchResponse,
+  type LocalChangeRef,
+  type LocalChangeRevision,
+  type LocalCheckRecoveryRequest,
+  type LocalIssueRef,
+  type LocalIssueReplacementRequest,
+  type LocalMergeRecoveryRequest,
+  type LocalReviewRetryRequest,
+  type LocalReviewSubmission,
+  type LocalVisionCommitRequest,
   type Project,
   type RawEventEnvelope,
   type ReviewVerdict,
@@ -54,6 +63,7 @@ import type { ProjectService } from "../projects/project-service";
 import type { RunnerPort } from "../runner-port";
 import type { SessionRepo } from "../sessions/repo";
 import type { SessionService } from "../sessions/session-service";
+import type { AgentChoice } from "./agent-choice";
 import { flagAllowList, isAllowListNotice } from "./allow-lists";
 import { ProviderAvailability, type ProviderRunnable } from "./availability";
 import { budgetPaused, resetBudget } from "./budget-reset";
@@ -71,6 +81,27 @@ import { itemCosts } from "./item-cost";
 import { allowLargeChange } from "./large-change";
 import { pendingCiRecheck, settleLegacyCiNotices } from "./legacy-ci";
 import { forgetLesson, keepLessons } from "./lessons";
+import { localActivationBlocker } from "./local-activation";
+import { assignLocalIssue } from "./local-assignment";
+import { sameRevision } from "./local-changes";
+import { completeLocalChange } from "./local-completion";
+import { beginLocalDrain, finishLocalDrain, localDrainStatus } from "./local-drain";
+import { LocalForge } from "./local-forge";
+import {
+  canSubmitLocalReview,
+  publishLocalBuilder,
+  resumeLocalReview,
+  startLocalReview,
+  submitLocalReview,
+} from "./local-handoff";
+import { inspectInterruptedMerge } from "./local-merge-recovery";
+import { localModelBlocker } from "./local-model-readiness";
+import { advanceLocalPipeline } from "./local-pipeline";
+import { localReviewKey } from "./local-review-request";
+import { localGit } from "./local-revision";
+import { buildLocalStatus } from "./local-status";
+import { runLocalTick } from "./local-tick";
+import { commitLocalVision, inspectLocalVision, safeVisionPath } from "./local-vision";
 import { runTick } from "./loop";
 import { MainCiReads } from "./main-ci";
 import { PrFiles } from "./overlap";
@@ -104,6 +135,8 @@ export interface FactoryOptions {
   tickMs?: number;
   /** Run the loop in the background (default true; tests drive `tick` by hand). */
   autoTick?: boolean;
+  /** Internal acceptance harness only; never inferred from project data. */
+  localFactoryPreview?: boolean;
   /** How long CI may take to start on a new head commit before it counts as never started (default 10 minutes). */
   ciGraceMs?: number;
   /**
@@ -155,6 +188,7 @@ function wait(ms: number): Promise<void> {
 export class FactoryService {
   readonly data: FactoryStore;
   readonly ctx: FactoryContext;
+  readonly localForge: LocalForge;
   private readonly chains = new Map<string, Promise<unknown>>();
   /** Per project, the scout's and its area reviewers' reports, one at a time (`serializeReport`). */
   private readonly reportChains = new Map<string, Promise<unknown>>();
@@ -169,6 +203,7 @@ export class FactoryService {
 
   constructor(private readonly deps: FactoryServiceDeps) {
     this.data = new FactoryStore(deps.db, deps.store);
+    this.localForge = new LocalForge(deps.db, deps.store, deps.exec, deps.runner);
     this.archiver = new SessionArchiver({
       repo: deps.repo,
       archive: deps.archiveSession,
@@ -231,6 +266,228 @@ export class FactoryService {
     };
   }
 
+  /** Internal local intake; not yet called by the autonomous tick or exposed to agents. */
+  assignLocalIssue(ref: LocalIssueRef, agent: AgentChoice) {
+    return assignLocalIssue(this.deps.db, this.ctx, this.localForge, ref, agent);
+  }
+
+  publishLocalBuilder(ref: LocalIssueRef) {
+    return publishLocalBuilder(this.deps.db, this.ctx, this.localForge, ref);
+  }
+
+  startLocalReview(ref: LocalChangeRef, agent: AgentChoice) {
+    return startLocalReview(this.deps.db, this.ctx, this.localForge, ref, agent);
+  }
+
+  canSubmitLocalReview(sessionId: string): boolean {
+    return canSubmitLocalReview(this.deps.db, this.ctx, this.localForge, sessionId);
+  }
+
+  submitLocalReview(sessionId: string, input: LocalReviewSubmission) {
+    return submitLocalReview(this.deps.db, this.ctx, this.localForge, sessionId, input);
+  }
+
+  /** One bounded local pipeline step, serialized with the existing factory's ticks. */
+  advanceLocalPipeline(projectId: string, builder: AgentChoice, reviewer: AgentChoice) {
+    return this.serialize(projectId, "local pipeline", () =>
+      advanceLocalPipeline(this.deps.db, this.ctx, this.localForge, projectId, builder, reviewer),
+    );
+  }
+
+  /** Owner may request one more turn from the same read-only reviewer, never a verdict. */
+  retryLocalReviewForOwner(request: LocalReviewRetryRequest) {
+    const { revision, reviewerSessionId } = request;
+    const id = revision.ref.projectId;
+    return this.serialize(id, "owner local review retry", async () => {
+      const project = this.deps.projects.get(id);
+      const loop = this.ctx.store.loop(id);
+      if (
+        !request.confirmed ||
+        !this.nativeEnabled(id) ||
+        project.kind !== "local" ||
+        project.execution.backend !== "local" ||
+        !project.isGitRepo ||
+        project.archivedAt ||
+        project.killSwitch ||
+        this.ctx.settings.get().factory.killSwitch ||
+        this.ctx.github.isGithubProject(id) ||
+        !isFactoryMode(project.autonomyMode) ||
+        !loop?.enabledAt ||
+        this.ctx.sessions.activeCount(id) !== 0
+      ) {
+        throw conflict("Local reviewer retry is not available", "local_admission");
+      }
+      const change = this.localForge.changes.get(revision.ref);
+      if (!sameRevision(change.revision, revision)) {
+        throw conflict("The published revision is stale", "stale_change");
+      }
+      const reviewer = this.ctx.repo.get(reviewerSessionId);
+      if (reviewer.projectId !== id || reviewer.workKey !== localReviewKey(revision)) {
+        throw conflict("The reviewer assignment changed", "stale_change");
+      }
+      const { tuning } = loop;
+      const builder = {
+        provider: tuning.builderProvider,
+        model: tuning.builderModel,
+        effort: tuning.builderEffort,
+        speed: tuning.builderSpeed,
+      };
+      const agent = {
+        provider: tuning.reviewerProvider,
+        model: tuning.reviewerModel,
+        effort: tuning.reviewerEffort,
+        speed: tuning.reviewerSpeed,
+      };
+      const blocker = await localModelBlocker(this.ctx, this.deps.runner, project, builder, agent);
+      if (blocker) throw conflict(blocker, "local_provider_unavailable");
+      const remotes = await localGit(this.ctx.exec, project.path, ["remote"]);
+      if (
+        remotes.code !== 0 ||
+        remotes.stdout.trim() ||
+        JSON.stringify(this.deps.projects.get(id)) !== JSON.stringify(project) ||
+        this.ctx.sessions.activeCount(id) !== 0
+      ) {
+        throw conflict("Local reviewer retry admission changed", "local_admission");
+      }
+      await resumeLocalReview(
+        this.deps.db,
+        this.ctx,
+        this.localForge,
+        revision.ref,
+        reviewer,
+        agent,
+        "owner",
+        revision,
+      );
+      return { reviewerSessionId };
+    });
+  }
+
+  /** Internal owner-confirmed completion; never called directly by an agent. */
+  completeLocalChange(revision: LocalChangeRevision) {
+    return this.serialize(revision.ref.projectId, "local completion", () =>
+      completeLocalChange(this.deps.db, this.ctx, this.localForge, revision),
+    );
+  }
+
+  /** Owner HTTP completion stays behind the explicit local preview capability. */
+  completeLocalChangeForOwner(revision: LocalChangeRevision) {
+    const id = revision.ref.projectId;
+    return this.serialize(id, "owner local completion", () => {
+      const project = this.deps.projects.get(id);
+      if (
+        !this.nativeEnabled(id) ||
+        project.kind !== "local" ||
+        this.ctx.github.isGithubProject(id) ||
+        !isFactoryMode(project.autonomyMode) ||
+        !this.ctx.store.loop(id)?.enabledAt
+      ) {
+        throw conflict("Local factory activation is not available", "local_factory_unavailable");
+      }
+      return completeLocalChange(this.deps.db, this.ctx, this.localForge, revision);
+    });
+  }
+
+  /** Recovery never writes Git; explicit owner confirmation and the session fence are mandatory. */
+  reconcileLocalMergeForOwner(projectId: string, request: LocalMergeRecoveryRequest) {
+    return this.serialize(projectId, "owner local merge recovery", () =>
+      this.ctx.sessions.withQuiescentProject(projectId, async () => {
+        const project = this.assertLocalRecovery(projectId);
+        if (!request.confirmed) throw conflict("Confirm external writers have stopped");
+        const prior = this.localForge.merges
+          .history(projectId)
+          .find((a) => a.id === request.attemptId);
+        const attempt =
+          prior?.state === "merged"
+            ? prior
+            : await this.localForge.merges.reconcile(
+                projectId,
+                request.attemptId,
+                request.expectedHead,
+              );
+        if (attempt.state !== "merged") return { attempt, issueClosed: false };
+        // Also supports restart between a durable merged record and issue closure.
+        await inspectInterruptedMerge(this.ctx.exec, project, attempt, request.expectedHead);
+        if (request.expectedHead !== attempt.revision.headSha) {
+          throw conflict(
+            "The confirmed checkout does not contain the merged revision",
+            "stale_change",
+          );
+        }
+        if (JSON.stringify(this.assertLocalRecovery(projectId)) !== JSON.stringify(project)) {
+          throw conflict("Project changed during recovery", "stale_change");
+        }
+        const change = this.localForge.changes.get(attempt.revision.ref);
+        const ref = { ...attempt.revision.ref, number: change.issueNumber };
+        const issue = this.localForge.issues.get(ref);
+        if (
+          !sameRevision(change.revision, attempt.revision) ||
+          change.title !== issue.title ||
+          change.body !== issue.body
+        ) {
+          return { attempt, issueClosed: false };
+        }
+        if (issue.state !== "closed") {
+          this.localForge.issues.update(ref, { state: "closed" }, { kind: "owner" });
+        }
+        return { attempt, issueClosed: true };
+      }),
+    );
+  }
+
+  recoverLocalCheckForOwner(projectId: string, request: LocalCheckRecoveryRequest) {
+    return this.serialize(projectId, "owner local check recovery", () =>
+      this.ctx.sessions.withQuiescentProject(projectId, () => {
+        this.assertLocalRecovery(projectId);
+        return this.localForge.checks.recover(projectId, request);
+      }),
+    );
+  }
+
+  replaceLocalIssueForOwner(ref: LocalIssueRef, request: LocalIssueReplacementRequest) {
+    return this.serialize(ref.projectId, "owner local issue replacement", () =>
+      this.ctx.sessions.withQuiescentProject(ref.projectId, async () => {
+        this.assertLocalRecovery(ref.projectId);
+        const forge = this.localForge;
+        const history = forge.merges.history(ref.projectId);
+        if (
+          forge.checks.hasUnfinished(ref.projectId) ||
+          history.some((a) => a.state === "prepared" || a.state === "uncertain")
+        ) {
+          throw conflict("Resolve interrupted operations before replacing the issue");
+        }
+        const changes = forge.changes
+          .list(ref.projectId)
+          .filter((c) => c.issueNumber === ref.number);
+        if (
+          changes.some((c) =>
+            history.some(
+              (a) => a.state === "merged" && a.revision.ref.number === c.revision.ref.number,
+            ),
+          )
+        ) {
+          throw conflict("A merged issue cannot be replaced");
+        }
+        return forge.issues.replace(ref, request);
+      }),
+    );
+  }
+
+  private assertLocalRecovery(projectId: string): Project {
+    const project = this.deps.projects.get(projectId);
+    if (
+      !this.nativeEnabled(projectId) ||
+      project.kind !== "local" ||
+      !project.isGitRepo ||
+      project.archivedAt ||
+      this.ctx.github.isGithubProject(projectId) ||
+      !project.killSwitch
+    ) {
+      throw conflict("Stop the native local factory before recovery", "local_admission");
+    }
+    return project;
+  }
+
   start(): void {
     settleLegacyCiNotices(this.ctx);
     this.unsubscribe ??= this.deps.store.subscribe((events) => this.onEvents(events));
@@ -267,6 +524,20 @@ export class FactoryService {
     if (queued) return queued;
     const next = this.serialize(projectId, "tick", () => {
       this.queuedTicks.delete(projectId);
+      const project = this.deps.projects.get(projectId);
+      // Match mode admission: the GitHub port is the authority on GitHub capability.
+      // Its production implementation rejects local-only projects; integration tests
+      // can supply a scripted GitHub for a local fixture without accessing the network.
+      if (project.kind === "local" && !this.ctx.github.isGithubProject(projectId)) {
+        return runLocalTick(
+          this.deps.db,
+          this.ctx,
+          this.localForge,
+          this.deps.runner,
+          project,
+          this.nativeEnabled(projectId),
+        );
+      }
       // Its steps share one read of the project's items.
       return this.data.readOnce(projectId, () =>
         runTick(this.ctx, projectId, { digest: (p, l, day) => this.writeDigest(p, l, day) }),
@@ -353,7 +624,52 @@ export class FactoryService {
   // ------------------------------------------------------------ modes, vision, switches
 
   status(projectId: string): Promise<FactoryStatus> {
+    const project = this.deps.projects.get(projectId);
+    if (
+      project.kind === "local" &&
+      project.isGitRepo &&
+      !this.ctx.github.isGithubProject(projectId)
+    ) {
+      return Promise.resolve(
+        buildLocalStatus(this.ctx, this.localForge, project, this.nativeEnabled(projectId)),
+      );
+    }
     return buildStatus(this.ctx, projectId);
+  }
+
+  localVisionStatus(projectId: string) {
+    const project = this.deps.projects.get(projectId);
+    if (project.kind !== "local" || !project.isGitRepo) {
+      throw conflict("Local Git project required", "not_a_local_git_project");
+    }
+    return inspectLocalVision(this.ctx.exec, project);
+  }
+
+  commitLocalVisionForOwner(projectId: string, request: LocalVisionCommitRequest) {
+    return this.serialize(projectId, "commit local vision", () =>
+      this.ctx.sessions.withQuiescentProject(projectId, async () => {
+        const project = this.deps.projects.get(projectId);
+        const assertCurrent = () => {
+          const current = this.deps.projects.get(projectId);
+          if (
+            JSON.stringify(current) !== JSON.stringify(project) ||
+            current.kind !== "local" ||
+            !current.isGitRepo ||
+            current.archivedAt ||
+            current.execution.backend !== "local" ||
+            (isFactoryMode(current.autonomyMode) && !current.killSwitch) ||
+            this.localForge.checks.hasUnfinished(projectId) ||
+            this.localForge.merges
+              .history(projectId)
+              .some((a) => a.state === "prepared" || a.state === "uncertain")
+          ) {
+            throw conflict("Stop and resolve active local operations first", "local_admission");
+          }
+        };
+        assertCurrent();
+        return commitLocalVision(this.ctx.exec, project, request, assertCurrent);
+      }),
+    );
   }
 
   vision(projectId: string): VisionResponse {
@@ -367,6 +683,20 @@ export class FactoryService {
    */
   async putVision(projectId: string, contents: string): Promise<VisionResponse> {
     const project = this.deps.projects.get(projectId);
+    if (project.kind === "local" && !this.ctx.github.isGithubProject(projectId)) {
+      return this.serialize(projectId, "save local vision", () => {
+        const current = this.deps.projects.get(projectId);
+        if (
+          current.kind !== "local" ||
+          current.archivedAt ||
+          (isFactoryMode(current.autonomyMode) && !current.killSwitch)
+        ) {
+          throw conflict("Stop the factory before changing the vision", "local_admission");
+        }
+        if (current.isGitRepo) safeVisionPath(current);
+        return writeVision(current, contents);
+      });
+    }
     const saved = writeVision(project, contents);
     if (project.kind !== "github" || !this.ctx.github.isGithubProject(projectId)) return saved;
     try {
@@ -390,8 +720,61 @@ export class FactoryService {
     const entering = isFactoryMode(req.mode);
     const wasFactory = isFactoryMode(project.autonomyMode);
     const limits = req.limits ?? project.factoryLimits;
+    const nativeLocal = project.kind === "local" && !this.ctx.github.isGithubProject(projectId);
+    if (nativeLocal && req.mode === "dark_factory") {
+      throw conflict("Local Dark Factory is not available", "local_factory_unavailable");
+    }
+    if (nativeLocal && !this.deps.options?.localFactoryPreview && (entering || wasFactory)) {
+      if (entering && !req.localActivation && !this.nativeEnabled(projectId)) {
+        throw conflict(
+          "Local factory activation is not available yet",
+          "local_factory_unavailable",
+        );
+      }
+      return this.setNativeMode(projectId, req);
+    }
+    if (entering && nativeLocal) {
+      if (
+        req.mode !== "software_factory" ||
+        !project.isGitRepo ||
+        project.archivedAt ||
+        project.execution.backend !== "local"
+      ) {
+        throw conflict(
+          "The local preview requires Software Factory and local Git execution",
+          "local_factory_unavailable",
+        );
+      }
+      const tuning = { ...this.data.loopOrNew(projectId).tuning, ...req.tuning };
+      if (
+        tuning.builderProvider !== "opencode" ||
+        tuning.reviewerProvider !== "opencode" ||
+        !tuning.builderModel ||
+        tuning.builderModel === "default" ||
+        !tuning.reviewerModel ||
+        tuning.reviewerModel === "default"
+      ) {
+        throw conflict("Select explicit OpenCode models for both roles", "local_model_required");
+      }
+    }
+    if (!entering && wasFactory && nativeLocal) {
+      if (
+        this.ctx.sessions.activeCount(projectId) > 0 ||
+        this.localForge.checks.hasUnfinished(projectId) ||
+        this.localForge.merges
+          .history(projectId)
+          .some((a) => a.state === "prepared" || a.state === "uncertain")
+      ) {
+        throw conflict("Stop and resolve active local operations first", "local_admission");
+      }
+    }
     if (entering)
-      assertCanEnter(this.ctx, project, { limitsSent: Boolean(req.limits), wasFactory, limits });
+      assertCanEnter(this.ctx, project, {
+        limitsSent: Boolean(req.limits),
+        wasFactory,
+        limits,
+        localPreview: nativeLocal,
+      });
     const next = {
       ...project,
       autonomyMode: req.mode,
@@ -423,6 +806,100 @@ export class FactoryService {
     return saved.then(() => ({ projectId, mode: req.mode, limits, experimental: entering }));
   }
 
+  private nativeEnabled(projectId: string): boolean {
+    const loop = this.data.loop(projectId);
+    return Boolean(
+      this.deps.options?.localFactoryPreview || (loop?.localActivatedAt && loop.enabledAt),
+    );
+  }
+
+  /** Owner opt-in and mode/loop state are committed atomically after quiescent preflight. */
+  private setNativeMode(
+    projectId: string,
+    req: SetAutonomyModeRequest,
+  ): Promise<SetAutonomyModeResponse> {
+    const saved = this.serialize(projectId, "set native mode", () =>
+      this.ctx.sessions.withQuiescentProject(projectId, async () => {
+        const project = this.deps.projects.get(projectId);
+        if (
+          project.kind !== "local" ||
+          this.ctx.github.isGithubProject(projectId) ||
+          project.archivedAt ||
+          this.localForge.checks.hasUnfinished(projectId) ||
+          this.localForge.merges
+            .history(projectId)
+            .some((a) => a.state === "prepared" || a.state === "uncertain")
+        ) {
+          throw conflict("Stop and resolve active local operations first", "local_admission");
+        }
+        const loop = this.data.loopOrNew(projectId, this.ctx.now());
+        const entering = isFactoryMode(req.mode);
+        const limits = req.limits ?? project.factoryLimits;
+        const tuning = { ...loop.tuning, ...req.tuning };
+        if (entering) {
+          if (
+            (!loop.localActivatedAt || project.autonomyMode !== req.mode) &&
+            !req.localActivation
+          ) {
+            throw conflict(
+              "Explicit native factory activation is required",
+              "local_factory_unavailable",
+            );
+          }
+          assertCanEnter(this.ctx, project, {
+            limitsSent: Boolean(req.limits),
+            wasFactory: isFactoryMode(project.autonomyMode),
+            limits,
+            localPreview: true,
+          });
+          const blocker = await localActivationBlocker(
+            this.ctx,
+            this.deps.runner,
+            project,
+            limits,
+            tuning,
+          );
+          if (blocker) throw conflict(blocker, "local_admission");
+        }
+        if (JSON.stringify(this.deps.projects.get(projectId)) !== JSON.stringify(project)) {
+          throw conflict("Project changed during local activation", "local_admission");
+        }
+        const now = this.ctx.now().toISOString();
+        const next = {
+          ...project,
+          autonomyMode: req.mode,
+          factoryLimits: limits,
+          updatedAt: now,
+        } as Project;
+        const first = entering && !loop.localActivatedAt;
+        const changed: FactoryLoop = {
+          ...loop,
+          tuning,
+          localActivatedAt: entering ? (loop.localActivatedAt ?? now) : null,
+          enabledAt: entering ? (first ? now : (loop.enabledAt ?? now)) : null,
+          ...(first || !entering
+            ? {
+                state: "idle",
+                pausedReason: null,
+                consecutiveFailures: 0,
+                drain: null,
+              }
+            : {}),
+          updatedAt: now,
+        };
+        this.deps.store.append([
+          { type: "project.updated", sessionId: null, payload: { project: next } },
+          { type: "factory.loop.updated", sessionId: null, payload: { loop: changed } },
+        ]);
+        return { projectId, mode: req.mode, limits, experimental: entering };
+      }),
+    );
+    return saved.then((result) => {
+      this.soon(projectId);
+      return result;
+    });
+  }
+
   /**
    * "Run scout now" (dark factory): start a scout round right away, skipping the interval and
    * the backlog threshold. Throws `scout_unavailable` (409) with the reason when it can't.
@@ -430,6 +907,9 @@ export class FactoryService {
   async runScout(projectId: string): Promise<FactoryLoop> {
     const loop = await this.serialize(projectId, "run scout", async () => {
       const project = this.deps.projects.get(projectId);
+      if (project.kind === "local" && !this.ctx.github.isGithubProject(projectId)) {
+        throw conflict("Local Dark Factory is not available", "scout_unavailable");
+      }
       const current = this.data.loopOrNew(projectId, this.ctx.now());
       return this.data.saveLoop(await runScoutNow(this.ctx, project, current));
     });
@@ -494,7 +974,10 @@ export class FactoryService {
     const next = this.serialize(projectId, "resume", () => {
       const loop = this.data.loopOrNew(projectId, this.ctx.now());
       // Work whose revert merged goes back to its builder, also when CI never said green.
-      revertsOnResume(this.ctx, projectId);
+      const project = this.deps.projects.get(projectId);
+      if (project.kind !== "local" || this.ctx.github.isGithubProject(projectId)) {
+        revertsOnResume(this.ctx, projectId);
+      }
       return this.data.saveLoop({
         ...loop,
         state: "idle",
@@ -540,7 +1023,11 @@ export class FactoryService {
     const killed = project.killSwitch || this.deps.settings.get().factory.killSwitch;
     return {
       loopState: killed ? "stopped" : loop.state,
-      drainInFlight: drainStatus(this.ctx, projectId, loop)?.inFlight ?? null,
+      drainInFlight:
+        (project.kind === "local" && !this.ctx.github.isGithubProject(projectId)
+          ? localDrainStatus(this.ctx, this.localForge, projectId, loop)
+          : drainStatus(this.ctx, projectId, loop)
+        )?.inFlight ?? null,
     };
   }
 
@@ -893,8 +1380,12 @@ export class FactoryService {
 
   // ------------------------------------------------------------ internals
 
-  private halt(projectId: string): Promise<string[]> {
-    return haltProject(this.ctx, projectId);
+  private async halt(projectId: string): Promise<string[]> {
+    const [stopped] = await Promise.all([
+      haltProject(this.ctx, projectId),
+      this.localForge.checks.cancelActive(projectId),
+    ]);
+    return stopped;
   }
 
   /**
@@ -908,6 +1399,13 @@ export class FactoryService {
     limitMin: number | null | undefined,
   ): Promise<KillSwitchResponse> {
     const project = this.deps.projects.get(projectId);
+    const nativeLocal = project.kind === "local" && !this.ctx.github.isGithubProject(projectId);
+    if (
+      nativeLocal &&
+      (!this.nativeEnabled(projectId) || project.autonomyMode === "dark_factory")
+    ) {
+      throw conflict("Local drain is not available for this mode", DRAIN_UNAVAILABLE);
+    }
     if (!isFactoryMode(project.autonomyMode)) {
       throw conflict(
         "Only the software and dark factory finish their current work before stopping",
@@ -924,6 +1422,20 @@ export class FactoryService {
       return { on: true, stoppedSessions: [], draining: false, inFlight: 0 };
     }
     const res = await this.serialize(projectId, "drain", async () => {
+      if (nativeLocal) {
+        const current = this.deps.projects.get(projectId);
+        if (current.killSwitch || this.ctx.settings.get().factory.killSwitch) {
+          return { loop: this.data.loopOrNew(projectId), stoppedSessions: [] };
+        }
+        this.data.saveLoop(beginLocalDrain(this.ctx, this.localForge, projectId, limitMin));
+        const result = await finishLocalDrain(
+          this.ctx,
+          this.localForge,
+          current,
+          this.data.loopOrNew(projectId),
+        );
+        return { ...result, loop: this.data.saveLoop(result.loop) };
+      }
       const started = await startDrain(this.ctx, projectId, limitMin);
       const loop = this.data.saveLoop(await advanceDrain(this.ctx, project, started.loop));
       return { loop, stoppedSessions: started.stoppedSessions };
@@ -934,7 +1446,11 @@ export class FactoryService {
       on: !draining,
       stoppedSessions: res.stoppedSessions,
       draining,
-      inFlight: drainStatus(this.ctx, projectId, res.loop)?.inFlight ?? 0,
+      inFlight:
+        (nativeLocal
+          ? localDrainStatus(this.ctx, this.localForge, projectId, res.loop)
+          : drainStatus(this.ctx, projectId, res.loop)
+        )?.inFlight ?? 0,
     };
   }
 
