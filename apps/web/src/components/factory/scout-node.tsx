@@ -40,9 +40,10 @@ export function ScoutNode({
   return (
     <div
       className={cn(
-        "relative flex min-h-[56px] shrink-0 flex-col items-center gap-1 rounded-lg border border-foreground/30 bg-card px-2 pt-3.5 pb-2 text-center",
+        "flow-node relative flex min-h-[56px] shrink-0 flex-col items-center gap-1 rounded-lg border border-foreground/30 bg-card px-2 pt-3.5 pb-2 text-center",
         className,
       )}
+      data-busy={scout.phase !== "idle" ? "" : undefined}
       data-testid="pipeline-scout"
     >
       <Badge kind="scout" hint={SCOUT_HELP} />

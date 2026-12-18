@@ -4,8 +4,8 @@ import { CustomModel, defaultSettings, ModelRef, Settings, speechExcerpt } from 
 describe("Settings.providers.disabled", () => {
   it("defaults to none, round-trips provider ids and rejects malformed ones", () => {
     expect(defaultSettings().providers.disabled).toEqual([]);
-    const parsed = Settings.parse({ providers: { disabled: ["cursor", "gemini"] } });
-    expect(parsed.providers.disabled).toEqual(["cursor", "gemini"]);
+    const parsed = Settings.parse({ providers: { disabled: ["cursor", "antigravity"] } });
+    expect(parsed.providers.disabled).toEqual(["cursor", "antigravity"]);
     expect(Settings.parse(JSON.parse(JSON.stringify(parsed)))).toEqual(parsed);
     expect(() => Settings.parse({ providers: { disabled: ["Not A Provider"] } })).toThrow();
   });

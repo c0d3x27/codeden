@@ -6,7 +6,7 @@ import { projectDefaultProvider } from "../../../services/projects/project-confi
 import { autoOrder } from "../../../services/sessions/provider-order";
 import { ToolError } from "../../define";
 
-/** How a provider reads in text: "`gemini` (Gemini CLI)", or "`fake`" when the name is the id. */
+/** How a provider reads in text: "`antigravity` (Antigravity CLI)", or "`fake`" when the name is the id. */
 const labelOf = (c: Pick<ProviderChoice, "id" | "name">) =>
   c.name === c.id ? `\`${c.id}\`` : `\`${c.id}\` (${c.name})`;
 
@@ -17,7 +17,7 @@ function stateOf(c: ProviderChoice): string {
   return `${c.reason}${untilText(c.until)}${fix}`;
 }
 
-/** The loaded providers and their states: "`fake`: ready; `gemini` (Gemini CLI): not installed". */
+/** The loaded providers and their states: "`fake`: ready; `antigravity` (Antigravity CLI): not installed". */
 export function providerChoicesList(choices: ProviderChoice[]): string {
   return choices.map((c) => `${labelOf(c)}: ${stateOf(c)}`).join("; ");
 }

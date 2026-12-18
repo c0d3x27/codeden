@@ -2,6 +2,7 @@ import { createReadStream, statSync } from "node:fs";
 import { Readable } from "node:stream";
 import {
   attachmentLimitBytes,
+  CliUpdateRequest,
   FileReadQuery,
   FileWriteRequest,
   FsCreateDirectoryRequest,
@@ -29,6 +30,14 @@ import { jsonBody, queryOf } from "./validate";
 /** `/api/setup`: first-run detection, login commands, Claude Code support, completion (§14). */
 export function setupRoutes(s: AppServices) {
   return new Hono()
+    .get(
+      "/cli-updates",
+      queryOf(z.object({ refresh: z.enum(["1", "true"]).optional() })),
+      async (c) => c.json(await s.cliUpdates.status(c.req.valid("query").refresh !== undefined)),
+    )
+    .post("/cli-updates", jsonBody(CliUpdateRequest), async (c) =>
+      c.json(await s.cliUpdates.install(c.req.valid("json"))),
+    )
     .get("/status", queryOf(z.object({ refresh: z.enum(["1", "true"]).optional() })), async (c) =>
       c.json(await s.setup.status({ refresh: c.req.valid("query").refresh !== undefined })),
     )

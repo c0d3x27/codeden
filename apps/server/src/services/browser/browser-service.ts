@@ -10,6 +10,7 @@ import type {
   RunnerCommandResult,
   Settings,
 } from "@codeden/contracts";
+import { BrowserAgentAction } from "@codeden/contracts";
 import { errorMessage, ServiceError } from "../errors";
 import { type RunnerDeps, runnerErrorCode, runnerForSession, toServiceError } from "../runner-port";
 import type { SessionRepo } from "../sessions/repo";
@@ -70,20 +71,41 @@ export class BrowserService {
     command: RunnerCommandOf<N>,
     timeoutMs = BROWSER_TIMEOUT_MS,
   ): Promise<RunnerCommandResult<N>> {
-    const { sessionId } = command as { sessionId: string };
-    return this.agentActivity.track(sessionId, () => this.command(command, timeoutMs));
+    const cmd = command as RunnerCommandOf<Extract<RunnerCommandName, `browser.${string}`>>;
+    const { sessionId } = cmd;
+    const kind = cmd.name === "browser.mouse" ? cmd.action : cmd.name.split(".")[1];
+    const action = BrowserAgentAction.safeParse(kind).data;
+    return this.agentActivity.track(sessionId, action, async () => {
+      // Follow deliberate interactions on another tab. Background reads stay in the background.
+      if (
+        "tabId" in cmd &&
+        cmd.tabId &&
+        [
+          "browser.click",
+          "browser.mouse",
+          "browser.type",
+          "browser.press",
+          "browser.select",
+          "browser.upload",
+        ].includes(cmd.name)
+      ) {
+        await this.command({ name: "browser.tabs.activate", sessionId, tabId: cmd.tabId });
+      }
+      return this.command(command, timeoutMs);
+    });
   }
 
   /** `navigate` on behalf of an agent tool (marks the agent acting). */
   agentNavigate(sessionId: string, url: string, tabId?: string) {
-    return this.agentActivity.track(sessionId, () =>
-      this.navigate(sessionId, url, tabId, { native: true }),
-    );
+    return this.agentActivity.track(sessionId, "navigate", async () => {
+      if (tabId) await this.command({ name: "browser.tabs.activate", sessionId, tabId });
+      return this.navigate(sessionId, url, tabId, { native: true });
+    });
   }
 
   /** Open a dev server for an agent: a new tab, or the first tab of a browser it opens. */
   agentOpenDevServer(sessionId: string, port: number, path?: string): Promise<{ tab: BrowserTab }> {
-    return this.agentActivity.track(sessionId, async () => {
+    return this.agentActivity.track(sessionId, "navigate", async () => {
       if ((await this.tabs(sessionId)).open) {
         return this.command({ name: "browser.devServer", sessionId, port, path });
       }

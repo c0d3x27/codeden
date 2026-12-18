@@ -133,14 +133,20 @@ export function ViewCardButton({
       data-testid="factory-view-card"
       data-state={card.state}
       className={cn(
-        "group @container w-full animate-rise rounded-lg border bg-card px-2.5 py-2 text-left shadow-xs transition-colors hover:border-primary/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+        "group @container relative w-full animate-rise rounded-xl border bg-card p-3 text-left shadow-xs transition-[border-color,box-shadow] hover:shadow-md hover:border-primary/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
         card.state === "person" && "border-status-waiting/50 bg-status-waiting/[0.05]",
         card.state === "failed" && "border-status-failed/50 bg-status-failed/[0.05]",
         card.state !== "person" && card.state !== "failed" && "border-border",
         className,
       )}
     >
-      <div className="flex min-w-0 items-center gap-1 overflow-hidden">
+      {card.state === "running" && (
+        <span
+          aria-hidden
+          className="stage-live absolute inset-x-3 top-0 h-0.5 overflow-hidden rounded-full bg-status-running/15"
+        />
+      )}
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
         <StateMarker state={card.state} />
         <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{number}</span>
         <TypeBadge type={w.type} fit />
@@ -151,13 +157,15 @@ export function ViewCardButton({
           />
         )}
         <span
-          className="ml-auto shrink-0 text-[10px] text-muted-foreground tabular-nums"
+          className="ml-auto shrink-0 text-2xs text-muted-foreground tabular-nums"
           title={`In this step since ${new Date(card.since).toLocaleString()}`}
         >
           {since === "now" ? "just now" : since}
         </span>
       </div>
-      <div className="mt-1 line-clamp-2 text-[12.5px] leading-snug font-medium">{w.title}</div>
+      <div className="mt-2 line-clamp-3 text-sm leading-snug font-medium wrap-anywhere">
+        {w.title}
+      </div>
       {(w.attempts > 0 || pr || checks || cost) && (
         <div className="mt-1 flex flex-wrap items-center gap-1">
           {w.attempts > 0 && (
@@ -197,7 +205,9 @@ export function ViewCardButton({
           )}
         </div>
       )}
-      <div className="mt-0.5 truncate text-2xs text-muted-foreground">{card.activity}</div>
+      <div className="mt-1.5 line-clamp-2 wrap-anywhere text-xs text-muted-foreground">
+        {card.activity}
+      </div>
     </button>
   );
 }

@@ -90,6 +90,7 @@ export class ClaudeSession implements ProviderSession {
   private readonly shell: ShellState = {};
   /** Current autonomy: a query restarted after the CLI exits starts with it. */
   private autonomy: AutonomyLevel;
+  private readonly choices: SessionConfigChange = {};
   /** Plan mode right now (not just at launch): a restarted query starts with it too. */
   private planMode: boolean;
   /** The approved ExitPlanMode call whose result re-applies the permission level. */
@@ -191,11 +192,21 @@ export class ClaudeSession implements ProviderSession {
   /** Model/effort for the following turns, applied live through the SDK's streaming query. */
   async configure(change: SessionConfigChange): Promise<void> {
     const q = this.q;
-    if (!q) return;
-    if (change.model !== undefined) await q.setModel(explicitModel(change.model));
-    if (change.effort !== undefined) {
-      await q.applyFlagSettings({ effortLevel: claudeEffort(change.effort ?? undefined) ?? null });
+    if (q) {
+      if (change.model !== undefined) await q.setModel(explicitModel(change.model));
+      if (change.effort !== undefined || change.speed !== undefined) {
+        await q.applyFlagSettings({
+          ...(change.effort !== undefined
+            ? { effortLevel: claudeEffort(change.effort ?? undefined) ?? null }
+            : {}),
+          ...(change.speed !== undefined
+            ? { fastMode: change.speed === null ? null : change.speed === "fast" }
+            : {}),
+        });
+      }
     }
+    // A fresh streaming query after an exit must use the latest choices too.
+    Object.assign(this.choices, change);
   }
 
   async send(input: UserInput): Promise<void> {
@@ -359,7 +370,16 @@ export class ClaudeSession implements ProviderSession {
       q = this.config.query({
         prompt: prompts,
         options: buildQueryOptions({
-          session: { ...this.opts, autonomy: this.autonomy, planMode: this.planMode },
+          session: {
+            ...this.opts,
+            autonomy: this.autonomy,
+            planMode: this.planMode,
+            ...(this.choices.model !== undefined ? { model: this.choices.model ?? undefined } : {}),
+            ...(this.choices.effort !== undefined
+              ? { effort: this.choices.effort ?? undefined }
+              : {}),
+            ...(this.choices.speed !== undefined ? { speed: this.choices.speed ?? undefined } : {}),
+          },
           executable: this.config.executable,
           canUseTool: this.canUseTool,
           hooks: { PreToolUse: [{ hooks: [preToolUse] }] },

@@ -1,0 +1,152 @@
+/* Shared motion for the compact diagram and the full board. */
+.pipeline-flow {
+  --flow-tint: var(--status-running);
+  isolation: isolate;
+  position: relative;
+}
+
+.pipeline-flight {
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 12;
+  white-space: nowrap;
+  max-width: 8rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: var(--card);
+  border: 1px solid var(--flow-tint);
+  box-shadow: 0 0 18px color-mix(in oklab, var(--flow-tint) 32%, transparent);
+  border-radius: 1rem;
+  padding: 0.18rem 0.55rem;
+  font: 600 0.72rem var(--font-mono);
+  color: var(--foreground);
+}
+
+.pipeline-flow [data-lane="bug"] {
+  --flow-tint: var(--chart-5);
+}
+.pipeline-flow [data-lane="feature"],
+.pipeline-flow [data-column="building"] {
+  --flow-tint: var(--status-running);
+}
+.pipeline-flow [data-lane="docs"],
+.pipeline-flow [data-column="reviewing"] {
+  --flow-tint: var(--chart-4);
+}
+.pipeline-flow [data-column="type"] {
+  --flow-tint: var(--chart-2);
+}
+.pipeline-flow [data-column="intake"],
+.pipeline-flow [data-column="merge"],
+.pipeline-flow [data-transfer="needs_you"] {
+  --flow-tint: var(--primary);
+}
+.pipeline-flow [data-transfer="merge"],
+.pipeline-flow [data-column="merged"] {
+  --flow-tint: var(--chart-3);
+}
+
+.flow-lane {
+  background: linear-gradient(
+    108deg,
+    color-mix(in oklab, var(--flow-tint) 8%, var(--surface)),
+    var(--surface)
+  );
+  border-color: color-mix(in oklab, var(--flow-tint) 24%, var(--border));
+}
+.flow-label {
+  color: color-mix(in oklab, var(--flow-tint) 72%, var(--foreground));
+}
+.flow-icon {
+  color: color-mix(in oklab, var(--flow-tint) 78%, var(--foreground));
+  background: color-mix(in oklab, var(--flow-tint) 12%, var(--card));
+}
+.flow-node {
+  background: var(--card);
+  box-shadow: 0 2px 4px #0000000a;
+}
+.flow-node[data-busy],
+.flow-column[data-busy],
+.flow-column [data-state="running"] {
+  border-color: color-mix(in oklab, var(--status-running) 55%, var(--border));
+  background-image: linear-gradient(
+    140deg,
+    color-mix(in oklab, var(--status-running) 9%, transparent),
+    transparent 85%
+  );
+  box-shadow: inset 0 0 12px color-mix(in oklab, var(--status-running) 4%, transparent);
+}
+.flow-node[data-attention] {
+  border-color: color-mix(in oklab, var(--status-waiting) 58%, var(--border));
+}
+.flow-column {
+  background-color: var(--surface);
+  background-image: linear-gradient(
+    180deg,
+    color-mix(in oklab, var(--flow-tint) 7%, transparent),
+    transparent 12rem
+  );
+}
+.flow-rail {
+  overflow: hidden;
+  background: color-mix(in oklab, var(--flow-tint) 33%, var(--border));
+  height: 2px;
+  position: relative;
+}
+.flow-column[data-busy] .flow-rail,
+.flow-node[data-busy] .flow-rail {
+  background: color-mix(in oklab, var(--status-running) 45%, var(--border));
+}
+.flow-signal {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 0.75rem;
+  color: var(--status-running);
+}
+.flow-signal i {
+  border-radius: 2px;
+  width: 2px;
+  height: 60%;
+  background: currentColor;
+}
+.flow-signal i:nth-child(2) {
+  height: 100%;
+  animation-delay: -0.45s;
+}
+.flow-signal i:nth-child(3) {
+  height: 42%;
+  animation-delay: -0.21s;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .flow-signal i {
+    animation: flow-level 1.15s ease-in-out infinite alternate;
+  }
+  .flow-column[data-busy] .flow-rail::after,
+  .flow-node[data-busy] .flow-rail::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent 10%, var(--status-running) 75%, transparent 80%);
+    animation: flow-scan 2.5s linear infinite;
+  }
+  @keyframes flow-level {
+    from {
+      transform: scaleY(0.45);
+    }
+    to {
+      transform: scaleY(1.1);
+    }
+  }
+  @keyframes flow-scan {
+    from {
+      transform: translateX(-85%);
+    }
+    to {
+      transform: translateX(95%);
+    }
+  }
+}

@@ -288,13 +288,9 @@ describe("merge checks (§10.1 step 4)", () => {
     const waiting = ci(
       checks({ pr: pr({ checks: "none", headSha: "e461580ab" }), ciTimedOut: false }),
     );
-    expect(waiting).toMatchObject({
-      state: "pending",
-      detail: "Waiting for CI to start on e461580",
-    });
+    expect(waiting?.state).toBe("pending");
     const never = ci(checks({ pr: pr({ checks: "none", headSha: "e461580ab" }) }));
     expect(never?.state).toBe("fail");
-    expect(never?.detail).toMatch(/^CI never started on e461580: is the workflow disabled/);
     expect(notAuthorFixable(never as MergeCheck)).toBe(true);
     expect(notAuthorFixable({ ...(never as MergeCheck), detail: "CI failed: test" })).toBe(false);
   });

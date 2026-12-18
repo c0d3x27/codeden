@@ -84,18 +84,24 @@ describe("updateSession with autonomy", () => {
     expect(saved?.session.autonomy).toBe("full");
   });
 
-  it("keeps model/effort for the next turn while autonomy goes out at once", async () => {
+  it("keeps model, effort and speed for the next turn while autonomy goes out at once", async () => {
     const runner = stubRunner();
-    await updateSession(repo, runner.port, session.id, { autonomy: "supervised", effort: "high" });
+    await updateSession(repo, runner.port, session.id, {
+      autonomy: "supervised",
+      effort: "high",
+      speed: "fast",
+    });
     expect(runner.commands).toEqual([
       { name: "session.configure", sessionId: session.id, autonomy: "supervised" },
     ]);
-    expect(pending()).toEqual({ effort: "high" });
+    expect(pending()).toEqual({ effort: "high", speed: "fast" });
+    expect(repo.get(session.id).speed).toBe("fast");
     await applyPendingConfig(repo, runner.port, repo.get(session.id));
     expect(runner.commands.at(-1)).toEqual({
       name: "session.configure",
       sessionId: session.id,
       effort: "high",
+      speed: "fast",
     });
     expect(pending()).toBeUndefined();
   });

@@ -24,6 +24,7 @@ RUN apt-get update \
   && git config --system user.name "CodeDen" \
   && git config --system user.email "codeden@localhost" \
   && git config --system init.defaultBranch main
+RUN npm install --global --no-audit --no-fund @openai/codex @anthropic-ai/claude-code opencode-ai && npm cache clean --force
 COPY --from=deps /opt/codeden/node_modules /opt/codeden/node_modules
 COPY codeden/ /opt/codeden/
 RUN printf '#!/bin/sh\nexec node /opt/codeden/dist/cli.js "$@"\n' > /usr/local/bin/codeden \

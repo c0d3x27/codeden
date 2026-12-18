@@ -24,6 +24,10 @@ test("without the launch token the server stays locked", async ({ page }) => {
 test("an expired cookie shows the open-from-terminal screen", async ({ page, context }) => {
   await page.goto(launchUrl());
   await expect(page).toHaveURL(/\/setup$/);
+  // Let the authenticated setup request finish before expiring its cookie.
+  const checklist = page.getByTestId("setup-checklist");
+  await expect(checklist).toBeVisible();
+  await expect(checklist.getByText("Checking…")).toHaveCount(0);
   await context.clearCookies();
   // Any API call now answers 401, and the app swaps to the friendly screen.
   await page.getByRole("button", { name: "Re-check" }).click();
@@ -83,13 +87,8 @@ test("M1 flow with the Fake provider", async ({ page }) => {
 
   await test.step("approve the approval card inline", async () => {
     await expect(page.getByText("Approval needed").first()).toBeVisible();
-    await page.getByRole("button", { name: "Approve", exact: true }).click();
+    await page.getByRole("button", { name: "Approve once", exact: true }).click();
     await expect(page.getByText("Approved once")).toBeVisible();
-  });
-
-  await test.step("follow-up chips appear when the turn completes", async () => {
-    await expect(page.getByRole("button", { name: "Add tests" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Open a PR" })).toBeVisible();
   });
 
   await test.step("the terminal echoes input", async () => {

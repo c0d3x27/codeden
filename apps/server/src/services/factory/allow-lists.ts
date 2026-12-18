@@ -22,7 +22,7 @@ export const isAllowListNotice = (e: RawEventEnvelope): boolean => !!allowListNo
 
 /**
  * A factory session started in a worktree holding the agent's own allow-list (§11.2): Cursor or
- * Gemini CLI then runs what it lists without asking, so CodeDen's approvals never see it. The
+ * Antigravity CLI then runs what it lists without asking, so CodeDen's approvals never see it. The
  * session's warning goes on the item (its note) and in the inbox, as nobody may be watching the
  * transcript. Returns true when it was put there.
  */

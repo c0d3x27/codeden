@@ -140,11 +140,12 @@ describe("cmd start with a title before its switches (#550)", () => {
   });
 
   it("reads /d dir as the started program's folder", () => {
+    // Folders that don't hold the user's home, whose writes ask at every level (#695).
     for (const cmd of [
-      'start "" /d C:\\ cmd /c rd /s /q x',
-      'start "" /dC:\\Users\\me cmd /c rd /s /q x',
-      'start "t" /b /D C:\\Users\\me cmd /c rd /s /q x',
-      "start /d C:\\ cmd /c rd /s /q x",
+      'start "" /d C:\\work cmd /c rd /s /q x',
+      'start "" /dC:\\Users\\other cmd /c rd /s /q x',
+      'start "t" /b /D C:\\Users\\other cmd /c rd /s /q x',
+      "start /d C:\\work cmd /c rd /s /q x",
     ]) {
       expect(reason(cmd, win), cmd).toBe("Deletes x, outside the worktree");
     }
@@ -199,7 +200,7 @@ describe("a download piped into a shell that Start-Process starts (#550)", () =>
   it("judges the started shell's script in its working directory", () => {
     expect(
       reason(
-        "Start-Process pwsh -ArgumentList '-c','Get-ChildItem | Remove-Item -Recurse' -WorkingDirectory C:\\Users\\me",
+        "Start-Process pwsh -ArgumentList '-c','Get-ChildItem | Remove-Item -Recurse' -WorkingDirectory C:\\Users\\other",
         ps,
       ),
     ).toBe("Deletes what a pipe lists from Get-ChildItem, outside the worktree");

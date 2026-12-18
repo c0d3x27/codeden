@@ -130,7 +130,7 @@ export interface AcpToolCall {
   locations?: { path: string; line?: number | null }[] | null;
   rawInput?: unknown;
   rawOutput?: unknown;
-  /** Vendor fields (ACP's extension point), e.g. `{ "gemini-cli": { mcp: {...} } }`. */
+  /** Vendor fields (ACP's extension point). */
   _meta?: Record<string, unknown> | null;
 }
 

@@ -17,7 +17,7 @@ export interface KnownLocationOptions {
  * Tools that package managers install globally (npm, pnpm, Bun, Volta, Homebrew): after their
  * own installer's folders, their global bin folders are tried too (`globalBinDirs`).
  */
-const GLOBAL_TOOLS = new Set(["claude", "codex", "opencode", "gemini", "gh"]);
+const GLOBAL_TOOLS = new Set(["claude", "codex", "opencode", "agy", "gh"]);
 
 /**
  * Where a tool's own installer puts it, checked after PATH (§14), then, for the agent CLIs and
@@ -102,10 +102,10 @@ function installerLocations(name: string, opts: KnownLocationOptions): string[] 
         p.join(home, ".opencode", "bin", exe("opencode")),
         ...(platform === "darwin" ? ["/opt/homebrew/bin/opencode", "/usr/local/bin/opencode"] : []),
       ];
-    case "gemini":
-      // Homebrew (`brew install gemini-cli`), for apps started from the macOS Finder; npm's
-      // global folder is on PATH.
-      return platform === "darwin" ? ["/opt/homebrew/bin/gemini", "/usr/local/bin/gemini"] : [];
+    case "agy":
+      return win
+        ? [p.join(env.LOCALAPPDATA || p.join(home, "AppData", "Local"), "agy", "bin", "agy.exe")]
+        : [p.join(home, ".local", "bin", "agy")];
     case "gh":
       if (win) {
         const programFiles = env.ProgramFiles || "C:\\Program Files";

@@ -143,7 +143,7 @@ Get the default branch green and **Resume** the loop: the reverted work goes bac
 With auto-merge on, a pull request whose checks all pass joins a queue, and on every pass the factory merges **every pull request that is ready**, seconds apart:
 
 - **Order:** a revert goes first, then the pull request whose checks passed first.
-- **Ready** means CI is green on its head commit, the review's approval covers that exact commit, and GitHub reports no merge conflict. The factory checks all three again right before each merge. If the head moved, nothing merges until the new commits are reviewed.
+- **Ready** means CI passed on its head commit or CodeDen confirmed no checks apply, any required approval covers that exact commit, and GitHub reports no merge conflict. The factory checks all three again right before each merge. If the head moved, nothing merges until the new commits are reviewed.
 - **Behind the default branch?** It merges anyway, on its own green CI, the way it would if you merged it on GitHub yourself. GitHub reports a conflict when the two changes can't be combined, and CI on the default branch is watched after every merge (see [Watching main after a merge](#watching-main-after-a-merge)).
 - **A pull request that waits doesn't hold up the others.** One whose CI is still running, or that waits for a re-review or a rebase, is passed over, and the ready ones behind it merge.
 - **Seconds apart.** Each merge is a squash merge pinned to the head commit. After one, GitHub needs a moment to work out the next pull request against the new default branch, so the factory waits a couple of seconds and reads it again.
@@ -157,7 +157,9 @@ With auto-merge on, a pull request whose checks all pass joins a queue, and on e
 
 To re-test, the factory asks GitHub to update the pull request (**Update branch**, pinned to its current head commit). No agent is needed, and no new review while the pull request's own changes stay the same; only when the default branch changed lines right next to them does the reviewer look at the new head first. CI runs on the new head and the pull request merges once it is green. Its note says why: "Re-testing against main (it and main both changed database migrations ...)". The other pull requests keep merging meanwhile. One that changes the same kind of files waits for it ("merges after #12") and is then tested on top of it.
 
-**How long a merge takes.** Seconds after the last check passes, plus up to 30 seconds for the next pass to see it. Five pull requests that are ready together merge within about a minute. A re-test adds one CI run of your repository, for that pull request only.
+**How long a merge takes.** Pull request updates, review decisions and session changes wake the loop. A periodic pass also checks for changes. The factory reads pull requests in batches and starts merging as soon as the first group is ready. Each merge waits for GitHub to confirm the current state. A repository with no applicable checks skips the CI wait immediately. If a pull request previously reported checks, CodeDen gives them a minute to appear on a new commit.
+
+**While other agents are working.** When a merge touches files another builder is working on, CodeDen can ask that builder to compare its changes with the latest default branch at a safe point. This requires a provider that can accept guidance mid-turn. Several merges produce at most one reminder per builder per minute. Every builder gets the same guidance before submitting. CodeDen also checks overlapping pull requests for conflicts, including those still waiting for review or CI. A confirmed conflict goes to the usual rebase and review process.
 
 **What if two changes pass alone but break together?** Then CI on the default branch fails after the merge. The factory reverts the merge that broke it, pauses until the default branch is green again, and sends the work back to its builder (see [Watching main after a merge](#watching-main-after-a-merge)). That is rare, and it costs far less than testing every pull request twice.
 **Merge conflicts** aren't a queue problem. The pull request's builder is asked to rebase and resolve them (this isn't a revise round), up to 3 times. If it still conflicts, the work is rebuilt once from the latest default branch.
@@ -232,7 +234,7 @@ Failures outside the work's code never count toward the pause. The factory puts 
 
 - the builder's or reviewer's session died, or its provider dropped out: it goes back once a provider can work again;
 - the builder's session is gone: a fresh builder picks the work up, or an integrator looks after its open pull request;
-- **CI never started** on the head commit within 10 minutes: the factory starts it again (updating the branch, or pushing an empty commit).
+- **Configured CI never started** on the head commit within 10 minutes. The factory tries to start it again by updating the branch or pushing an empty commit. When no CI checks apply, CodeDen skips this step automatically.
 
 ### Spend per item
 
@@ -265,7 +267,7 @@ The **Needs you** lane in the Factory view, and the header's **need you** count,
 - **Answer the agent's question**: an agent asked you something or wants an approval.
 - **Approve the spec**: with [Approve specs before building](software-factory.md#approve-specs-before-building) on, a feature's spec waits for you after Analyze. Approve it and the agent builds it, or ask for changes and it revises the spec. While it waits it holds no agent and no room under **PRs open at most**.
 
-Your **inbox** also gets: specs to approve, pull requests ready for you, escalations, a paused loop (except for the budget), a regression (and a revert that can't merge), and work that's **stuck**: still conflicting after its one rebuild, refused by GitHub three times, waiting on CI that can never run (GitHub Actions off, or no workflow), or at its **per-item spend cap**.
+Your **inbox** also gets: specs to approve, pull requests ready for you, escalations, a paused loop (except for the budget), a regression (and a revert that can't merge), and work that's **stuck**: still conflicting after its one rebuild, refused by GitHub three times, waiting on required or unavailable checks after retries, or at its **per-item spend cap**.
 
 **The factory handles by itself:** merge conflicts and rebases, pull requests behind the default branch, infrastructure failures, re-reviews after new commits, CI that never started, issues closed on GitHub, and changes that are too large (the PM's call).
 

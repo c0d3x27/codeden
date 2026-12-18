@@ -1,10 +1,11 @@
 import type { AutonomyLevel, ProviderInfo } from "@codeden/contracts";
-import { Eye, type LucideIcon, ShieldAlert, ShieldCheck, ShieldOff } from "lucide-react";
+import { Eye, type LucideIcon, ShieldAlert, ShieldCheck, ShieldOff, ShieldX } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /**
- * The permission levels of an agent session (§11.2), from Read-only to Full, with one plain
- * line each. Stored as `autonomy`; shown everywhere as "Permissions".
+ * The permission levels of an agent session (§11.2), from Read-only to Unrestricted, with one
+ * plain line each. Stored as `autonomy`; shown everywhere as "Permissions". Unrestricted is
+ * styled as a warning wherever it shows and is chosen only through `useUnrestrictedConfirm`.
  */
 export const AUTONOMY: Record<
   AutonomyLevel,
@@ -34,14 +35,27 @@ export const AUTONOMY: Record<
   full: {
     label: "Full",
     short: "Full",
-    description: "Never asks.",
+    description: "Never asks inside its worktree.",
     icon: ShieldOff,
     tone: "text-status-waiting",
+  },
+  unrestricted: {
+    label: "Unrestricted",
+    short: "Unrestricted",
+    description: "Never asks, also outside its worktree; CodeDen's credentials still ask.",
+    icon: ShieldX,
+    tone: "text-destructive",
   },
 };
 
 /** The ladder in order, least to most permissive. */
-export const AUTONOMY_LEVELS: AutonomyLevel[] = ["read_only", "supervised", "auto", "full"];
+export const AUTONOMY_LEVELS: AutonomyLevel[] = [
+  "read_only",
+  "supervised",
+  "auto",
+  "full",
+  "unrestricted",
+];
 
 /**
  * Whether a provider can run the `read_only` level (`capabilities.readOnly`). Unknown
@@ -58,6 +72,7 @@ export function AutonomyBadge({ level, className }: { level: AutonomyLevel; clas
       title={`Permissions: ${a.description}`}
       className={cn(
         "inline-flex h-6 items-center gap-1.5 rounded-md border border-border/80 px-2 text-2xs text-muted-foreground",
+        level === "unrestricted" && "border-destructive/50 bg-destructive/10 text-destructive",
         className,
       )}
     >

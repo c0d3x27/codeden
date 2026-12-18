@@ -13,7 +13,22 @@ import { useClient } from "@/lib/api";
 import { snapshotKey, useSnapshotData } from "@/lib/queries";
 import type { CustomModels } from "./custom";
 import { type HiddenModels, toggleHidden } from "./hidden";
-import { toggleFavorite } from "./logic";
+import { rowKey, toggleFavorite } from "./logic";
+
+/** Use each model's most recent session once, even across many projects. */
+export function useRecentModels(): ModelRef[] {
+  const sessions = useSnapshotData((s) => s.sessions, []);
+  return useMemo(() => {
+    const latest = new Map<string, ModelRef & { at: number }>();
+    for (const { provider, model, updatedAt, archivedAt } of sessions) {
+      if (!model || archivedAt) continue;
+      const key = rowKey(provider, model);
+      const at = Date.parse(updatedAt);
+      if ((latest.get(key)?.at ?? -Infinity) < at) latest.set(key, { provider, model, at });
+    }
+    return [...latest.values()].sort((a, b) => b.at - a.at);
+  }, [sessions]);
+}
 
 type ModelsSettings = Settings["models"];
 const NONE: ModelsSettings = { favorites: [], hidden: {}, custom: {} };
@@ -64,12 +79,29 @@ export function useHiddenModels(): {
   const toggle = (providerId: string, modelId: string) => {
     const now = current();
     const ids = toggleHidden(now.hidden, providerId, modelId);
+    const hiding = ids.includes(modelId);
     save(
       { ...now, hidden: { ...now.hidden, [providerId]: ids } },
       {
         models: { hidden: { [providerId]: ids } },
       },
     );
+    toast(hiding ? "Model hidden" : "Model shown", {
+      id: `model-visibility-${providerId}-${modelId}`,
+      description: modelId,
+      action: {
+        label: "Undo",
+        onClick: () => {
+          const live = current();
+          if ((live.hidden[providerId]?.includes(modelId) ?? false) !== hiding) return;
+          const restored = toggleHidden(live.hidden, providerId, modelId);
+          save(
+            { ...live, hidden: { ...live.hidden, [providerId]: restored } },
+            { models: { hidden: { [providerId]: restored } } },
+          );
+        },
+      },
+    });
   };
   return { hidden: models.hidden, toggle };
 }

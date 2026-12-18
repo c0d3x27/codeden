@@ -32,7 +32,7 @@ export function AgentPicker({
   disabled?: boolean;
 }) {
   const { providers, provider } = useSessionProvider(action);
-  const custom = Boolean(action.provider || action.model || action.effort);
+  const custom = Boolean(action.provider || action.model || action.effort || action.speed);
   const turnedOff = useSnapshotData(
     (s) => Boolean(action.provider && s.settings.providers.disabled.includes(action.provider)),
     false,
@@ -46,6 +46,7 @@ export function AgentPicker({
             provider: provider.id,
             model: action.model ?? null,
             effort: action.effort ?? null,
+            speed: action.speed ?? null,
           }}
           disabled={disabled}
           onChange={(next) =>
@@ -54,6 +55,7 @@ export function AgentPicker({
               provider: next.provider,
               model: next.model ?? undefined,
               effort: next.effort ?? undefined,
+              speed: next.speed ?? null,
             })
           }
         />
@@ -67,7 +69,13 @@ export function AgentPicker({
           type="button"
           className="ml-auto px-2 text-3xs text-muted-foreground hover:text-foreground"
           onClick={() =>
-            onChange({ ...action, provider: undefined, model: undefined, effort: undefined })
+            onChange({
+              ...action,
+              provider: undefined,
+              model: undefined,
+              effort: undefined,
+              speed: undefined,
+            })
           }
         >
           Use the default agent

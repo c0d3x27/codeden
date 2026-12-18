@@ -78,8 +78,8 @@ export function AdvancedSettings({
               />
             </FactoryRow>
             <SwitchRow
-              label="Require CI"
-              help="Off: a repository without CI can still merge."
+              label="Wait for configured CI"
+              help="CodeDen skips CI automatically when no checks apply. Failed checks always block merging."
               checked={tuning.requireCi}
               onChange={(requireCi) => onTuningChange({ ...tuning, requireCi })}
             />

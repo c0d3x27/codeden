@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { StartSessionRequest, StartSessionResponse } from "./api";
 import { CheckRounds } from "./checks";
-import { AutonomyLevel, Id, ReasoningEffort } from "./common";
+import { AutonomyLevel, Id, ModelSpeed, ReasoningEffort } from "./common";
 import { InboxItemStatus } from "./entities/inbox";
 import { Session } from "./entities/session";
 import { UnpushedWork } from "./execution";
@@ -94,6 +94,8 @@ export const UpdateSessionRequest = z
   .object({
     model: z.string().min(1).nullable().optional(),
     effort: ReasoningEffort.nullable().optional(),
+    /** Explicit speed on a model that offers speed selection. */
+    speed: ModelSpeed.nullable().optional(),
     /**
      * Autonomy level (§11.2), saved on the session and pushed to the live provider session.
      * It applies from the next tool call when the provider reports `liveAutonomy`, otherwise
@@ -119,6 +121,7 @@ export const UpdateSessionRequest = z
     (r) =>
       r.model !== undefined ||
       r.effort !== undefined ||
+      r.speed !== undefined ||
       r.autonomy !== undefined ||
       r.planMode !== undefined ||
       r.untilChecksPass !== undefined ||

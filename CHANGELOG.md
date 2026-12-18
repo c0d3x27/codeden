@@ -6,6 +6,170 @@ All notable changes to CodeDen are documented here. The format follows [Keep a C
 
 The notes for the next release are in [`changes/`](changes/README.md), one file per change. The release moves them into a version section here.
 
+## [0.13.4] - 2026-12-18
+
+### Added
+
+- **An Unrestricted permission level, after Full.** It skips every approval, writes and commands outside the worktree included, for the session and the subagents it runs, with every provider. What every level asks about still asks, as under Full: CodeDen's own home, tokens and credential files, the agent CLIs' logins and the agents' own allow-lists, also through a folder above them such as `~`, and a write, delete or command whose place is only known when it runs. Read-only roles stay read-only, plan mode still plans and questions still reach you. It is only for sessions you start: choosing it in Settings → Autonomy, a project's Permissions or the composer's Permissions picker asks for one confirmation and it shows as a warning wherever it appears; sessions the factory, a PM, the orchestrator or an automation starts run at Full even on an Unrestricted default and can't be raised to it, automations can't ask for it, and no agent can set it. Use it only on a machine or sandbox you can afford to lose.
+
+### Changed
+
+- **Attachments can be up to 100 MB each by default, and up to 500 MB.** The limit was a fixed 20 MB. Set it under Settings, Agent sessions, **Attachment size limit** (`attachments.maxFileMb`). Files and images attached in the composer, by the picker, a paste or a drop, now upload on their own and stream to disk instead of travelling inside the message as base64, so a large file no longer sits in the browser's or the server's memory; a file over the limit is named in an error before anything is sent. The agent still gets the stored file's path and opens it with its own tools: a larger limit lets bigger logs, captures and documents reach those tools, it doesn't give the model a bigger context. JSON requests to the API are now capped at 64 MB.
+- **OpenCode sessions get large attachments by path.** OpenCode puts a file part's whole contents into the model's context and refuses parts over 20 MB, so a file over 64 KB (or an image over 20 MB) is no longer handed over whole: the message names its stored path and size, and the agent opens it with its tools.
+
+### Fixed
+
+- **Failed sessions no longer keep running after they are archived.** A failed turn leaves its agent running, so that the next message reaches it, but archiving a failed or interrupted session left that agent and its CodeDen tool access in place. A factory archives its failed builders and reviewers as it moves on, so agents and their tokens piled up and memory kept growing. Archiving now stops any session that hasn't ended, the factory's **Stop now** stops failed sessions too, and a runner restart no longer resumes an archived session. Archived sessions that earlier versions left running are stopped by the next cleanup sweep (#760).
+
+### Security
+
+- **Node.js 24.5.0 or newer.** CodeDen now needs Node.js 24.5.0 or newer: `codeden` refuses to start on 24.0 to 24.4, and the Node.js row in setup and `codeden doctor` says so. 24.5.0 is the first 24.x whose TLS offers hybrid post-quantum key exchange (`X25519MLKEM768`) by default, so connections to the agents' providers, npm and other services are protected against traffic recorded now and decrypted later. The desktop app is unaffected: it uses the Node.js built into it.
+
+## [0.13.3] - 2026-12-17
+
+### Added
+
+- **Attach photos from a phone's gallery.** On touch screens the composer's attach button, in sessions and in the project manager's and orchestrator's chats, opens a small menu: **Photos** opens the phone's photo picker and **Files** the file chooser as before. With a mouse the button still opens the file dialog straight away.
+- **Create a project folder in CodeDen.** The folder browser can create and select a new folder without opening a terminal or file manager.
+
+### Fixed
+
+- **CodeDen stays responsive while several agents stream long replies.** The server now stores the runner's events that arrive together in one go, joining streamed text for the same message, instead of rewriting a growing message once per streamed chunk. Long replies across several sessions no longer stall the app for seconds.
+- **An event the server fails to store is no longer skipped.** The server used to acknowledge the runner's later events anyway, so the runner dropped the failed one. It now acknowledges nothing after it and reconnects, and the runner sends it again.
+- **The orchestrator and PMs on Cursor can use CodeDen's tools.** They ran in Cursor's read-only `ask` mode, whose instructions tell the model not to call tools that change anything, so it refused `ask_pm`, `message_pm`, `create_project` and the rest and asked you to switch to Agent mode, which these roles can't. They now stay in Cursor's `agent` mode, also when an earlier conversation is resumed. They are still read-only: CodeDen's policy refuses their edits and writing commands as before. Agent sessions at the Read-only level still run in `ask` mode.
+- **Add a project from a phone.** The Add project dialog now fits a phone's screen: the two sources sit side by side as compact choices, the folder browser shows Home and the drives as a row above the list, the path keeps the open folder in view, and the Add project button stays visible above the browser's toolbar. The hint under the list says how to select and open folders by touch.
+- **Archived and finished sessions release their worktrees again.** Since 0.8.0 a release refused any worktree holding a git-ignored file outside a short list of build folders, so a Next.js or TypeScript project's `next-env.d.ts` or `*.tsbuildinfo` kept every worktree forever, retried every five minutes. Build output, dependency folders, tool caches and those generated files no longer count, nor does an ignored file identical to the same file in the project's own checkout, such as an `.env` a setup command copied in. Any other ignored file still keeps the worktree, and the message now names it.
+- **A worktree whose folder is already gone is released.** It used to report "Checkout is missing" on every sweep. CodeDen now drops Git's record of it and saves the branch tip, so the task can still be restored.
+- **Workspace storage counts shared files once.** Files pnpm hard-links into every worktree's `node_modules` were counted again for each worktree, so the total in Storage & runners could be several times the real disk use and hit the storage budget, which refuses new work. Each such file now counts once across the workspaces.
+
+## [0.13.2] - 2026-12-13
+
+### Changed
+
+- **The factory timeline comes first.** The project overview now shows the factory above the Now and Next activity cards.
+
+### Fixed
+
+- **Faster factory merges.** Projects without applicable CI checks can merge as soon as the other checks pass. Busy factories check pull requests in batches, keep independent work moving past conflicts and alert running builders when a merge touches their work.
+
+## [0.13.1] - 2026-12-13
+
+### Added
+
+- **The factory crew has a voice.** Turn on sound in the 3D room to hear quiet typing, footsteps and little reactions from the characters on screen. Select a character to hear its greeting.
+
+### Fixed
+
+- **Factories resume pull requests that stopped because the repository had no CI.** CodeDen rechecks them on the next active cycle, clears the outdated inbox alert and skips CI when no checks apply. All other merge requirements still apply.
+
+## [0.13.0] - 2026-12-13
+
+### Added
+
+- **Test the merged app locally.** Open Test app from the project, pipeline or 3D factory. CodeDen runs a separate checkout of the GitHub default branch, follows merges and restarts the app. It only fast-forwards your original checkout when the tracking branch is clean.
+
+### Changed
+
+- **The scout plans beyond open pull requests.** It can file dependent issues, refill a low backlog after a merge and start independent work in parallel. The factory shows what is holding up progress and flags repeated empty rounds in the inbox.
+- **Choose speed wherever you choose a model.** Use the lightning bolt for faster tiers on supported models, including project and provider defaults, factory agents, automations and reviews. A different model or fallback provider never inherits an unrelated paid tier.
+
+### Fixed
+
+- **Factories can merge on repositories without CI.** CodeDen checks branch rules and workflows when no checks appear, retries delayed checks and puts missing requirements or unavailable status in the inbox. Other merge requirements still apply.
+
+## [0.12.0] - 2026-12-13
+
+### Added
+
+- **App preview on the factory floor.** Watch an agent test your app on the Workshop screen. Click the screen to follow another session, inspect the full image or look back through the project's 24 latest factory browser screenshots.
+- **Optional factory sounds.** Turn on the speaker beside Fit for soft cues when a task changes hands, merges or needs you. Sound starts off and the floor remembers your choice on this device.
+
+### Changed
+
+- **More expressive factory crews.** Agents turn through corners, give each other room, glance at passing teammates and bounce gently when they land. At their desks they pause to read, nod or take a sip between tasks.
+- **More room for the factory.** Floor opens with a compact header and one bottom toolbar for Crew, App preview, PM chat, sounds and Fit. Open the three-dot menu for storeys, full screen and factory controls.
+- **A brighter workshop and lookout.** New windows, strip lights, floor markings and steel frames make each station easier to see. The big screen casts light onto nearby surfaces and agents as the app changes.
+- **Follow work through the factory.** The Board and the project diagram highlight active steps, show which work is waiting and animate issue numbers as tasks change stages. Reduced motion keeps the indicators still.
+
+## [0.11.0] - 2026-12-13
+
+### Added
+
+- Follow the agent in the Browser tab with a moving pointer, click feedback and live action labels. The panel follows the agent across tabs and keeps the pointer out of its screenshots.
+- Choose a speed beside reasoning effort in the session model picker when Codex or Claude Code offers faster responses for that model. Faster speeds may cost more.
+
+### Changed
+
+- **Antigravity CLI replaces Gemini CLI as a coding agent.** Install `agy` 1.5.30 or newer, run `agy login` and choose Antigravity CLI in CodeDen. Update any project defaults that still name `gemini` to `antigravity`. Gemini image generation is unchanged.
+- The project overview and settings now show all four project modes, highlight the current one and explain what it does. Choose a mode to review the change before switching.
+
+### Removed
+
+- **A quieter sidebar.** The green Ready indicator is gone from both sidebar sizes. Connection problems still appear in the footer.
+
+## [0.10.0] - 2026-12-13
+
+### Added
+
+- Reuse private Upstash Boxes for trusted projects. Personal tasks and trusted factory builds use separate pools with fresh checkouts, verified backups and limits.
+- Sign in to Codex on the Box from a task, choose subscription billing, and manage accounts, runner health and recent releases in Storage & runners.
+- Run CodeDen under a service manager with `codeden serve` and check it with `codeden status`.
+
+## [0.9.0] - 2026-12-13
+
+### Added
+
+- **Keep a task when you delete its Upstash Box.** In Settings → Storage & runners, back up an idle task to the server. CodeDen checks a trial restore before deleting the Box. Restore on a fresh Box from Settings or by sending a message.
+- **See cloud usage and capacity limits.** Storage shows server backup size and available provider counters for current Boxes alongside the monthly estimate. If the account is full, CodeDen explains that paused Boxes still count.
+- **Sign in to Codex on a private Upstash Box.** Enable device sign-in in Storage & runners, then follow the terminal instructions for the named Box. CodeDen waits for approval before starting your task. Unattended jobs use delegated provider credentials.
+
+### Changed
+
+- **Run factory audits on the assigned runner.** Remote builds must pass the configured audit on a clean checkout at the pull request revision. The factory accounts for runner credentials and capacity, pauses finished Boxes and can automatically back up and delete clean ones when enabled.
+- **Protect active runners.** CodeDen checks for a competing server using the same home and locks each remote Box connection. Storage keeps observed monthly compute usage across Box deletion and flags incomplete billing data.
+
+## [0.8.0] - 2026-12-13
+
+### Changed
+
+- CodeDen now releases verified clean worktrees after a day of inactivity or 30 minutes after merge, including on existing installations. Pin work, review storage, save changes and restore the exact revision in Settings → Storage & runners.
+- Finish a task without hiding its conversation, start a follow-up from the latest default branch, and run Factory reviews in isolated checkouts.
+- Set disk and runner limits, pause idle sandboxes, and optionally require Docker or experimental Upstash Box execution for every role.
+
+## [0.7.21] - 2026-12-13
+
+### Added
+
+- **Check for CLI updates in Settings → Providers.** CodeDen flags new releases of Claude Code, Codex, OpenCode and Gemini CLI. The model picker links to available updates. Review the installation path and command before updating, then CodeDen verifies the version and refreshes your models. Cursor has a separate **Check and update** action. Turning off updates in General also turns off CLI checks.
+
+### Changed
+
+- **A clearer workspace.** Start a session from the sidebar, pick a task suggestion, switch between comfortable and compact layouts, or focus on the conversation. The Orchestrator groups pending decisions, active work, recent completions and scheduled runs above the chat.
+- **Models and providers.** See recent models with favourites, preview effort levels and undo model visibility changes. Provider status, CLI versions and updates share one list, with newly detected models shown after an update.
+- **Review work at a glance.** Approvals show the exact command and separate one-time approval from session permissions. The Factory board has a collapsible decision queue, roomier cards and a focus view.
+
+## [0.7.20] - 2026-12-12
+
+### Added
+
+- **The browser panel opens when an agent starts using it.** The first time an agent drives a session's browser, for example to try the app it's building, the right panel slides open on the Browser tab so you can watch. It happens once per session: close the panel and it stays closed. The right panel now slides in whenever it opens.
+- **Local dictation on your graphics card.** Local (Whisper) now runs on the graphics card: Metal on Apple silicon, and on Windows and Linux any card with a Vulkan driver (NVIDIA, AMD, Intel). Phrases come back in a fraction of a second instead of seconds. CodeDen checks each model once in a separate process and falls back to the processor when there is no usable card or the card fails. Settings shows where the model runs and how long a phrase takes.
+- **Large v3 Turbo for local dictation.** A much more accurate Whisper model (547 MB, many languages) joins the picker. The model marked recommended is now the most accurate one that is fast enough on your machine, and first-run setup starts with it.
+
+### Changed
+
+- **Local dictation spells your project's words.** Before each phrase, local Whisper is told the project's name, its well-known packages (written as you'd write them, like "TanStack Query" or "Zod"), its scripts, common coding terms, identifiers and file names from the session's recent messages, and the text you've already written. Technical terms come out right far more often.
+
+## [0.7.19] - 2026-12-11
+
+### Added
+
+- **Select inbox items and dismiss them together.** **Select** in the inbox header puts a checkbox on each item, with **Select all** for the view and **Dismiss N** for the ones you picked, with Undo for a few seconds. Unlike **Dismiss N** for the whole view, picked items go even when they're high priority, such as stuck work, escalations or passed limits from a long-running dark factory. Questions, approvals and other items that need an answer can't be picked.
+
+### Fixed
+
+- **CodeDen opens straight away.** The desktop window used to stay hidden while the server started and then show a black screen until the app had loaded. It now opens at once on a loading screen with the CodeDen mark, in your light or dark theme, and the same screen stays until the app appears, in the browser too. The app's code is also cached between starts, so every start after the first loads noticeably faster.
+
 ## [0.7.18] - 2026-12-09
 
 ### Changed

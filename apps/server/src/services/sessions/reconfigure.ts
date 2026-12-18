@@ -1,6 +1,7 @@
 import type { AutonomyLevel, Session, UpdateSessionRequest } from "@codeden/contracts";
 import { type RunnerPort, runnerErrorCode } from "../runner-port";
 import { withLoopSetting } from "./checks";
+import { allowedLevel } from "./permissions";
 import type { SessionRepo, StoredStartMeta } from "./repo";
 
 /**
@@ -10,6 +11,7 @@ import type { SessionRepo, StoredStartMeta } from "./repo";
 export type PendingConfig = {
   model?: string | null;
   effort?: Session["effort"];
+  speed?: Session["speed"];
   autonomy?: AutonomyLevel;
   planMode?: boolean;
 };
@@ -58,10 +60,12 @@ export async function updateSession(
   const change: PendingConfig = {};
   if (req.model !== undefined) change.model = req.model;
   if (req.effort !== undefined) change.effort = req.effort;
+  if (req.speed !== undefined) change.speed = req.speed;
   const session = repo.update(id, (s) => ({
     ...s,
     ...(change.model !== undefined ? { model: change.model } : {}),
     ...(change.effort !== undefined ? { effort: change.effort } : {}),
+    ...(change.speed !== undefined ? { speed: change.speed } : {}),
     ...(req.autonomy !== undefined ? { autonomy: req.autonomy } : {}),
     ...(req.planMode !== undefined ? { planMode: req.planMode } : {}),
     // The loop setting only: the frozen commands never change (§9 Project checks).
@@ -72,7 +76,7 @@ export async function updateSession(
   }));
   if (Object.keys(change).length > 0) setPending(repo, id, change);
   const live: LiveConfig = {};
-  if (req.autonomy !== undefined) live.autonomy = session.autonomy;
+  if (req.autonomy !== undefined) live.autonomy = allowedLevel(session.autonomy, session);
   if (req.planMode !== undefined) live.planMode = session.planMode ?? false;
   if (Object.keys(live).length > 0) await applyLive(repo, runner, session.id, live);
   return session;
@@ -111,8 +115,15 @@ export async function applyPendingConfig(
       const { pendingConfig: _done, ...rest } = (m ?? fallbackMeta()) as MetaWithPending;
       return rest;
     });
+  // A level stored before #695 could be Unrestricted where it no longer may be.
+  const autonomy = pending.autonomy && allowedLevel(pending.autonomy, session);
   try {
-    await runner.request({ name: "session.configure", sessionId: session.id, ...pending });
+    await runner.request({
+      name: "session.configure",
+      sessionId: session.id,
+      ...pending,
+      ...(autonomy ? { autonomy } : {}),
+    });
     clear();
     return undefined;
   } catch (error) {

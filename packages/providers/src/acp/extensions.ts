@@ -110,6 +110,10 @@ export interface AcpAgentSpec {
   authGuard?: (exe: ResolvedCommand) => Promise<string | undefined>;
   /** Its mode ids: full tools, planning, and read-only (when it has them). */
   modes: { agent: string; plan?: string; readOnly?: string };
+  /** Refuse to start in an unrecognised mode that could auto-approve edits. */
+  requireMode?: boolean;
+  /** The select option for the model's reasoning effort, when supported. */
+  effortOption?: string;
   extensions?: AcpExtensions;
   /**
    * The warning for the agent's own allow-list in the worktree, if it has one with rules: what

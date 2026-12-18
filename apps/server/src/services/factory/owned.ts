@@ -5,6 +5,7 @@ import type { FactoryPr } from "./github-port";
 import { restoreInherited } from "./inherited-ci";
 import { overBudgetNote, overItemBudget } from "./item-budget";
 import { prDecidedOutside } from "./merge";
+import { changedPaths } from "./policy";
 import {
   advanceConflicting,
   baseBranchOf,
@@ -58,6 +59,7 @@ export async function advanceOwned(
   project: Project,
   loop: FactoryLoop,
   item: FactoryItem,
+  affected = false,
 ): Promise<FactoryLoop> {
   if (!item.pr) {
     const original = rebuildOriginal(item);
@@ -78,7 +80,7 @@ export async function advanceOwned(
   }
   // A failure outside its code goes back to verification by itself (`recover.ts`).
   if (recoverable(item)) return loop;
-  if (!adopted && !due(ctx, item)) return loop;
+  if (!adopted && !affected && !due(ctx, item)) return loop;
   let pr: FactoryPr;
   try {
     pr = await ctx.github.prDetails(project.id, item.pr.number);
@@ -86,7 +88,7 @@ export async function advanceOwned(
     note(ctx, item, `Could not read the PR: ${errorMessage(error)}`);
     return loop;
   }
-  ctx.prFiles.set(project.id, pr.ref.number, pr.files);
+  ctx.prFiles.set(project.id, pr.ref.number, changedPaths(pr));
   const at = ctx.now().toISOString();
   const current = ctx.store.updateItem(item.id, (i) => ({
     ...i,

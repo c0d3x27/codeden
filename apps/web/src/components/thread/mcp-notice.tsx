@@ -45,61 +45,71 @@ export const McpNotice = memo(function McpNotice({ session }: { session: Session
   const providerName = provider?.displayName ?? "the agent";
   const count = problems.length;
   return (
-    <div
-      role="status"
-      className="flex items-start gap-2 border-b border-status-waiting/30 bg-status-waiting/[0.06] px-4 py-2 text-2xs text-status-waiting"
-      data-testid="mcp-notice"
+    <details
+      key={String(ownTools)}
+      open={ownTools}
+      className="max-h-[30dvh] shrink-0 overflow-y-auto border-b bg-muted/25 text-xs"
     >
-      <PlugZap className="mt-px size-3.5 shrink-0" />
-      <div className="min-w-0 flex-1 space-y-0.5">
-        <p className="text-foreground/90">
-          {count === 1 ? "An MCP server isn't" : `${count} MCP servers aren't`} available to the
-          agent, so it can't use {count === 1 ? "its" : "their"} tools:{" "}
-          {problems.map((s, i) => (
-            <span key={s.name}>
-              {i > 0 && ", "}
-              <ServerName server={s} />
-            </span>
-          ))}
-          .
-        </p>
-        <p className="text-muted-foreground">
-          {failed && (
-            <>
-              Check {count === 1 ? "it" : "them"} in{" "}
-              <Link
-                to="/agents"
-                search={{ tab: "mcp", project: session.projectId ?? "global" }}
-                className="underline underline-offset-2 hover:text-foreground"
-              >
-                Agents › MCP servers
-              </Link>
-              {signIn ? ". " : " (hover a server for its error)."}
-            </>
-          )}
-          {signIn && <>Sign in through {providerName}'s own login for that server.</>}
-          {ownTools && (
-            <>
-              {" "}
-              Without CodeDen's own server (codeden) the agent can't ask you questions or report
-              back here; fork the session to carry on with a fresh agent.
-            </>
-          )}
-        </p>
-      </div>
-      <button
-        type="button"
-        onClick={() => dismissMcpProblems(session, problems)}
-        className="-m-1 rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-        aria-label="Dismiss"
-        title={
-          ownTools && count === 1
-            ? "Hide for this session"
-            : "Hide for these servers in this project"
-        }
+      <summary className="cursor-pointer px-4 py-1.5 text-muted-foreground hover:text-foreground pointer-coarse:py-3">
+        {count} MCP server{count === 1 ? "" : "s"} unavailable
+        {ownTools ? " · including CodeDen" : ""}
+      </summary>
+      <div
+        role="status"
+        className="flex items-start gap-2 border-b border-status-waiting/30 bg-status-waiting/[0.06] px-4 py-2 text-2xs text-status-waiting"
+        data-testid="mcp-notice"
       >
-        <X className="size-3.5" />
-      </button>
-    </div>
+        <PlugZap className="mt-px size-3.5 shrink-0" />
+        <div className="min-w-0 flex-1 space-y-0.5">
+          <p className="text-foreground/90">
+            {count === 1 ? "An MCP server isn't" : `${count} MCP servers aren't`} available to the
+            agent, so it can't use {count === 1 ? "its" : "their"} tools:{" "}
+            {problems.map((s, i) => (
+              <span key={s.name}>
+                {i > 0 && ", "}
+                <ServerName server={s} />
+              </span>
+            ))}
+            .
+          </p>
+          <p className="text-muted-foreground">
+            {failed && (
+              <>
+                Check {count === 1 ? "it" : "them"} in{" "}
+                <Link
+                  to="/agents"
+                  search={{ tab: "mcp", project: session.projectId ?? "global" }}
+                  className="underline underline-offset-2 hover:text-foreground"
+                >
+                  Agents › MCP servers
+                </Link>
+                {signIn ? ". " : " (hover a server for its error)."}
+              </>
+            )}
+            {signIn && <>Sign in through {providerName}'s own login for that server.</>}
+            {ownTools && (
+              <>
+                {" "}
+                Without CodeDen's own server (codeden) the agent can't ask you questions or report
+                back here; fork the session to carry on with a fresh agent.
+              </>
+            )}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => dismissMcpProblems(session, problems)}
+          className="-m-1 rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+          aria-label="Dismiss"
+          title={
+            ownTools && count === 1
+              ? "Hide for this session"
+              : "Hide for these servers in this project"
+          }
+        >
+          <X className="size-3.5" />
+        </button>
+      </div>
+    </details>
   );
 });

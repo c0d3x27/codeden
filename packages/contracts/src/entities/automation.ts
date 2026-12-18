@@ -3,6 +3,7 @@ import {
   AutonomyLevel,
   ErrorInfo,
   Id,
+  ModelSpeed,
   ProviderId,
   QuietHours,
   ReasoningEffort,
@@ -50,6 +51,19 @@ export const AutomationTrigger = z.discriminatedUnion("type", [
 export type AutomationTrigger = z.infer<typeof AutomationTrigger>;
 
 /**
+ * A permission level an automation's sessions may run at (§10, §11.2): any but Unrestricted,
+ * which only a person picks, for a session they start themselves (#695). An automation file, the
+ * API or a PM that asks for it is refused with this message.
+ */
+export const AutomationLevel = AutonomyLevel.exclude(["unrestricted"], {
+  error: (issue) =>
+    issue.input === "unrestricted"
+      ? "Automations can't run Unrestricted: use full or lower. Only a person picks Unrestricted, for a session they start themselves."
+      : undefined,
+});
+export type AutomationLevel = z.infer<typeof AutomationLevel>;
+
+/**
  * How the PM's issue triage applies a decision (§10): labels per decision, whether to comment
  * and close, and whether a `ready` issue may start a session without asking (assisted mode and
  * above only; otherwise the user gets a "Should I take this on?" inbox decision).
@@ -73,7 +87,7 @@ export const TriagePolicy = z.object({
   /** Provider, model and autonomy for sessions started from triage. */
   provider: ProviderId.optional(),
   model: z.string().optional(),
-  autonomy: AutonomyLevel.optional(),
+  autonomy: AutomationLevel.optional(),
 });
 export type TriagePolicy = z.infer<typeof TriagePolicy>;
 
@@ -87,7 +101,9 @@ export const AutomationAction = z.discriminatedUnion("type", [
     provider: ProviderId.optional(),
     model: z.string().optional(),
     effort: ReasoningEffort.optional(),
-    autonomy: AutonomyLevel.optional(),
+    /** Optional speed on the selected provider and model. */
+    speed: ModelSpeed.nullable().optional(),
+    autonomy: AutomationLevel.optional(),
   }),
   z.object({
     type: z.literal("message_pm"),
@@ -130,7 +146,7 @@ export type AutomationCreator = z.infer<typeof AutomationCreator>;
  * definition asked for when they switched it on, or `default` when it named none (the
  * project's default level).
  */
-export const ApprovedAutonomy = z.union([AutonomyLevel, z.literal("default")]);
+export const ApprovedAutonomy = z.union([AutomationLevel, z.literal("default")]);
 export type ApprovedAutonomy = z.infer<typeof ApprovedAutonomy>;
 
 /** An automation: trigger + action + target + guards. Off by default. */
@@ -179,7 +195,7 @@ export const AutomationTemplateFrontmatter = z.object({
   trigger: AutomationTrigger,
   provider: ProviderId.optional(),
   model: z.string().optional(),
-  autonomy: AutonomyLevel.optional(),
+  autonomy: AutomationLevel.optional(),
   guards: AutomationGuards.partial().optional(),
 });
 export type AutomationTemplateFrontmatter = z.infer<typeof AutomationTemplateFrontmatter>;

@@ -125,12 +125,34 @@ export function readPrInfo(client: GithubClient, repo: GitHubRepo, number: numbe
  * moves or it is retargeted. The few most recent PRs are kept.
  */
 export class PrFilesCache {
+  private readonly summaries = new Map<string, GithubPrFile[]>();
   private readonly entries = new Map<string, Promise<PrFileList>>();
 
   constructor(
     private readonly client: GithubClient,
     private readonly max = 8,
   ) {}
+
+  /** A busy factory can track many more heads than fit in the patch cache.
+   * Retain just the paths and counts for ordinary PRs, with the same key. */
+  async metadata(
+    repo: GitHubRepo,
+    number: number,
+    at: { headSha: string | null; baseBranch: string },
+  ) {
+    const key = `${repo.owner}/${repo.repo}#${number}@${at.headSha}:${at.baseBranch}`;
+    const hit = this.summaries.get(key);
+    if (hit) return hit;
+    const files = (await this.get(repo, number, at)).map(withoutPatch);
+    if (at.headSha && files.length <= 300) {
+      this.summaries.set(key, files);
+      if (this.summaries.size > 256) {
+        const oldest = this.summaries.keys().next().value;
+        if (oldest !== undefined) this.summaries.delete(oldest);
+      }
+    }
+    return files;
+  }
 
   /** The files of PR `number` at `headSha`; read fresh (and not kept) without a head SHA. */
   get(

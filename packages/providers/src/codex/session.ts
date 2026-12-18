@@ -151,12 +151,20 @@ export class CodexSession implements ProviderSession {
         this.nextTurn.effort !== undefined ? (this.nextTurn.effort ?? undefined) : this.opts.effort,
         inUse ? this.config.modelEfforts?.(inUse) : undefined,
       );
+      const speed = this.nextTurn.speed === undefined ? this.opts.speed : this.nextTurn.speed;
       const clientUserMessageId = this.mapper.clientMessageId(input);
       const params: TurnStartParams = {
         threadId: this.threadId(),
         input: toCodexInput(input),
         ...(clientUserMessageId ? { clientUserMessageId } : {}),
         ...(effort ? { effort } : {}),
+        // Override only this turn so clearing the selection restores the thread's own setting.
+        ...(speed
+          ? {
+              serviceTierForTurn:
+                speed === "fast" ? "priority" : speed === "standard" ? "default" : speed,
+            }
+          : {}),
         ...(model !== undefined ? { model } : {}),
         // Every turn: Codex may have opened the thread with another sandbox than asked (#654).
         ...this.policyOverride(),

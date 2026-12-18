@@ -182,6 +182,9 @@ export class TerminalHost {
   }
 
   /** Close terminals whose cwd is inside `dir` (before removing a worktree). */
+  hasUnder(dir: string) {
+    return [...this.terminals.values()].some((t) => isInside(dir, t.cwd));
+  }
   async closeUnder(dir: string): Promise<void> {
     const ids = [...this.terminals.entries()]
       .filter(([, t]) => isInside(dir, t.cwd))

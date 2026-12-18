@@ -4,6 +4,7 @@ import type { RunnerCommandOf, RunnerCommandResult } from "@codeden/contracts";
 import { CommandError } from "../errors";
 import { git, gitText } from "../git/exec";
 import { isInside } from "../util/paths";
+import { checkExpected } from "./recovery";
 import { discardFolder, isManagedWorktreePath } from "./trash";
 
 /**
@@ -91,6 +92,13 @@ export async function assertRemovable(
   const info = await worktreeState(cmd.repoPath, path);
   const leftAlone = (why: string) =>
     new CommandError("not_a_worktree", `${path} ${why}, so it was left alone`);
+  // A folder gone since inspection holds nothing to protect; only its record is dropped.
+  if (
+    cmd.expected &&
+    (!isManagedWorktreePath(home, path) ||
+      (info.state !== "registered" && info.state !== "missing"))
+  )
+    throw leftAlone("changed since inspection");
   if (info.state === "missing") return info;
   if (info.containsOther) throw leftAlone("contains the repository or another worktree");
   if (info.state === "foreign") throw leftAlone("is not a worktree of this repository");
@@ -104,6 +112,10 @@ export async function assertRemovable(
       `${path} is locked; unlock it or remove it with force`,
     );
   }
+  if (cmd.expected) {
+    await checkExpected(path, cmd.expected);
+    return info;
+  }
   if (await isDirty(path)) {
     throw new CommandError(
       "worktree_dirty",
@@ -113,16 +125,18 @@ export async function assertRemovable(
   return info;
 }
 
-/** Drop git's records of worktrees whose folders are gone. */
-export async function pruneWorktrees(repo: string): Promise<void> {
-  await git(repo, ["worktree", "prune"]).catch(() => undefined);
+/** Drop only the registration of the directory we just removed. Never prune another checkout. */
+export async function forgetWorktree(repo: string, path: string): Promise<void> {
+  const info = await worktreeState(repo, path);
+  if (info.registered && info.state === "missing" && !info.locked)
+    await git(repo, ["worktree", "remove", "--", path]);
 }
 
 /**
  * `workspace.remove`: delete a session worktree and git's record of it. Idempotent: a missing
  * path, or a half-deleted orphan inside `<home>/wt`, ends removed too. The folder goes to the
  * trash or is deleted in place, never through a link (`discardFolder`), then
- * `git worktree prune` drops the record. The branch stays unless `deleteBranch` names it.
+ * Git drops this registration. The branch stays unless `deleteBranch` names it.
  */
 export async function removeWorkspace(
   cmd: RunnerCommandOf<"workspace.remove">,
@@ -141,7 +155,7 @@ export async function removeWorkspace(
   } finally {
     // Also after a failure: if an in-place delete got past `.git`, the record is stale and the
     // leftover folder is an orphan the next attempt deletes.
-    await pruneWorktrees(cmd.repoPath);
+    await forgetWorktree(cmd.repoPath, path);
   }
   if (cmd.deleteBranch) {
     await git(cmd.repoPath, ["branch", "-D", cmd.deleteBranch]).catch(() => undefined);

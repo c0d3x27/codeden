@@ -320,6 +320,12 @@ export type ScoutFinding = z.infer<typeof ScoutFinding>;
 
 /** `factory_file_issue`: the scout files one piece of work as a GitHub issue. */
 export const FactoryFileIssueRequest = z.object({
+  /** Already tracked issues that must land before this one starts. */
+  dependsOn: z
+    .array(z.int().positive())
+    .max(12)
+    .optional()
+    .describe("Issue numbers in this factory that must merge first. Omit for independent work."),
   title: z.string().trim().min(3).max(200),
   summary: z
     .string()
@@ -398,6 +404,8 @@ export type ScoutRound = z.infer<typeof ScoutRound>;
 
 /** The scout of a dark factory: its long-lived sessions and the round in progress. */
 export const ScoutState = z.object({
+  /** Consecutive completed rounds without an issue, for backoff and the dashboard. */
+  emptyRounds: z.int().nonnegative().optional(),
   sessionId: Id.nullable().default(null),
   /** One long-lived area reviewer session per area, reused round after round. */
   lensSessions: z.partialRecord(DiscoveryArea, Id).default({}),

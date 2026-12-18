@@ -32,7 +32,7 @@ async function projectId(page: Page): Promise<string> {
 
 const composer = (page: Page) => page.getByLabel("Message", { exact: true });
 const tray = (page: Page) => page.getByRole("region", { name: "Queued messages" });
-const approve = (page: Page) => page.getByRole("button", { name: "Approve", exact: true });
+const approve = (page: Page) => page.getByRole("button", { name: "Approve once", exact: true });
 
 async function type(page: Page, text: string) {
   await composer(page).fill(text);
@@ -41,8 +41,11 @@ async function type(page: Page, text: string) {
 
 /** Wait until no turn runs, approving anything the Fake provider asks along the way. */
 async function settle(page: Page) {
+  await expect(composer(page)).toBeVisible();
   await expect(async () => {
     if (await approve(page).isVisible()) await approve(page).click();
+    // A role may briefly have no Stop button between the status digest and a queued turn.
+    await expect(tray(page)).toHaveCount(0, { timeout: 1000 });
     await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0, { timeout: 1000 });
   }).toPass({ timeout: 30_000 });
 }
@@ -57,7 +60,6 @@ async function trayInRoleChat(page: Page, url: string, label: string) {
   await expect(tray(page)).toContainText(`${label}: and after that`);
   await expect(tray(page).getByText("Next")).toBeVisible();
   await settle(page);
-  await expect(tray(page)).toHaveCount(0, { timeout: 30_000 });
 }
 
 test.beforeEach(async ({ page }) => {

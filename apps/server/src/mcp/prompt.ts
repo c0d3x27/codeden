@@ -1,5 +1,6 @@
 import type { Project, Session } from "@codeden/contracts";
 import { CODEDEN_HOME_RULE, rolePrompt } from "../services/orchestration/prompts";
+import { allowedLevel } from "../services/sessions/permissions";
 
 /** Name of CodeDen's MCP server inside agent sessions (tools appear as `codeden` tools). */
 export const MCP_SERVER_NAME = "codeden";
@@ -44,7 +45,7 @@ function workspaceLine(session: PromptSession): string {
  */
 function permissionLine(session: PromptSession): string {
   const where = session.worktreePath ? "your worktree" : "your working directory";
-  switch (session.autonomy) {
+  switch (allowedLevel(session.autonomy, session)) {
     case "read_only":
       return "- Your permission level is Read-only: you can read and run the project's checks, but not edit files, commit or push. Report what you found instead of asking to change things.";
     case "supervised":
@@ -53,6 +54,8 @@ function permissionLine(session: PromptSession): string {
       return `- Your permission level is Auto: edits and commands inside ${where} are pre-approved, so go ahead. Risky actions ask the user for approval automatically, so you don't need to ask first.`;
     case "full":
       return `- Your permission level is Full: edits and commands inside ${where} are pre-approved, so go ahead. Anything outside it is refused or goes to the user for approval automatically, so you don't need to ask first.`;
+    case "unrestricted":
+      return "- Your permission level is Unrestricted: edits and commands are pre-approved inside and outside your worktree, so go ahead and keep to what your brief asks. CodeDen's own home and the agent CLIs' logins still go to the user for approval automatically.";
   }
 }
 

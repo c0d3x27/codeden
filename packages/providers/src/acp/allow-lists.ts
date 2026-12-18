@@ -3,7 +3,7 @@ import { parseJsonc } from "../util/jsonc";
 
 /**
  * Helpers for the warning an ACP session gives when its worktree holds the agent's own
- * allow-list (§11.2, `AcpAgentSpec.allowListNotice`). Cursor and Gemini CLI run what those rules
+ * allow-list (§11.2, `AcpAgentSpec.allowListNotice`). Cursor and Antigravity CLI run what those rules
  * list without asking, so CodeDen never sees the call; a rule may have come in with a merged
  * change.
  */

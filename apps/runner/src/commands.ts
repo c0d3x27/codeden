@@ -1,3 +1,5 @@
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
 import type {
   McpLinkResponse,
   RunnerBackendId,
@@ -22,10 +24,12 @@ import { listPorts } from "./ports";
 import type { ProcessSupervisor } from "./process/supervisor";
 import type { TerminalHost } from "./pty/terminal-host";
 import type { SessionHost } from "./session-host";
+import { isInside } from "./util/paths";
 import type { CheckRunner } from "./workspace/checks";
 import type { DockerCli } from "./workspace/compose";
 import type { WorkspaceFsHost } from "./workspace/fs";
 import { removeWithLeftovers, stopWithLeftovers } from "./workspace/leftover-processes";
+import { inspectWorkspace } from "./workspace/recovery";
 import { prepareWorkspace } from "./workspace/worktree";
 
 /** Everything command handlers need; owned by `startRunner`. */
@@ -131,6 +135,7 @@ export async function executeCommand(core: RunnerCore, command: RunnerCommand): 
         prompt: command.prompt,
         system: command.system,
         model,
+        speed: command.speed,
         timeoutMs: command.timeoutMs,
       });
       return { text, model };
@@ -178,7 +183,35 @@ export async function executeCommand(core: RunnerCore, command: RunnerCommand): 
         supervisor: core.supervisor,
         emit: core.emit,
       });
+    case "workspace.role": {
+      const cwd = join(core.home, "orchestrator");
+      await mkdir(cwd, { recursive: true });
+      return { cwd };
+    }
+    case "workspace.busy":
+      return {
+        busy:
+          host
+            .list()
+            .some((s) => s.state === "running" && command.sessionIds.includes(s.sessionId)) ||
+          core.supervisor.list().some((p) => isInside(command.path, p.cwd)) ||
+          terminals.hasUnder(command.path) ||
+          command.sessionIds.some((id) => core.browser.has?.(id)),
+      };
+    case "workspace.inspect":
+      return inspectWorkspace(command, core.home);
     case "workspace.remove":
+      if (
+        command.expected &&
+        (host.list().some((s) => s.state === "running" && command.users?.includes(s.sessionId)) ||
+          terminals.hasUnder(command.path) ||
+          command.users?.some((id) => core.browser.has?.(id)) ||
+          core.supervisor.list().some((p) => isInside(command.path, p.cwd)))
+      )
+        throw new CommandError(
+          "worktree_in_use",
+          "Terminal, browser or process still using this workspace",
+        );
       return removeWithLeftovers(command, {
         home: core.home,
         supervisor: core.supervisor,

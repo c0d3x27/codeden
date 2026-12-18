@@ -1,6 +1,6 @@
 import type { Session, UserInputInit } from "@codeden/contracts";
 import { useMutation } from "@tanstack/react-query";
-import { ArrowUp } from "lucide-react";
+import { ArrowUp, Bot } from "lucide-react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { toInputAttachments } from "@/components/composer/attachments";
@@ -17,7 +17,7 @@ import { useClient } from "@/lib/api";
 import type { OrchestrationRole } from "@/lib/api/feature-apis";
 import { useProject, useSnapshotData } from "@/lib/queries";
 import { getDraft, useComposerStore } from "@/stores/composer";
-import { ReadOnlyBadge, RoleBadge } from "./role-badge";
+import { ReadOnlyBadge } from "./role-badge";
 
 /** Composer draft key while the role session does not exist yet. */
 export const roleDraftKey = (role: OrchestrationRole, projectId: string | null) =>
@@ -114,22 +114,25 @@ export function RoleChat({
   kind: role,
   projectId,
   empty,
+  overview,
 }: {
   /** Which role chat: the orchestrator or a project's PM. */
   kind: OrchestrationRole;
   projectId: string | null;
   /** Empty-state content; gets the composer draft key suggestions should write to. */
   empty: (draftKey: string) => ReactNode;
+  overview?: ReactNode;
 }) {
   const session = useRoleSession(role, projectId);
   const project = useProject(projectId);
-  if (session) return <ThreadView sessionId={session.id} empty={empty(session.id)} />;
+  if (session)
+    return <ThreadView overview={overview} sessionId={session.id} empty={empty(session.id)} />;
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="role-chat-start">
-      <header className="flex h-12 shrink-0 items-center gap-2.5 border-b border-border px-4">
+      <header className="flex h-[var(--page-bar)] shrink-0 items-center gap-2.5 border-b border-border px-4">
         <MobileNavButton />
-        <RoleBadge role={role} />
-        <h1 className="truncate text-[14px] font-medium">
+        <Bot data-role={role} aria-hidden className="size-4 shrink-0 text-primary" />
+        <h1 className="truncate text-base font-semibold tracking-tight">
           {role === "orchestrator"
             ? "Orchestrator"
             : `${project?.name ?? "Project"} · Project manager`}
@@ -137,6 +140,7 @@ export function RoleChat({
         <span className="text-2xs text-muted-foreground">Not started</span>
         <ReadOnlyBadge className="ml-auto" />
       </header>
+      {overview}
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         {empty(roleDraftKey(role, projectId))}
       </div>

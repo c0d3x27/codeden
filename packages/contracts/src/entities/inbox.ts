@@ -129,6 +129,26 @@ export function inboxWaitsOnYou(item: Pick<InboxItem, "kind" | "priority" | "not
   return item.priority === "high" && INBOX_ACT_NOTIFY.includes(item.notify);
 }
 
+/** The item asks for an answer or a decision (`INBOX_ANSWER_KINDS`): work waits on it. */
+export function inboxNeedsAnswer(item: Pick<InboxItem, "kind">): boolean {
+  return ANSWER_KINDS.has(item.kind);
+}
+
+/**
+ * Whether a bulk dismiss closes the open `item` (§11.1). Never one that needs an answer
+ * (`inboxNeedsAnswer`): an agent, a session or the factory waits on it. Notices always. The other
+ * items that wait on you (`inboxWaitsOnYou`: stuck work, an escalated pull request, a passed
+ * limit…) only when you picked them one by one (`picked`, #733), such as a long-running dark
+ * factory's pile of them.
+ */
+export function inboxBulkDismissable(
+  item: Pick<InboxItem, "kind" | "priority" | "notify">,
+  picked: boolean,
+): boolean {
+  if (inboxNeedsAnswer(item)) return false;
+  return picked || !inboxWaitsOnYou(item);
+}
+
 /**
  * The resolution of an item CodeDen closed by itself, never a person: a `run_failed` item the
  * factory handles (`factory`: it restarts the work, on another provider when this one can't
@@ -157,5 +177,7 @@ export function inboxRestorable(
     return false;
   }
   if (r.by === "pm") return true;
-  return item.status === "dismissed" && r.bulk === true && !inboxWaitsOnYou(item);
+  return (
+    item.status === "dismissed" && r.bulk === true && inboxBulkDismissable(item, r.picked === true)
+  );
 }

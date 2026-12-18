@@ -31,7 +31,7 @@ function recovering(
   ctx: FactoryContext,
   projectId: string,
 ): { counted: FactoryItem[]; waits: ProviderWait[] } {
-  const available = ctx.sessions.providers();
+  const available = ctx.sessions.providers(projectId);
   const counted: FactoryItem[] = [];
   const waits: ProviderWait[] = [];
   for (const item of ctx.store.items(projectId, ["failed"])) {

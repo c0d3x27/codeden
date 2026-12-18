@@ -34,6 +34,7 @@ export function useGlobalShortcuts() {
       settings: () => void navigate({ to: "/settings/$section", params: { section: "general" } }),
       orchestrator: () => void navigate({ to: "/" }),
       inbox: () => void navigate({ to: "/inbox" }),
+      focusMode: () => useLayoutStore.getState().toggleFocus(),
       sidebar: () => useLayoutStore.getState().toggleSidebar(),
       rightPanel: () => useLayoutStore.getState().toggleRight(),
       terminal: () => useLayoutStore.getState().toggleDrawer(),

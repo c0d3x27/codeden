@@ -54,7 +54,12 @@ const isPersisted = (record: ConflictRecord) => !record.id.startsWith(LOCAL_CONF
  * empty or its typed work key changed (`startBlocked`). Sending again checks the new draft; the
  * server closes the conflict it replaces (`replacesConflict`).
  */
-export function useStartDraft(projectId: string, resolved: ResolvedDraft, workKey: string) {
+export function useStartDraft(
+  projectId: string,
+  resolved: ResolvedDraft,
+  workKey: string,
+  useSubscription = false,
+) {
   const client = useClient();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -81,14 +86,17 @@ export function useStartDraft(projectId: string, resolved: ResolvedDraft, workKe
   const currentRequest = (): StartSessionRequestInit => {
     const now = getDraft(useComposerStore.getState(), draftKey);
     if (!canSendDraft(now)) throw new Error("Write the task in the composer first");
-    return buildStartRequest(projectId, draftInput(now), resolved, workKey);
+    return { ...buildStartRequest(projectId, draftInput(now), resolved, workKey), useSubscription };
   };
 
   const start = useMutation({
     mutationFn: async (input: UserInputInit) => {
       // Sent again while the card is up: the server closes the conflict this replaces.
       const replaced = conflict && isPersisted(conflict.record) ? conflict.record.id : undefined;
-      const request = buildStartRequest(projectId, input, resolved, workKey);
+      const request = {
+        ...buildStartRequest(projectId, input, resolved, workKey),
+        useSubscription,
+      };
       const result = await client.startSession(
         replaced ? { ...request, replacesConflict: replaced } : request,
       );

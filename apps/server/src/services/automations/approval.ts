@@ -1,5 +1,10 @@
 import { isDeepStrictEqual } from "node:util";
-import type { ApprovedAutonomy, Automation, AutonomyLevel } from "@codeden/contracts";
+import type {
+  ApprovedAutonomy,
+  Automation,
+  AutomationLevel,
+  AutonomyLevel,
+} from "@codeden/contracts";
 
 /** The fields that decide what an automation does, when and how often. */
 export const BEHAVIOUR_FIELDS = ["trigger", "action", "guards"] as const;
@@ -17,10 +22,16 @@ export function changesBehaviour(
   return BEHAVIOUR_FIELDS.some((key) => !isDeepStrictEqual(before[key], after[key]));
 }
 
-const RANK: Record<AutonomyLevel, number> = { read_only: 0, supervised: 1, auto: 2, full: 3 };
+const RANK: Record<AutonomyLevel, number> = {
+  read_only: 0,
+  supervised: 1,
+  auto: 2,
+  full: 3,
+  unrestricted: 4,
+};
 
 /** The permission level an automation's sessions ask for (undefined: the project's default). */
-export function askedAutonomy(a: Pick<Automation, "action">): AutonomyLevel | undefined {
+export function askedAutonomy(a: Pick<Automation, "action">): AutomationLevel | undefined {
   if (a.action.type === "start_session") return a.action.autonomy;
   if (a.action.type === "triage") return a.action.policy?.autonomy;
   return undefined;
@@ -48,8 +59,10 @@ export interface RunApproval {
  * default. Without a recorded approval, an automation that is on runs as defined (it was
  * switched on before approvals were recorded, and any change to what it does since switches it
  * off) and one that is off gets no more than the project's default, like any session a PM starts.
+ * Never Unrestricted (#695); on an Unrestricted default, the session the automation starts gets
+ * Full (`allowedLevel`).
  */
-export function runAutonomy(a: Automation, run: RunApproval): AutonomyLevel | undefined {
+export function runAutonomy(a: Automation, run: RunApproval): AutomationLevel | undefined {
   const asked = askedAutonomy(a);
   if (run.byPerson) return asked;
   const ceiling = a.approvedAutonomy ?? (run.on ? undefined : "default");

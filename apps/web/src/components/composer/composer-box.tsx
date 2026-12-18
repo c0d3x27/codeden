@@ -1,5 +1,5 @@
 import { DEFAULT_ATTACHMENT_LIMIT_MB, type Session, type UserInputInit } from "@codeden/contracts";
-import { Paperclip } from "lucide-react";
+import { FileIcon, ImageIcon, Paperclip } from "lucide-react";
 import {
   type ClipboardEvent,
   type DragEvent,
@@ -12,11 +12,18 @@ import {
 } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useClient } from "@/lib/api";
 import { useSnapshotData } from "@/lib/queries";
 import { useComposerBounds } from "@/lib/toast-placement";
 import { cn } from "@/lib/utils";
+import { useViewport } from "@/lib/viewport";
 import type { SpeechToText } from "@/lib/voice/engines";
 import { type Draft, getDraft, useComposerStore } from "@/stores/composer";
 import { AttachmentStrip, filesToAttachments, toInputAttachments } from "./attachments";
@@ -63,6 +70,7 @@ export function ComposerBox({
   options,
   actions,
   children,
+  dictationTarget,
   dictationEngine,
 }: {
   draftKey: string;
@@ -86,6 +94,8 @@ export function ComposerBox({
   actions?: ReactNode;
   /** The send control, after the dictation button. */
   children: ReactNode;
+  /** The session or project the box writes to, whose words dictation is told about. */
+  dictationTarget?: { sessionId?: string; projectId?: string };
   /** Overrides the dictation engine from Settings (tests). */
   dictationEngine?: SpeechToText;
 }) {
@@ -102,11 +112,14 @@ export function ComposerBox({
     baseText: draft.text,
     onText: (t) => setText(draftKey, t),
     language: dictationLanguage,
+    target: dictationTarget,
     engine: dictationEngine,
   });
   const ownRef = useRef<HTMLTextAreaElement>(null);
   const ref = textareaRef ?? ownRef;
   const fileInput = useRef<HTMLInputElement>(null);
+  const photoInput = useRef<HTMLInputElement>(null);
+  const { coarse } = useViewport();
   const box = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState(false);
   // Toasts are lifted clear of the box (its Send, Stop and pickers) wherever they would cover it.
@@ -144,6 +157,19 @@ export function ComposerBox({
       toast.dismiss(uploading);
     }
   };
+  // Touch screens get a Photos / Files menu: a file input that takes any type hides the
+  // phone's gallery, so the photos come from a second, image-only input.
+  const attachButton = (
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      className="text-muted-foreground"
+      onClick={coarse ? undefined : () => fileInput.current?.click()}
+      aria-label="Attach files"
+    >
+      <Paperclip />
+    </Button>
+  );
   const onPaste = (e: ClipboardEvent) => {
     const files = Array.from(e.clipboardData.files);
     if (files.length === 0) return;
@@ -157,7 +183,7 @@ export function ComposerBox({
   };
 
   return (
-    <div className="mx-auto w-full max-w-[46rem] px-3 pb-3 sm:px-6 sm:pb-5">
+    <div className="mx-auto w-full max-w-[46rem] px-3 pb-3 sm:px-6 sm:pb-[var(--thread-space)]">
       <div className="relative">
         {menu}
         {/* biome-ignore lint/a11y/noStaticElementInteractions: drop zone for files; the textarea and attach button stay keyboard accessible. */}
@@ -170,7 +196,7 @@ export function ComposerBox({
           onDragLeave={() => setDragging(false)}
           onDrop={onDrop}
           className={cn(
-            "rounded-2xl border border-border bg-card shadow-[0_10px_30px_-18px] shadow-black/40 transition-[border-color,box-shadow] focus-within:border-primary/35 focus-within:shadow-[0_0_0_4px] focus-within:shadow-primary/[0.07]",
+            "rounded-2xl border border-input bg-card shadow-[0_10px_30px_-18px] shadow-black/40 transition-[border-color,box-shadow] focus-within:border-primary/60 focus-within:shadow-[0_0_0_4px] focus-within:shadow-primary/[0.07]",
             dragging && "border-dashed border-primary/60 bg-primary/[0.03]",
           )}
         >
@@ -197,10 +223,10 @@ export function ComposerBox({
             aria-expanded={combobox ? combobox.open : undefined}
             aria-controls={combobox?.open ? combobox.listId : undefined}
             aria-activedescendant={combobox?.open ? combobox.activeId : undefined}
-            className="block max-h-64 min-h-[56px] w-full resize-none bg-transparent px-4 pt-3.5 pb-1 text-[14px] leading-relaxed outline-none [field-sizing:content] placeholder:text-muted-foreground/70"
+            className="block max-h-64 min-h-[calc(2.5rem+var(--thread-space))] w-full resize-none bg-transparent px-4 pt-3.5 pb-1 text-[length:var(--reading-size)] leading-relaxed outline-none [field-sizing:content] placeholder:text-muted-foreground"
           />
           <DictationStrip dictation={dictation} />
-          <div className="flex flex-wrap items-center gap-0.5 gap-y-1 px-2 pb-2">
+          <div className="flex flex-wrap items-center gap-1 px-2.5 pb-2.5">
             <input
               ref={fileInput}
               type="file"
@@ -208,20 +234,33 @@ export function ComposerBox({
               hidden
               onChange={(e) => void attach(Array.from(e.target.files ?? []))}
             />
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  className="text-muted-foreground"
-                  onClick={() => fileInput.current?.click()}
-                  aria-label="Attach files"
-                >
-                  <Paperclip />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>Attach files or paste an image</TooltipContent>
-            </Tooltip>
+            {/* Images only, no `capture`: phones open their photo picker (gallery) for it. */}
+            <input
+              ref={photoInput}
+              type="file"
+              accept="image/*"
+              multiple
+              hidden
+              onChange={(e) => void attach(Array.from(e.target.files ?? []))}
+            />
+            {coarse ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>{attachButton}</DropdownMenuTrigger>
+                <DropdownMenuContent align="start" side="top">
+                  <DropdownMenuItem onSelect={() => photoInput.current?.click()}>
+                    <ImageIcon /> Photos
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => fileInput.current?.click()}>
+                    <FileIcon /> Files
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : (
+              <Tooltip>
+                <TooltipTrigger asChild>{attachButton}</TooltipTrigger>
+                <TooltipContent>Attach files or paste an image</TooltipContent>
+              </Tooltip>
+            )}
             {options}
             <div className="ml-auto flex items-center gap-1">
               {actions}

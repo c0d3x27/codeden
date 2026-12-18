@@ -40,7 +40,7 @@ import type { SimpleCommand } from "./shell";
 import { shellReadings } from "./shell-readings";
 import { type Feed, within } from "./stdin-scripts";
 import { classifyRead, classifyWrite, type RiskContext } from "./targets";
-import { UNRESOLVED, unresolvedTarget } from "./variables";
+import { UNRESOLVED, unresolvedRisk, unresolvedTarget } from "./variables";
 import { gitWrites, toolWrites } from "./write-tools";
 
 export { classifyFetch, classifyGlob, classifyRead, classifyWrite } from "./targets";
@@ -252,7 +252,7 @@ function classifyActions(
   // A target a variable only names when the command runs counts as outside (`./variables`).
   const write = (target: string, where: RiskContext): RiskAssessment =>
     unresolvedTarget(cmd, target, where)
-      ? risky("outside_worktree", `Writes ${target}, ${UNRESOLVED}`)
+      ? unresolvedRisk(`Writes ${target}, ${UNRESOLVED}`)
       : classifyWrite(target, where);
   for (const target of cmd.writes) {
     if (!DISCARD.test(target)) found.push(write(target, ctx));
@@ -292,7 +292,7 @@ function classifyActions(
   // A copy's destination is judged as written: into temp, its targets are named after the
   // files copied, which stay in that folder whatever they are called.
   const dest = copies.words.find((word) => unresolvedTarget(cmd, word, ctx));
-  if (dest !== undefined) found.push(risky("outside_worktree", `Writes ${dest}, ${UNRESOLVED}`));
+  if (dest !== undefined) found.push(unresolvedRisk(`Writes ${dest}, ${UNRESOLVED}`));
   else for (const target of copies.targets) found.push(classifyWrite(target, ctx));
   for (const target of targets) found.push(write(target, ctx));
   for (const target of toolWrites(bin, args)) found.push(write(target, here));
@@ -300,7 +300,7 @@ function classifyActions(
   const dotnet = dotnetWrites(cmd);
   const handed = dotnet.piped && at.source ? listedPaths(at.source, ctx) : [];
   for (const target of [...dotnet.targets, ...handed]) found.push(classifyWrite(target, ctx));
-  if (dotnet.unknown) found.push(risky("outside_worktree", `Writes ${UNRESOLVED}`));
+  if (dotnet.unknown) found.push(unresolvedRisk(`Writes ${UNRESOLVED}`));
   for (const item of dotnet.reads) found.push(classifyRead(item, ctx));
   // A one-liner's code (`./inline-code`): the rooted paths it names, when it writes or deletes, and
   // every path it names, read as `cat` would read it.

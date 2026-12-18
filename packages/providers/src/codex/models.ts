@@ -21,11 +21,20 @@ export function modelInfoFromCodex(m: Model): ModelInfo {
     .map((e) => e.reasoningEffort)
     .filter((e): e is ReasoningEffort => ReasoningEffortSchema.safeParse(e).success);
   const defaultEffort = ReasoningEffortSchema.safeParse(m.defaultReasoningEffort);
+  // Newer app-servers include the price/speed hint. Older releases only list "fast".
+  const tiers = m.serviceTiers ?? [];
+  const fast = tiers.find((t) => t.id === "priority" || t.id === "fast");
+  const ultra = tiers.find((t) => t.id === "ultrafast");
+  const speeds: NonNullable<ModelInfo["speeds"]> = [{ id: "standard" }];
+  if (fast || m.additionalSpeedTiers?.includes("fast"))
+    speeds.push({ id: "fast", ...(fast?.description ? { description: fast.description } : {}) });
+  if (ultra) speeds.push({ id: "ultrafast", description: ultra.description });
   return {
     id: m.model,
     label: m.displayName || m.model,
     ...(m.description ? { description: m.description } : {}),
     efforts,
+    ...(speeds.length > 1 ? { speeds } : {}),
     ...(defaultEffort.success ? { defaultEffort: defaultEffort.data } : {}),
     ...(m.isDefault ? { isDefault: true } : {}),
   };

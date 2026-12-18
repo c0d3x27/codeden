@@ -1,17 +1,20 @@
-import type { SetupCheck, SetupCommand, SetupToolId } from "@codeden/contracts";
-import { cursorInstallCommand, GEMINI_INSTALL_COMMAND } from "@codeden/providers";
+import {
+  MIN_NODE_VERSION,
+  type SetupCheck,
+  type SetupCommand,
+  type SetupToolId,
+} from "@codeden/contracts";
+import { antigravityInstallCommand, cursorInstallCommand } from "@codeden/providers";
 import type { Exec } from "../exec";
 import type { BrowserProbe } from "./browsers";
 import type { Locate } from "./tool-lookup";
-
-export const MIN_NODE_MAJOR = 24;
 
 const LABELS: Record<SetupToolId, string> = {
   claude: "Claude Code",
   codex: "Codex",
   opencode: "OpenCode",
   cursor: "Cursor",
-  gemini: "Gemini CLI",
+  antigravity: "Antigravity CLI",
   gh: "GitHub CLI",
   git: "git",
   browser: "Browser",
@@ -37,8 +40,12 @@ export function installFix(id: SetupToolId, platform: NodeJS.Platform): SetupCom
         command: cursorInstallCommand(platform),
         url: "https://cursor.com/docs/cli/installation",
       };
-    case "gemini":
-      return { kind: "install", command: GEMINI_INSTALL_COMMAND, url: "https://geminicli.com" };
+    case "antigravity":
+      return {
+        kind: "install",
+        command: antigravityInstallCommand(platform),
+        url: "https://antigravity.google/docs/cli/getting-started/",
+      };
     case "gh":
       return {
         kind: "install",
@@ -70,7 +77,7 @@ export function installFix(id: SetupToolId, platform: NodeJS.Platform): SetupCom
     case "node":
       return {
         kind: "upgrade",
-        command: `Install Node.js ${MIN_NODE_MAJOR} or newer`,
+        command: `Install Node.js ${MIN_NODE_VERSION} or newer`,
         url: "https://nodejs.org",
       };
   }

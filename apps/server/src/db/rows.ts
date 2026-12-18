@@ -44,6 +44,7 @@ export function projectToRow(p: Project): ProjectRow {
     defaultProvider: p.defaultProvider,
     defaultModel: p.defaultModel,
     defaultEffort: p.defaultEffort,
+    defaultSpeed: p.defaultSpeed ?? null,
     autonomy: p.autonomy,
     autonomyMode: p.autonomyMode,
     visionPath: p.visionPath,
@@ -78,11 +79,14 @@ export function rowToProject(r: ProjectRow): Project {
 export function sessionToRow(s: Session): Omit<SessionRow, "usage" | "startMeta"> {
   return {
     ...s,
+    speed: s.speed ?? null,
     planMode: s.planMode ?? false,
     checks: s.checks ?? null,
     result: s.result ?? null,
     archivedAt: s.archivedAt ?? null,
     worktreeRemovedAt: s.worktreeRemovedAt ?? null,
+    boxIdentity: s.boxIdentity ?? null,
+    workspace: s.workspace ?? null,
     forkedFrom: s.forkedFrom ?? null,
     startError: s.startError ?? null,
     mcpServers: s.mcpServers ?? null,
@@ -90,7 +94,7 @@ export function sessionToRow(s: Session): Omit<SessionRow, "usage" | "startMeta"
 }
 
 export function rowToSession(r: SessionRow): Session {
-  return Session.parse(r);
+  return Session.parse({ ...r, boxIdentity: r.boxIdentity ?? undefined });
 }
 
 export function inboxToRow(i: InboxItem): InboxRow {
@@ -110,13 +114,25 @@ export function automationToRow(a: Automation): AutomationRow {
   };
 }
 
+/** Automations may no longer ask for Unrestricted (#695): a level stored with it reads as Full. */
+const atMostFull = (level: unknown) => (level === "unrestricted" ? "full" : level);
+
+function storedAction(action: AutomationRow["action"]): unknown {
+  const a = action as { autonomy?: unknown; policy?: { autonomy?: unknown } };
+  if (a.autonomy === "unrestricted") return { ...a, autonomy: "full" };
+  if (a.policy?.autonomy === "unrestricted")
+    return { ...a, policy: { ...a.policy, autonomy: "full" } };
+  return a;
+}
+
 export function rowToAutomation(r: AutomationRow): Automation {
-  const { workKey, createdBy, approvedAutonomy, ...rest } = r;
+  const { workKey, createdBy, approvedAutonomy, action, ...rest } = r;
   return Automation.parse({
     ...rest,
+    action: storedAction(action),
     ...(workKey === null ? {} : { workKey }),
     ...(createdBy === null ? {} : { createdBy }),
-    ...(approvedAutonomy === null ? {} : { approvedAutonomy }),
+    ...(approvedAutonomy === null ? {} : { approvedAutonomy: atMostFull(approvedAutonomy) }),
   });
 }
 

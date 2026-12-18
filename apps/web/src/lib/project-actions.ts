@@ -10,7 +10,7 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 
 /** A project's own defaults for new sessions (#261); see `setSessionDefaults`. */
 export type ProjectSessionDefaults =
-  | Pick<Project, "defaultProvider" | "defaultModel" | "defaultEffort">
+  | Pick<Project, "defaultProvider" | "defaultModel" | "defaultEffort" | "defaultSpeed">
   | Pick<Project, "autonomy">;
 
 /**
@@ -67,7 +67,10 @@ export function useProjectActions() {
       setSessionDefaults: async (project: Project, patch: ProjectSessionDefaults) => {
         const set = (
           value: Partial<
-            Pick<Project, "defaultProvider" | "defaultModel" | "defaultEffort" | "autonomy">
+            Pick<
+              Project,
+              "defaultProvider" | "defaultModel" | "defaultEffort" | "defaultSpeed" | "autonomy"
+            >
           >,
         ) => setProjects((list) => list.map((p) => (p.id === project.id ? { ...p, ...value } : p)));
         set(patch);
@@ -75,8 +78,8 @@ export function useProjectActions() {
           await client.updateProject(project.id, patch);
           return true;
         } catch (error) {
-          const { defaultProvider, defaultModel, defaultEffort, autonomy } = project;
-          set({ defaultProvider, defaultModel, defaultEffort, autonomy });
+          const { defaultProvider, defaultModel, defaultEffort, defaultSpeed, autonomy } = project;
+          set({ defaultProvider, defaultModel, defaultEffort, defaultSpeed, autonomy });
           toast.error(`Couldn't change ${project.name}'s session defaults`, {
             description: message(error),
           });

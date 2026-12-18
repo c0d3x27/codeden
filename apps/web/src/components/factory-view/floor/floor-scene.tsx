@@ -1,6 +1,6 @@
 import type { FactoryStatus } from "@codeden/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { Maximize2 } from "lucide-react";
+import { Maximize2, MessageSquare, Users } from "lucide-react";
 import { type RefObject, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useRoleSession } from "@/components/orchestration/role-chat";
 import { Button } from "@/components/ui/button";
@@ -15,7 +15,10 @@ import type { StoreyFocus } from "../scene/storeys";
 import { useHover } from "../scene/use-hover";
 import type { SessionInfo, ViewCard, ViewPipeline } from "../stages";
 import { RecentActivity } from "./activity-icons";
+import { AppPreview } from "./app-preview";
 import { AgentCardView, BayCardView } from "./cards";
+import { PREVIEW_KEY } from "./display";
+import { FloorSound, type FloorSoundHandle } from "./floor-sound";
 import { FigureLayer, type OverlayHandle } from "./overlay";
 import { useFloorPalette } from "./palette";
 import { PmChat } from "./pm-chat";
@@ -102,6 +105,8 @@ export function FloorScene({
   const reduced = usePrefersReducedMotion();
   const host = useRef<HTMLDivElement>(null);
   const stage = useRef<FloorStage | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const sound = useRef<FloorSoundHandle>(null);
   const overlay = useRef<OverlayHandle>(null);
   const terminal = useRef<HTMLElement>(null);
   const navigate = useNavigate();
@@ -110,8 +115,7 @@ export function FloorScene({
   const [focusKey, setFocusKey] = useState<string | null>(null);
   // Phones: the roster is a bottom sheet behind a button.
   const phone = !useRoomy();
-  // The roster starts open where there's room beside the floor.
-  const [rosterOpen, setRosterOpen] = useState(() => window.innerWidth >= 1600);
+  const [rosterOpen, setRosterOpen] = useState(false);
   const stats = useStageStats(stage);
   const unsupported = useRef(onUnsupported);
   unsupported.current = onUnsupported;
@@ -157,7 +161,10 @@ export function FloorScene({
         onLost: () => unsupported.current(),
         onHover: (key) => (key ? hoverRef.current.enter(key) : hoverRef.current.leave()),
         onTap: (key) => tapRef.current(key),
-        onFrame: (figures, u, width) => overlay.current?.sync(figures, u, width),
+        onFrame: (figures, u, width, t) => {
+          overlay.current?.sync(figures, u, width);
+          sound.current?.sync(figures, width, t);
+        },
       });
       stage.current.coarsePointer = window.matchMedia("(pointer: coarse)").matches;
     } catch {
@@ -199,6 +206,7 @@ export function FloorScene({
   /** What clicking an agent does, in the scene or the roster: select it, then open it. */
   const activate = (a: SceneAgent) => {
     stage.current?.select(a.key);
+    sound.current?.greet(a.seed);
     setFocusKey(a.key);
     const open = openItem(a);
     if (open) return open();
@@ -209,6 +217,7 @@ export function FloorScene({
     key?.startsWith("bay:") ? scene.bay.find((c) => `bay:${c.kind}` === key) : undefined;
   /** A figure's key does what its roster row does; a crate's opens its card. */
   const activateKey = (key: string | null) => {
+    if (key === PREVIEW_KEY) return setPreviewOpen(true);
     const a = key ? scene.agents.find((x) => x.key === key) : undefined;
     if (a) return activate(a);
     if (crateOf(key) && key) return hover.enter(key);
@@ -226,7 +235,12 @@ export function FloorScene({
       <div className="flex min-h-0 flex-1 gap-2">
         <div
           ref={host}
-          className="relative min-h-0 min-w-0 flex-1 overflow-hidden rounded-lg border border-border bg-muted/20"
+          className="relative min-h-0 min-w-0 flex-1 overflow-hidden"
+          style={{
+            background: palette.dark
+              ? "radial-gradient(ellipse at 49% 50%, #1c2a3c, #101927 58%, #0c121c)"
+              : "radial-gradient(ellipse at 49% 50%, #f7faff, #d8e3ef)",
+          }}
         >
           {/* The stage puts its canvas (aria-hidden) here. */}
           <FigureLayer
@@ -282,22 +296,66 @@ export function FloorScene({
           />
           {stats && (
             <p
-              className="pointer-events-none absolute top-2 right-2 z-10 rounded bg-black/70 px-1.5 py-0.5 font-mono text-[10px] leading-tight text-white"
+              className="pointer-events-none absolute top-14 right-2 z-10 rounded bg-black/70 px-1.5 py-0.5 font-mono text-[10px] leading-tight text-white"
               data-testid="factory-view-floor-stats"
             >
               {stats}
             </p>
           )}
-          <Button
-            size="sm"
-            variant="outline"
-            className="absolute right-2 bottom-2 z-10 bg-background/90"
-            onClick={() => stage.current?.fit(true)}
-            title="Frame the whole factory floor (or double-click the floor)"
-            data-testid="factory-view-floor-fit"
-          >
-            <Maximize2 /> Fit
-          </Button>
+          <div className="absolute bottom-4 left-1/2 z-10 flex w-max max-w-[calc(100%-1rem)] -translate-x-1/2 items-center gap-0.5 rounded-xl border border-border/70 bg-background/90 p-1 shadow-lg backdrop-blur">
+            <Button
+              size="sm"
+              variant="ghost"
+              title="Crew roster"
+              aria-label="Crew roster"
+              aria-expanded={rosterOpen}
+              onClick={() => setRosterOpen(!rosterOpen)}
+              data-testid="factory-view-floor-roster-open"
+            >
+              <Users />
+              <span className="hidden sm:inline">Crew</span>
+            </Button>
+            <AppPreview
+              key={projectId}
+              stage={stage}
+              open={previewOpen}
+              onOpenChange={setPreviewOpen}
+              projectId={projectId}
+              agents={scene.agents}
+              live={live}
+            />
+
+            <Button
+              size="sm"
+              variant="ghost"
+              title="PM chat"
+              aria-label="PM chat"
+              aria-expanded={chat.open}
+              onClick={() => (chat.open ? chat.setOpen(false) : focusChat())}
+              data-testid="factory-view-chat-show"
+            >
+              <MessageSquare />
+              <span className="hidden sm:inline">PM chat</span>
+            </Button>
+            <span className="mx-1 h-4 w-px bg-border" aria-hidden />
+            <FloorSound
+              ref={sound}
+              key={`sound:${projectId}`}
+              pipeline={pipeline}
+              stopped={scene.stopped}
+              reduced={reduced}
+            />
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label="Fit"
+              onClick={() => stage.current?.fit(true)}
+              title="Frame the whole factory floor (or double-click the floor)"
+              data-testid="factory-view-floor-fit"
+            >
+              <Maximize2 />
+            </Button>
+          </div>
           {!chat.docked && chat.open && (
             <PmChat
               {...terminalProps}
@@ -305,24 +363,13 @@ export function FloorScene({
             />
           )}
         </div>
-        {chat.docked &&
-          (chat.open ? (
-            <PmChat {...terminalProps} className="shrink-0" style={{ width: TERMINAL_W }} />
-          ) : (
-            <button
-              type="button"
-              onClick={focusChat}
-              className="flex w-8 shrink-0 flex-col items-center gap-2 rounded-lg border border-border bg-surface/40 py-2 text-2xs text-muted-foreground hover:bg-muted/50 hover:text-foreground"
-              aria-label="Show the PM chat"
-              data-testid="factory-view-chat-show"
-            >
-              <span className="[writing-mode:vertical-rl]">PM chat</span>
-            </button>
-          ))}
+        {chat.docked && chat.open && (
+          <PmChat {...terminalProps} className="shrink-0" style={{ width: TERMINAL_W }} />
+        )}
       </div>
       <p
         aria-live="polite"
-        className="shrink-0 text-center text-2xs text-muted-foreground"
+        className="sr-only"
         data-testid="factory-view-floor-summary"
         data-bay={bayCount(scene.bay)}
       >

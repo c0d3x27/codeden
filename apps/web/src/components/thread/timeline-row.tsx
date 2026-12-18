@@ -1,4 +1,4 @@
-import { CircleSlash, OctagonX } from "lucide-react";
+import { CircleCheck, CircleSlash, OctagonX } from "lucide-react";
 import { memo, useEffect, useState } from "react";
 import { useTurnCostText } from "@/components/usage/session-cost";
 import { clockTime, duration, plural } from "@/lib/format";
@@ -56,7 +56,7 @@ function TurnFooter({
   // When the reply was sent (a turn still settling falls back to when it began).
   const at = turn.completedAt ?? turn.startedAt;
   return (
-    <div className="group relative flex items-center gap-3 py-1 text-3xs text-muted-foreground/70">
+    <div className="group relative flex items-center gap-3 py-1 text-2xs text-muted-foreground">
       <div className="h-px flex-1 bg-border/70" />
       {turn.status === "failed" ? (
         <span className="flex items-center gap-1 text-status-failed">
@@ -69,7 +69,10 @@ function TurnFooter({
           <CircleSlash className="size-3" /> Interrupted
         </span>
       ) : (
-        <span>{parts.join(" · ") || "Done"}</span>
+        <span className="inline-flex items-center gap-1.5">
+          <CircleCheck className="size-3.5 text-status-done motion-safe:animate-check-pop" />
+          {parts.join(" · ") || "Done"}
+        </span>
       )}
       <time dateTime={at} title={new Date(at).toLocaleString()} className="-ml-1.5 tabular-nums">
         · {clockTime(at)}

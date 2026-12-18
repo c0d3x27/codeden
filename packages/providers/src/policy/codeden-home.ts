@@ -5,7 +5,16 @@ import {
 } from "@codeden/contracts";
 import { PRIVATE_MCP_CONFIG_NAME, PRIVATE_MCP_FOLDER_PREFIX } from "../util/private-mcp-config";
 import type { RiskAssessment } from "./assessment";
-import { isInside, isWin, type PathContext, pathApi, resolveAgainst, samePath } from "./paths";
+import {
+  homeOf,
+  isInside,
+  isWin,
+  type PathContext,
+  pathApi,
+  resolveAgainst,
+  samePath,
+} from "./paths";
+import { providerLoginFolders, touchesProviderLogin } from "./provider-logins";
 import {
   WILDCARD,
   wildcardMatchesNumbered,
@@ -230,6 +239,30 @@ export function touchesCodedenHome(target: string, ctx: PathContext): boolean {
   const glob = slashes(abs, ctx);
   const homeGlob = slashes(pathApi(ctx).resolve(home), ctx);
   return wildcardReaches(glob, homeGlob, isWin(ctx), literalPrefix(abs, ctx)) !== false;
+}
+
+/**
+ * What every level guards that a change to `target`, outside the worktree, reaches (#695):
+ * CodeDen's home, when `target` is it or holds it (`codeden`); an agent CLI's login, its folder,
+ * anything in that folder (logins, Codex's rules) or a folder holding it, or the user's home,
+ * which holds them all (`always`); and a path only known when the command runs (below
+ * `UNKNOWN_DIR`), which could be any of these. `cp -r x/. ~`, `rm -rf ~/.codex`, `tar -C ~ …`
+ * or `echo x > ~/.codex/auth.json` change them, so the verdict asks at every level,
+ * Unrestricted included, which a plain write outside the worktree doesn't.
+ */
+export function outsideGuards(target: string, ctx: PathContext): { codeden?: true; always?: true } {
+  if (!target.trim()) return {};
+  const abs = resolvePattern(target, ctx);
+  if (abs.includes("\0")) return { always: true };
+  const fixed = fixedFolder(abs, ctx) ?? abs;
+  if (ctx.codedenHome && isInside(ctx.codedenHome, fixed, ctx)) return { codeden: true };
+  const home = homeOf(ctx);
+  const logins = providerLoginFolders(ctx);
+  const guarded =
+    (home !== "" && isInside(home, fixed, ctx)) ||
+    logins.some((dir) => isInside(dir, fixed, ctx) || isInside(fixed, dir, ctx)) ||
+    touchesProviderLogin(target, ctx);
+  return guarded ? { always: true } : {};
 }
 
 /**

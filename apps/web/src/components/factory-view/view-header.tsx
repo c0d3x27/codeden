@@ -1,9 +1,19 @@
 import { type FactoryStatus, isBudgetPause, type Project } from "@codeden/contracts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { AlertTriangle, Factory, Maximize, Minimize, Play, UserRound, X } from "lucide-react";
+import {
+  AlertTriangle,
+  Ellipsis,
+  Factory,
+  Maximize,
+  Minimize,
+  Play,
+  UserRound,
+  X,
+} from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { toast } from "sonner";
+import { AppPreviewButton } from "@/components/factory/app-preview";
 import { ExperimentalBadge } from "@/components/factory/autonomy-dialog";
 import { ResetBudgetButton } from "@/components/factory/budget-reset";
 import { DrainChip } from "@/components/factory/drain-chip";
@@ -13,6 +23,7 @@ import { KillSwitchButton } from "@/components/factory/kill-switch";
 import { LOOP_LABEL, MODE_LABEL } from "@/components/factory/meta";
 import { WipChip } from "@/components/factory/wip-chip";
 import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useClient } from "@/lib/api";
 import { factoryKeys } from "@/lib/factory";
 import { cn } from "@/lib/utils";
@@ -105,14 +116,16 @@ export function ViewHeader({
   failed,
   view,
   storeys,
+  boardAction,
 }: {
   project: Project;
   f: FactoryStatus;
   needsPerson: number;
   failed: number;
   view: ViewMode;
-  /** Floor mode's storey tabs, beside the mode toggle (a dark factory only). */
+  /** Floor controls use the compact header. Storey tabs render only for dark factories. */
   storeys?: ReactNode;
+  boardAction?: ReactNode;
 }) {
   const client = useClient();
   const queryClient = useQueryClient();
@@ -126,6 +139,156 @@ export function ViewHeader({
     },
     onError: (e) => toast.error("Couldn't resume", { description: e.message }),
   });
+  const floor = storeys !== undefined;
+  const counts = (
+    <div className="flex items-center gap-1.5">
+      <Count
+        n={needsPerson}
+        label="need you"
+        tone="waiting"
+        icon={<UserRound className="size-3" aria-hidden />}
+      />
+      <Count
+        n={failed}
+        label="failed"
+        tone="failed"
+        icon={<AlertTriangle className="size-3" aria-hidden />}
+      />
+    </div>
+  );
+  const resumeControls = (
+    <>
+      {" "}
+      {f.loopState === "paused" && !stopped && !f.drain && (
+        <Button size="sm" onClick={() => resume.mutate()} disabled={resume.isPending}>
+          <Play /> Resume
+        </Button>
+      )}
+      {f.loopState === "paused" && !stopped && isBudgetPause(f.pausedReason) && (
+        <ResetBudgetButton projectId={f.projectId} size="sm" />
+      )}
+    </>
+  );
+  const killSwitch = (
+    <KillSwitchButton
+      compact={floor}
+      scope={{ projectId: f.projectId }}
+      on={f.killSwitch}
+      drain={f.drain}
+      paused={f.loopState === "paused"}
+    />
+  );
+  const exitView = (
+    <Button size={floor ? "icon-sm" : "sm"} variant="ghost" asChild>
+      <Link
+        to="/projects/$projectId"
+        params={{ projectId: f.projectId }}
+        // Leaving the view leaves full screen too.
+        onClick={() => full.on && void document.exitFullscreen().catch(() => {})}
+        aria-label="Exit the factory view"
+        title="Exit the factory view"
+        data-testid="factory-view-exit"
+      >
+        <X /> <span className={floor ? "sr-only" : "hidden sm:inline"}>Exit</span>
+      </Link>
+    </Button>
+  );
+  const fullScreen = full.supported && (
+    <Button
+      size="sm"
+      variant="ghost"
+      onClick={full.toggle}
+      // The accessible name stays even on small screens.
+      aria-label={full.on ? "Exit full screen" : "Full screen"}
+      data-testid="factory-view-fullscreen"
+    >
+      {full.on ? <Minimize /> : <Maximize />}
+      <span className={floor ? "" : "hidden sm:inline"}>
+        {full.on ? "Exit full screen" : "Full screen"}
+      </span>
+    </Button>
+  );
+  if (floor) {
+    const warning = stopped || f.loopState === "paused" || !!f.drain;
+    return (
+      <header
+        data-testid="factory-view-header"
+        className="flex min-h-12 shrink-0 items-center gap-2 border-b px-2 py-1.5 sm:gap-3 sm:px-4"
+      >
+        <Factory className="hidden size-4 shrink-0 text-primary sm:block" aria-hidden />
+        <div className="min-w-0" title={project.name}>
+          <h1 className="truncate text-sm font-semibold">{project.name}</h1>
+          <div
+            className={cn(
+              "truncate text-[11px]",
+              warning ? "text-status-waiting" : "text-muted-foreground",
+            )}
+          >
+            {stopped ? "Stopped" : f.drain ? "Finishing work" : LOOP_LABEL[f.loopState].label}
+          </div>
+        </div>
+        {(needsPerson > 0 || failed > 0) && (
+          <button
+            type="button"
+            title="Open the board to review work that needs you"
+            onClick={() => view.set("board")}
+            className="hidden shrink-0 items-center gap-2 rounded-md px-2 py-1 text-xs hover:bg-muted sm:flex"
+          >
+            {needsPerson > 0 && <span className="text-status-waiting">{needsPerson} need you</span>}
+            {failed > 0 && <span className="text-status-failed">{failed} failed</span>}
+          </button>
+        )}
+        <div className="ml-auto flex shrink-0 items-center gap-1">
+          <AppPreviewButton projectId={project.id} compact />
+          {view.available && <ViewModeToggle view={view} />}
+          {killSwitch}
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label="Factory controls"
+                title="Factory controls"
+              >
+                <Ellipsis />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent
+              align="end"
+              aria-label="Factory controls"
+              tabIndex={-1}
+              onOpenAutoFocus={(event) => {
+                if (event.target instanceof HTMLElement) {
+                  event.preventDefault();
+                  event.target.focus();
+                }
+              }}
+              className="max-h-[80dvh] w-auto max-w-[calc(100vw-1rem)] gap-3 overflow-auto p-3"
+            >
+              <div className="flex items-center gap-2 text-xs font-medium">
+                {MODE_LABEL[f.mode]} {f.experimental && <ExperimentalBadge />}
+                <span className="ml-auto">
+                  <FactoryGuideButton />
+                </span>
+              </div>
+              {storeys}
+              <div className="flex flex-col items-start gap-2 border-y py-3">
+                <LoopChip f={f} />
+                <WipChip f={f} />
+                {counts}
+                {resumeControls}
+              </div>
+              <div className="flex items-center gap-1">
+                <FactoryRunButtons f={f} stopped={stopped} />
+                <div className="ml-auto">{fullScreen}</div>
+              </div>
+            </PopoverContent>
+          </Popover>
+          {exitView}
+        </div>
+      </header>
+    );
+  }
   return (
     <header
       className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-2.5"
@@ -136,7 +299,9 @@ export function ViewHeader({
           <Factory className="size-4" aria-hidden />
         </span>
         <div className="min-w-0">
-          <h1 className="truncate text-[15px] leading-tight font-semibold">{project.name}</h1>
+          <h1 className="truncate text-base tracking-tight leading-tight font-semibold">
+            {project.name}
+          </h1>
           <div className="flex min-w-0 items-center gap-1.5 text-2xs text-muted-foreground">
             <span className="shrink-0">{MODE_LABEL[f.mode]}</span>
             {f.experimental && <ExperimentalBadge />}
@@ -145,64 +310,17 @@ export function ViewHeader({
       </div>
       <LoopChip f={f} />
       <WipChip f={f} />
-      <div className="flex items-center gap-1.5">
-        <Count
-          n={needsPerson}
-          label="need you"
-          tone="waiting"
-          icon={<UserRound className="size-3" aria-hidden />}
-        />
-        <Count
-          n={failed}
-          label="failed"
-          tone="failed"
-          icon={<AlertTriangle className="size-3" aria-hidden />}
-        />
-      </div>
+      {counts}
       <div className="ml-auto flex flex-wrap items-center gap-1">
-        {f.loopState === "paused" && !stopped && !f.drain && (
-          <Button size="sm" onClick={() => resume.mutate()} disabled={resume.isPending}>
-            <Play /> Resume
-          </Button>
-        )}
-        {f.loopState === "paused" && !stopped && isBudgetPause(f.pausedReason) && (
-          <ResetBudgetButton projectId={f.projectId} size="sm" />
-        )}
+        {resumeControls}
         <FactoryRunButtons f={f} stopped={stopped} />
-        <KillSwitchButton
-          scope={{ projectId: f.projectId }}
-          on={f.killSwitch}
-          drain={f.drain}
-          paused={f.loopState === "paused"}
-        />
+        {killSwitch}
         <FactoryGuideButton />
-        {storeys}
+        <AppPreviewButton projectId={project.id} />
+        {boardAction}
         {view.available && <ViewModeToggle view={view} />}
-        {full.supported && (
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={full.toggle}
-            // The text hides on phones; the name stays.
-            aria-label={full.on ? "Exit full screen" : "Full screen"}
-            data-testid="factory-view-fullscreen"
-          >
-            {full.on ? <Minimize /> : <Maximize />}
-            <span className="hidden sm:inline">{full.on ? "Exit full screen" : "Full screen"}</span>
-          </Button>
-        )}
-        <Button size="sm" variant="ghost" asChild>
-          <Link
-            to="/projects/$projectId"
-            params={{ projectId: f.projectId }}
-            // Leaving the view leaves full screen too.
-            onClick={() => full.on && void document.exitFullscreen().catch(() => {})}
-            data-testid="factory-view-exit"
-          >
-            <X /> <span className="hidden sm:inline">Exit</span>
-            <span className="sr-only sm:hidden">Exit the factory view</span>
-          </Link>
-        </Button>
+        {fullScreen}
+        {exitView}
       </div>
     </header>
   );

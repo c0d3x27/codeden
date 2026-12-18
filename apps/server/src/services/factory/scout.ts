@@ -10,9 +10,9 @@ import {
 } from "@codeden/contracts";
 import { conflict, errorMessage } from "../errors";
 import { type ScoutAgent, scoutAgent } from "./agent-choice";
+import { nextDiscovery } from "./backlog";
 import { budgetSpend, type FactoryContext, visionOf } from "./context";
 import { heldFollowUps } from "./follow-ups-held";
-import { itemHeld } from "./hold";
 import { awaitingStart } from "./late-start";
 import { budgetExceeded, freeSlots, localDay } from "./policy";
 import {
@@ -39,7 +39,7 @@ import { wipOf, wipText } from "./wip";
 
 /**
  * The dark factory's scout (§10.1). When the queue runs low (fewer than `minBacklog` items
- * waiting) and `discoveryIntervalMin` has passed, one round runs:
+ * ready), the refill schedule in `backlog.ts` starts a round:
  *
  * 1. planning: the scout (one long-lived session per project) looks at the app and asks for at
  *    most `discoveryPerRound` review areas with `factory_plan_round`, which records the plan and
@@ -94,15 +94,19 @@ function sessionFailed(ctx: FactoryContext, s: Session): boolean {
 export function knownTitles(ctx: FactoryContext, projectId: string): string[] {
   const open = ctx.store.items(projectId, [...WAITING_STAGES, ...ACTIVE_STAGES, "escalated"]);
   const done = ctx.store.items(projectId, ["merged", "rejected", "failed"], { limit: 20 });
-  return [...open, ...done].map((i) => i.title).slice(0, 60);
-}
-
-/** Whether a new round is due (never with `minBacklog` 0: scheduled rounds are off). */
-export function scoutDue(loop: FactoryLoop, waiting: number, now: number): boolean {
-  if (loop.scout.round) return false;
-  if (waiting >= loop.tuning.minBacklog) return false;
-  if (!loop.scout.lastRoundAt) return true;
-  return now - Date.parse(loop.scout.lastRoundAt) >= loop.tuning.discoveryIntervalMin * 60_000;
+  return [...open, ...done].slice(0, 60).map((i) => {
+    const paths = i.pr ? ctx.prFiles.get(projectId, i.pr.number) : undefined;
+    return [
+      i.issue && `#${i.issue.number}`,
+      i.stage,
+      i.title,
+      i.pr && `PR #${i.pr.number} (${i.pr.state})`,
+      paths?.slice(0, 6).join(", "),
+      i.summary.slice(0, 160),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  });
 }
 
 /** One scout step per tick: start a round when due, or move the running one on. */
@@ -116,16 +120,14 @@ export async function advanceScout(
   const stored = ctx.store.loop(project.id)?.scout;
   const loop = { ...current, scout: keepScoutReports(current.scout, stored) };
   if (loop.scout.round) return { ...loop, scout: await advanceRound(ctx, project, loop, now) };
-  // Parked items (`hold.ts`) can't run, so they don't fill the queue the scout keeps up.
-  const waiting = ctx.store
-    .items(project.id, WAITING_STAGES)
-    .filter((i) => !itemHeld(ctx, i)).length;
-  if (!scoutDue(loop, waiting, now.getTime())) return loop;
+  const due = nextDiscovery(ctx, loop);
+  if (due === null || now.getTime() < due) return loop;
   // At the work-in-progress limit the factory finishes open work before it finds more.
   if (wipOf(ctx, project, loop).holding) return loop;
   // The scout comes last for a free agent: after reviews, fixes, rebases and builds.
   const agent = scoutAgent(ctx, project, loop.tuning);
-  const { reuse, replaces } = scoutSessionPlan(ctx, loop.scout.sessionId, agent);
+  const { reuse, replaces } = scoutSessionPlan(ctx, loop.scout.sessionId, agent, project.id);
+  if (!reuse && "waiting" in agent.choice) return loop;
   if (!claimSlot(ctx, project, "scout", SCOUT_SLOT, { wake: reuse?.id })) return loop;
   retireScoutSession(ctx, replaces);
   try {
@@ -217,7 +219,7 @@ export async function runScoutNow(
   const blocked = scoutNowBlocker(project, loop, scoutNowFacts(ctx, project, loop));
   if (blocked) throw conflict(blocked, SCOUT_UNAVAILABLE);
   const agent = scoutAgent(ctx, project, loop.tuning);
-  const { reuse, replaces } = scoutSessionPlan(ctx, loop.scout.sessionId, agent);
+  const { reuse, replaces } = scoutSessionPlan(ctx, loop.scout.sessionId, agent, project.id);
   if (!reuse && "waiting" in agent.choice) {
     const why = agent.choice.waiting.replace(/^Waiting: /, "");
     throw conflict(`The scout's session couldn't start: ${why}.`, SCOUT_UNAVAILABLE);
@@ -290,7 +292,13 @@ async function startRound(
 
 /** The round is over; `note` says why when it closed before running its course. */
 function endRound(scout: ScoutState, now: Date, note: string | null = null): ScoutState {
-  return { ...scout, round: null, lastRoundAt: now.toISOString(), lastRoundNote: note };
+  return {
+    ...scout,
+    emptyRounds: !note && !scout.round?.filed ? (scout.emptyRounds ?? 0) + 1 : 0,
+    round: null,
+    lastRoundAt: now.toISOString(),
+    lastRoundNote: note,
+  };
 }
 
 async function advanceRound(

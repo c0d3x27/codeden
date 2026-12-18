@@ -18,6 +18,17 @@ export class ServiceError extends Error {
 
 export const badRequest = (message: string, code = "bad_request") =>
   new ServiceError(400, code, message);
+/** An interactive sign-in is bound to one already allocated Box. */
+export class RunnerLoginRequired extends ServiceError {
+  constructor(readonly login: { name: string; command: string }) {
+    super(
+      503,
+      "runner_login",
+      `Sign in to ${login.name} from Storage & runners. CodeDen checks again automatically.`,
+    );
+  }
+}
+
 export const notFound = (message: string, code = "not_found") =>
   new ServiceError(404, code, message);
 export const conflict = (message: string, code = "conflict") =>

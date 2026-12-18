@@ -73,7 +73,11 @@ export function pullRequests(
     pr,
     state: prState(i, project, position.has(i.id)),
     queuePosition: position.get(i.id) ?? null,
-    note: i.note ?? i.reason,
+    note:
+      i.checks.find((c) => i.stage === "verifying" && c.name === "ci" && c.state === "pending")
+        ?.detail ??
+      i.note ??
+      i.reason,
   });
   const queued = queue.flatMap((i) => (i.pr ? [entry(i, i.pr)] : []));
   const others: FactoryPrEntry[] = [];

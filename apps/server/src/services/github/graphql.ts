@@ -67,6 +67,10 @@ export interface GqlPullRequest {
   headRefName: string;
   baseRefName: string;
   headRefOid: string | null;
+  additions?: number;
+  deletions?: number;
+  changedFiles?: number;
+  mergeStateStatus?: string;
   mergeable: "MERGEABLE" | "CONFLICTING" | "UNKNOWN";
   reviewDecision: "APPROVED" | "CHANGES_REQUESTED" | "REVIEW_REQUIRED" | null;
   author: { login: string } | null;
@@ -117,12 +121,16 @@ export async function fetchPullRequests(
   owner: string,
   repo: string,
   numbers: number[],
+  factoryDetails = false,
 ): Promise<FetchedPr[]> {
+  const details = factoryDetails ? " additions deletions changedFiles mergeStateStatus" : "";
   const out: FetchedPr[] = [];
   const unique = [...new Set(numbers)];
   for (let i = 0; i < unique.length; i += PR_BATCH_SIZE) {
     const batch = unique.slice(i, i + PR_BATCH_SIZE);
-    const fields = batch.map((n) => `pr${n}: pullRequest(number: ${n}) { ...PrFields }`).join("\n");
+    const fields = batch
+      .map((n) => `pr${n}: pullRequest(number: ${n}) { ...PrFields${details} }`)
+      .join("\n");
     const query = `query($owner: String!, $repo: String!) {
   viewer { login }
   repository(owner: $owner, name: $repo) {
@@ -196,10 +204,10 @@ export function summarizeChecks(
 }
 
 function rollupState(state: string | undefined, count: number): ChecksState {
+  if (state === "FAILURE" || state === "ERROR") return "failure";
   if (!state || count === 0)
     return state === "PENDING" || state === "EXPECTED" ? "pending" : "none";
   if (state === "SUCCESS") return "success";
-  if (state === "FAILURE" || state === "ERROR") return "failure";
   return "pending";
 }
 

@@ -7,6 +7,7 @@ import { issueHelp, reviewStepOff, stepHelp, stepLabel } from "./meta";
 import type { Kind } from "./node-badge";
 import { Arrow, Fan, Lane, Node, Revise } from "./pipeline-parts";
 import { ScoutNode } from "./scout-node";
+import { usePipelineMotion } from "./use-pipeline-motion";
 
 /**
  * The factory's pipelines as a live diagram (§10.1): Issue → Identify type → the Bug, Feature
@@ -35,10 +36,18 @@ export function PipelineDiagram({ f }: { f: FactoryStatus }) {
   const sessionStatus = new Map(data?.sessions.map((s) => [s.id, s.status]) ?? []);
   const toneOf = (w: FactoryWorkItem): Tone => {
     const status = w.activeSessionId ? sessionStatus.get(w.activeSessionId) : undefined;
+    if (w.stage === "escalated" || w.specApproval === "pending") return "waiting";
     if (w.step === "merge") return w.stage === "watching" ? "running" : "waiting";
     return status ? statusTone[status] : "idle";
   };
   const live = [...f.backlog, ...f.inProgress, ...f.recent.filter((w) => w.stage === "escalated")];
+  const flowRef = usePipelineMotion(
+    projectId,
+    live.map((item) => {
+      const { lane, node } = place(item);
+      return { item, place: node === "merge" || node === "intake" ? node : `${lane}-${node}` };
+    }),
+  );
   const at = (lane: WorkType | null, node: PipelineStep) =>
     live.filter((w) => {
       const p = place(w);
@@ -52,8 +61,15 @@ export function PipelineDiagram({ f }: { f: FactoryStatus }) {
   const revising = (lane: WorkType) =>
     live.filter((w) => w.type === lane && w.step === "implement" && w.attempts > 0).length;
   const merge = live.filter((w) => w.step === "merge");
-  const node = (lane: WorkType, step: PipelineStep, kind: Kind, className?: string) => (
+  const node = (
+    lane: WorkType,
+    step: "reproduce" | "analyze" | "implement" | "review",
+    kind: Kind,
+    className?: string,
+  ) => (
     <Node
+      step={step}
+      location={`${lane}-${step}`}
       kind={kind}
       title={stepLabel(step, lane)}
       hint={stepHelp(step, lane, f.limits.autoMerge)}
@@ -77,7 +93,7 @@ export function PipelineDiagram({ f }: { f: FactoryStatus }) {
   const held = f.held.length;
 
   return (
-    <div className="@container" data-testid="pipeline-diagram">
+    <div ref={flowRef} className="pipeline-flow @container" data-testid="pipeline-diagram">
       <div className="flex flex-col gap-1 py-2 @[52rem]:flex-row @[52rem]:items-stretch">
         {/* Intake: the scout and the issue (a column in the wide layout), then its type. */}
         <div className="flex flex-col items-stretch gap-1 @[36rem]:flex-row @[36rem]:items-center @[36rem]:justify-center @[52rem]:shrink-0">
@@ -94,6 +110,8 @@ export function PipelineDiagram({ f }: { f: FactoryStatus }) {
               </>
             )}
             <Node
+              step="issue"
+              location="issue"
               kind={dark ? "humanOrScout" : "human"}
               title="Issue"
               hint={issueHelp(Boolean(dark))}
@@ -129,6 +147,8 @@ export function PipelineDiagram({ f }: { f: FactoryStatus }) {
           </div>
           <Arrow dashed across="stack" />
           <Node
+            step="intake"
+            location="intake"
             kind="llm"
             title={stepLabel("intake", null)}
             hint={stepHelp("intake", null, f.limits.autoMerge)}
@@ -140,7 +160,7 @@ export function PipelineDiagram({ f }: { f: FactoryStatus }) {
         </div>
         <Fan side="out" className="hidden @[52rem]:grid" />
         <Arrow across="wide" className="@[52rem]:hidden" />
-        <div className="grid min-w-0 flex-1 gap-2.5 @[52rem]:grid-rows-3 @[52rem]:gap-2">
+        <div className="grid min-w-0 flex-1 gap-3 @[52rem]:grid-rows-3">
           <Lane type="bug">
             {node("bug", "reproduce", "workspace")}
             <Arrow across="stack" />
@@ -165,6 +185,8 @@ export function PipelineDiagram({ f }: { f: FactoryStatus }) {
         <Arrow across="wide" className="@[52rem]:hidden" />
         <div className="flex flex-col @[36rem]:items-center @[52rem]:justify-center">
           <Node
+            step="merge"
+            location="merge"
             kind={f.limits.autoMerge ? "auto" : "human"}
             title={stepLabel("merge", null)}
             hint={stepHelp("merge", null, f.limits.autoMerge)}

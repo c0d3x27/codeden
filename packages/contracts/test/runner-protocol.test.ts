@@ -360,6 +360,17 @@ describe("runner protocol", () => {
     ).toBe(false);
     roundTrip(RunnerCommandResults["workspace.remove"], { removed: true, discardedChanges: true });
     roundTrip(RunnerCommandResults["workspace.remove"], { removed: true });
+    const tip = "a".repeat(40);
+    roundTrip(RunnerCommandResults["workspace.inspect"], {
+      blocker: null,
+      changes: false,
+      bytes: 0,
+      singleLinkBytes: 0,
+      head: tip,
+      branch: "codeden/demo",
+      missing: true,
+      recovery: { head: tip, branch: "codeden/demo" },
+    });
     roundTrip(RunnerCommandResults["workspace.prepare"], {
       cwd: "/wt/demo/s1",
       branch: "codeden/demo",

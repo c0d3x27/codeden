@@ -105,7 +105,7 @@ export class FakeFactoryGithub implements FactoryGithub {
   closeFailures = 0;
   /** CI state of the new head an `update-branch` makes (it starts running). */
   ciAfterUpdate: ChecksState = "pending";
-  /** What `actionsAvailable` answers. */
+  /** Whether a workflow is expected. */
   actions: boolean | null = true;
   /** Issue authors' relation to the repository by issue number (default `none`). */
   associations = new Map<number, GithubAuthorAssociation>();
@@ -365,8 +365,11 @@ export class FakeFactoryGithub implements FactoryGithub {
     pr.ref = { ...pr.ref, state: "closed" };
   }
 
-  async actionsAvailable(): Promise<boolean | null> {
-    return this.actions;
+  requiredCi = false;
+  async ciExpectation() {
+    if (this.requiredCi) return "required" as const;
+    if (this.actions === null) return "unknown" as const;
+    return this.actions ? ("configured" as const) : ("absent" as const);
   }
 
   prForSession(_projectId: string, sessionId: string, branch: string | null): GitHubPrRef | null {

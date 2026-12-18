@@ -7,6 +7,7 @@ import {
   GitHubIssueRef,
   GitHubPrRef,
   Id,
+  ModelSpeed,
   ProviderId,
   ReasoningEffort,
   Role,
@@ -16,6 +17,7 @@ import { Item } from "../items";
 import { McpServerState } from "../mcp-status";
 import { StartedBy, workFields } from "../work";
 import { SessionResult } from "../workbench";
+import { WorkspaceState } from "../workspaces";
 
 /**
  * Session lifecycle.
@@ -121,6 +123,8 @@ export const Session = z.object({
   provider: ProviderId,
   model: z.string().nullable(),
   effort: ReasoningEffort.nullable(),
+  /** Explicit speed on a model that offers speed selection. */
+  speed: ModelSpeed.nullable().optional(),
   autonomy: AutonomyLevel,
   /**
    * True while the session is planning (where the provider reports `capabilities.planMode`):
@@ -159,6 +163,10 @@ export const Session = z.object({
    * checkpoints stay; the worktree is recreated from the branch on the next message.
    */
   worktreeRemovedAt: Timestamp.nullable().optional(),
+  /** Recovery, ownership and pin state retained across restarts. */
+  /** Billing identity selected at creation. A missing credential never changes it. */
+  boxIdentity: z.enum(["subscription", "delegated"]).optional(),
+  workspace: WorkspaceState.nullable().optional(),
   /** Set when the session was forked from another one (its conversation and code). */
   forkedFrom: ForkOrigin.nullable().optional(),
   /**

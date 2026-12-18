@@ -173,7 +173,19 @@ export function crewGeometry() {
     hand: new SphereGeometry(0.05, 12, 8),
     eyes: merged(
       [-0.07, 0.07].map((x) =>
-        placed(new SphereGeometry(0.03, 12, 8), x, EYE_Y, eyeZ, undefined, [1, 1, 0.45]),
+        placed(new SphereGeometry(0.032, 12, 8), x, EYE_Y, eyeZ, undefined, [1, 1, 0.45]),
+      ),
+    ),
+    cheeks: merged(
+      [-0.117, 0.117].map((x) =>
+        placed(
+          new SphereGeometry(0.026, 10, 6),
+          x,
+          0.36,
+          frontZ(x, 0.36),
+          [0, x * 4.3, 0],
+          [1, 0.5, 0.45],
+        ),
       ),
     ),
     catchlights: merged(

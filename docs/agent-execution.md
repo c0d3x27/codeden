@@ -2,7 +2,7 @@
 
 > Status: **a proposal awaiting the user's decision**, from design spike #274 (2026-11-14). It changes nothing in `docs/DESIGN.md` or in [remote-runners.md](remote-runners.md) until the user decides. §9 holds the DESIGN.md wording it would change; that wording is **not applied**. One item needs no decision: issue 1 in §8 is a security fix within the existing §11.2 rules.
 
-CodeDen runs each agent's own CLI (`claude` through the Agent SDK, `codex app-server`, `opencode serve`, `agent acp`, `gemini --acp`) as the user, on the user's machine, against the user's own provider homes (`~/.claude`, `~/.codex`, …). Remote runners will also run agents in sandboxes: Docker containers, then Upstash Box (remote-runners phases 4–7; phase 2's exec link merged in #268, phase 3a is in #279). This spike asks three things. Should agents keep running on the host, run in containers on the user's machine when the user opts in, or always run in containers? Where should provider homes and logins live, on the host and in a sandbox? And should Claude keep the Agent SDK or move to headless CLI turns?
+CodeDen runs each agent's own CLI (`claude` through the Agent SDK, `codex app-server`, `opencode serve`, `agent acp`, `agy acp --process-per-session`) as the user, on the user's machine, against the user's own provider homes (`~/.claude`, `~/.codex`, …). Remote runners will also run agents in sandboxes: Docker containers, then Upstash Box (remote-runners phases 4–7; phase 2's exec link merged in #268, phase 3a is in #279). This spike asks three things. Should agents keep running on the host, run in containers on the user's machine when the user opts in, or always run in containers? Where should provider homes and logins live, on the host and in a sandbox? And should Claude keep the Agent SDK or move to headless CLI turns?
 
 ## 1. Recommendation at a glance
 
@@ -29,7 +29,7 @@ Every agent process gets the runner's environment minus CodeDen's own variables 
 | Codex | `$CODEX_HOME`, default `~/.codex` | `auth.json` or the OS keyring (`cli_auth_credentials_store`: `file`, `keyring`, `auto`, `ephemeral`), or `CODEX_API_KEY` / `OPENAI_API_KEY` | Rollouts in `sessions/…` plus SQLite state. Since #278, each thread is archived when no turn runs and unarchived before the next turn, resume or fork (`codex/thread-open.ts`, `codex/history.ts`). Settings has a clean-up for older threads |
 | OpenCode | Its own config and data folders; CodeDen layers `OPENCODE_CONFIG_CONTENT` on top (`opencode/server.ts`) | Its own `auth.json` per connected provider, or provider keys in the environment | Its own database. CodeDen archives each session on create and on resume (`opencode/session.ts`) |
 | Cursor | `~/.cursor` | `agent login`, or `CURSOR_API_KEY` / `CURSOR_AUTH_TOKEN` | Chats are likely listed across workspaces by `agent ls` and `/resume` (#277, unverified) |
-| Gemini CLI | `~/.gemini`; `GEMINI_CLI_HOME` moves it (`gemini/auth.ts`) | `oauth_creds.json` or the system keychain, or `GEMINI_API_KEY` and the other login variables | Per project folder; worktrees are separate folders |
+| Antigravity CLI | `~/.gemini/antigravity-cli` | CLI-managed login, checked with `agy login --status` | Sessions use separate worktrees |
 
 One-shot jobs (the utility model, image generation through Codex) start Codex threads with `ephemeral: true` (`codex/one-shot.ts`, `image/codex-turn.ts`), so they leave no history.
 
@@ -106,7 +106,7 @@ D makes every user install Docker before their first session and build or downlo
 
 ### 4.2 One module in the runner
 
-- **Each adapter describes its home** in a `ProviderHomeSpec` (contracts first). It names the environment variable that moves the home (`CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `GEMINI_CLI_HOME`, OpenCode's config and data folders, Cursor's to be found in #277). It lists which entries are **config** to copy in and which are the **login**, handed over by the broker (§5). Everything else is **state** that stays per session. The UI and orchestration read the spec as a capability, never a provider id.
+- **Each adapter describes its home** in a `ProviderHomeSpec` (contracts first). It names the environment variable that moves the home (`CODEX_HOME`, `CLAUDE_CONFIG_DIR`, OpenCode's config and data folders, Cursor's to be found in #277). It lists which entries are **config** to copy in and which are the **login**, handed over by the broker (§5). Everything else is **state** that stays per session. The UI and orchestration read the spec as a capability, never a provider id.
 - **The runner prepares the home** when a session opens (start or resume), next to `agentSessionOptions`, and adds the variable to the session's `env`. The home is `<runner home>/agent-homes/<project>/<session>/<provider>/`, which mirrors `wt/<project>/<session>/`.
 - **Where the config comes from.** In a sandbox, the server sends the user's provider config over the link, as files with paths relative to the home. It sends them the same way it will send logins (`runner.credentials`, remote-runners §14), but config is not secret. The runner refreshes the copy every time the session opens, so edits the user makes on the Agents page (to their own files, Principle 2) reach the next resume. Paths that only make sense on the user's machine (Windows paths, MCP servers that run host programs) are dropped with a notice.
 - **Never copied:** history, sessions, rollouts, transcripts, SQLite state, logs, caches, and logins (the broker owns those).
@@ -122,7 +122,7 @@ D makes every user install Docker before their first session and build or downlo
 | Codex | `CODEX_HOME` | `config.toml` (model, providers, MCP servers, profiles, features), `AGENTS.md`, `prompts/`, user skills | External tokens (§5.3), else an `auth.json` copy, else `CODEX_API_KEY` | A new home also gets new SQLite state and Codex's own memories. The session neither reads nor adds to the user's |
 | OpenCode | its config and data folders | `opencode.json` and its agents and commands | Provider keys in the environment, else an `auth.json` copy | CodeDen's inline config still layers on top |
 | Cursor | to be found (#277) | `cli-config.json` without permission rules | `CURSOR_API_KEY` | Without a variable that moves its home, a sandbox session uses the image's empty home and the key |
-| Gemini CLI | `GEMINI_CLI_HOME` | `settings.json` (auth type, MCP servers), `GEMINI.md`, policies | `GEMINI_API_KEY`, else an `oauth_creds.json` copy | CodeDen's admin policy files stay in the runner's `gemini/` folder |
+| Antigravity CLI | Isolated home | `settings.json`, `GEMINI.md`, skills | Native sign-in | Do not copy credentials or saved conversations |
 
 Copying an agent's allow-list files into a sandbox follows §11.2: rules the user wrote come with the config, and the start warning still applies.
 
@@ -205,7 +205,7 @@ These are checked in the issues:
 | Claude Code | Agent SDK `query()` with streaming input, over the user's `claude` | `claude -p --session-id/--resume` per turn | **Resume:** the same session files. **Fork:** `--fork-session` exists, but without `upToMessageId`. **Subagents:** `stream-json` still tags `parent_tool_use_id`, but the SDK's transcript readers are gone. **Permissions:** `canUseTool` and the in-process PreToolUse hook (read-only and plan-mode rules) become `--permission-prompt-tool` and hooks in a settings file. **Steering:** lost. **Interrupt:** killing the turn's process. **Startup:** the CLI starts and MCP reconnects on every turn |
 | Codex | `codex app-server` | `codex exec --json` per turn | Loses approvals and escalations through the classifier, steering, elicitations, sub-agent threads and `thread/fork` |
 | OpenCode | A private `opencode serve` per session | `opencode run` | Loses permission asks, questions and the event stream |
-| Cursor, Gemini CLI | ACP | Their print modes | Lose permission requests, plan approval and session load |
+| Cursor, Antigravity CLI | ACP | Their print modes | Lose permission requests, plan approval and session load |
 
 **Keep the SDK and the protocol adapters.** A provider home needs only an environment variable, which every adapter already passes (`claudeEnv` merges `SessionOptions.env`). The only Claude-specific cost is the SDK helpers in §4.3. `persistSession: false` would break resume and fork. `sessionStore` (alpha in SDK 0.3.318) mirrors transcripts to a store CodeDen owns. That is a later option so a conversation can survive a lost sandbox (remote-runners phase 7).
 

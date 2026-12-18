@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { WhisperModelId } from "@codeden/contracts";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { ModelPin, RuntimePin } from "../src/services/voice/local/catalog";
-import { MODEL_PINS, RUNTIME_PINS } from "../src/services/voice/local/catalog";
+import { GPU_RUNTIME_PINS, MODEL_PINS, RUNTIME_PINS } from "../src/services/voice/local/catalog";
 import { LocalSttService } from "../src/services/voice/local/local-stt-service";
 import type { LoadWhisperRuntime } from "../src/services/voice/local/runtime";
 import { extractTgzEntry } from "../src/services/voice/local/tgz";
@@ -78,7 +78,7 @@ describe("local Whisper service", () => {
       label: id,
       hint: "test",
       englishOnly: id.endsWith(".en"),
-      recommended: id === "base.en",
+      cost: 1,
       ...over,
     };
   };
@@ -92,12 +92,15 @@ describe("local Whisper service", () => {
       runtimePins: { "test-x64": opts.runtime ?? runtimePin() },
       models: opts.models ?? [modelPin("base.en"), modelPin("small")],
       loadRuntime: fakeRuntime(calls),
+      // The real check loads the addon in a child process; these addons are fakes.
+      checkPerformance: async () => ({ processor: "cpu", device: null, reason: null, testMs: 1 }),
+      gpuLikely: false,
       idleUnloadMs: 60_000,
     });
     return { svc, settings };
   };
 
-  it("pins a runtime for all six platforms and checksums for every model", () => {
+  it("pins a runtime for all six platforms, GPU builds, and checksums for every model", () => {
     expect(Object.keys(RUNTIME_PINS).sort()).toEqual([
       "darwin-arm64",
       "darwin-x64",
@@ -106,7 +109,14 @@ describe("local Whisper service", () => {
       "win32-arm64",
       "win32-x64",
     ]);
-    for (const pin of [...Object.values(RUNTIME_PINS), ...MODEL_PINS]) {
+    expect(Object.keys(GPU_RUNTIME_PINS).sort()).toEqual([
+      "linux-arm64",
+      "linux-x64",
+      "win32-arm64",
+      "win32-x64",
+    ]);
+    const runtimes = [...Object.values(RUNTIME_PINS), ...Object.values(GPU_RUNTIME_PINS)];
+    for (const pin of [...runtimes, ...MODEL_PINS]) {
       expect(pin.sha256).toMatch(/^[0-9a-f]{64}$/);
       expect(pin.url).toMatch(/^https:\/\/(registry\.npmjs\.org|huggingface\.co)\//);
     }
@@ -117,8 +127,8 @@ describe("local Whisper service", () => {
       "base",
       "small.en",
       "small",
+      "large-v3-turbo",
     ]);
-    expect(MODEL_PINS.filter((m) => m.recommended).map((m) => m.id)).toEqual(["base.en"]);
   });
 
   it("downloads the runtime and a model, verified, with progress", async () => {

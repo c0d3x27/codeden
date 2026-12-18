@@ -48,7 +48,7 @@ export function initialHandoffChoice(
       ?.id ??
     session.provider;
   return provider === session.provider
-    ? { provider, model: session.model, effort: session.effort }
+    ? { provider, model: session.model, effort: session.effort, speed: session.speed }
     : { provider, model: null, effort: null };
 }
 
@@ -131,6 +131,7 @@ function HandoffForm({
       {
         provider: choice.provider,
         ...(choice.model ? { model: choice.model } : {}),
+        speed: choice.speed ?? null,
         ...(choice.effort ? { effort: choice.effort } : {}),
         ...(note.trim() ? { note: note.trim() } : {}),
       },

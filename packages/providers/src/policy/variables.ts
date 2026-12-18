@@ -1,3 +1,4 @@
+import type { RiskAssessment } from "./assessment";
 import { binName, unwrap } from "./command-words";
 import { namesCurrentFolder } from "./current-folder";
 import { hereLength, isWin, type PathContext } from "./paths";
@@ -298,3 +299,11 @@ export function unresolvedTarget(cmd: SimpleCommand, target: string, ctx: PathCo
 
 /** Why an unresolved target asks. */
 export const UNRESOLVED = "a path only known when the command runs";
+
+/**
+ * A change to a place only known when the command runs. It could be CodeDen's home or an agent
+ * CLI's login, so every level asks, Unrestricted included (#695).
+ */
+export function unresolvedRisk(reason: string): RiskAssessment {
+  return { risky: true, action: "outside_worktree", reason, always: true };
+}

@@ -11,6 +11,7 @@ import {
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { Rgb } from "@/lib/oklch";
 import { LOOKOUT_WALL_H, type LookoutLayout, POD, SLAB_H, TABLE } from "../scene/lookout";
+import { architecture } from "./architecture";
 import { at, colour, type Kit } from "./kit";
 import type { FloorPalette } from "./palette";
 import { mapCanvas, signAtlas } from "./textures";
@@ -45,6 +46,7 @@ export function buildLookout(
   const add = (...meshes: (Mesh | null)[]) => {
     for (const m of meshes) if (m) group.add(m);
   };
+  group.add(architecture(l.bounds, LOOKOUT_WALL_H, null, p, kit, unit));
   const slab = boxes(kit, unit, kit.matte(p.floor, { roughness: 0.9 }), [
     { x: cx, y: -SLAB_H / 2, z: cz, w, h: SLAB_H, d },
   ]);

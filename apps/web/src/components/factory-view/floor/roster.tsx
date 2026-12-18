@@ -92,40 +92,28 @@ export function Roster({
   // what clicking the agent does, and the sheet closes).
   if (sheet)
     return (
-      <>
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className="absolute top-2 left-2 z-10 flex min-h-10 items-center gap-2 rounded-lg border border-border bg-background/95 px-3 text-xs font-medium shadow-md"
-          data-testid="factory-view-floor-roster-open"
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetContent
+          side="bottom"
+          className="gap-0 rounded-t-2xl p-0 data-[side=bottom]:h-[70dvh]"
+          data-testid="factory-view-floor-roster"
         >
-          {head}
-        </button>
-        <Sheet open={open} onOpenChange={setOpen}>
-          <SheetContent
-            side="bottom"
-            className="gap-0 rounded-t-2xl p-0 data-[side=bottom]:h-[70dvh]"
-            data-testid="factory-view-floor-roster"
-          >
-            <SheetTitle className="flex items-center gap-2 border-b border-border px-3 py-2.5 text-sm">
-              {head}
-            </SheetTitle>
-            <SheetDescription className="sr-only">
-              Every agent on the factory floor, with its step and status
-            </SheetDescription>
-            {list(false)}
-          </SheetContent>
-        </Sheet>
-      </>
+          <SheetTitle className="flex items-center gap-2 border-b border-border px-3 py-2.5 text-sm">
+            {head}
+          </SheetTitle>
+          <SheetDescription className="sr-only">
+            Every agent on the factory floor, with its step and status
+          </SheetDescription>
+          {list(false)}
+        </SheetContent>
+      </Sheet>
     );
 
+  if (!open) return null;
   return (
     <nav
       aria-label="Crew roster"
-      className={cn(
-        "absolute top-2 bottom-2 left-2 z-10 flex flex-col overflow-hidden rounded-lg border border-border bg-background/95 shadow-md",
-        open ? "w-64" : "w-auto self-start bottom-auto",
-      )}
+      className="absolute inset-y-2 left-2 z-20 flex w-64 flex-col overflow-hidden rounded-lg border border-border bg-background/95 shadow-md"
       data-testid="factory-view-floor-roster"
     >
       <button
@@ -136,16 +124,10 @@ export function Roster({
         className="flex shrink-0 items-center gap-2 border-b border-border px-2.5 py-2 text-xs font-medium hover:bg-muted/60"
       >
         {head}
-        <ChevronLeft
-          className={cn(
-            "ml-auto size-3.5 text-muted-foreground transition-transform",
-            !open && "rotate-180",
-          )}
-          aria-hidden
-        />
-        <span className="sr-only">{open ? "Fold the roster" : "Show the roster"}</span>
+        <ChevronLeft className="ml-auto size-3.5 text-muted-foreground" aria-hidden />
+        <span className="sr-only">Fold the roster</span>
       </button>
-      {open && list(true)}
+      {list(true)}
     </nav>
   );
 

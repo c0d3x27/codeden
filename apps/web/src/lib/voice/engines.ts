@@ -14,6 +14,18 @@ export interface DictationText {
   draft: string;
 }
 
+/**
+ * What a dictation is about, for engines that take hints (local Whisper): the session or
+ * project being written to, whose words the server looks up, and the text before it.
+ */
+export interface DictationContext {
+  sessionId?: string;
+  /** Before a session exists (a new session's composer). */
+  projectId?: string;
+  /** The composer's text before this dictation. */
+  textBefore?: string;
+}
+
 export interface SpeechToText {
   readonly supported: boolean;
   /**
@@ -29,6 +41,7 @@ export interface SpeechToText {
    */
   start(opts: {
     language?: string | null;
+    context?: DictationContext;
     onText: (text: DictationText) => void;
     /** The microphone's input level (RMS, 0..1), from engines that can measure it. */
     onLevel?: (level: number) => void;

@@ -9,6 +9,15 @@ import {
 const ENDED: readonly SessionStatus[] = ["completed", "failed", "stopped"];
 
 /**
+ * The level `level` gives an agent session: Full where it would be Unrestricted on work the
+ * factory, a PM, the orchestrator or an automation started, which the server refuses (#695).
+ */
+function levelFor(s: Session, level: AutonomyLevel): AutonomyLevel {
+  const agentWork = (s.forkedFrom?.startedBy ?? s.startedBy).kind !== "user";
+  return level === "unrestricted" && agentWork ? "full" : level;
+}
+
+/**
  * The project's open agent sessions whose permission level differs from `level`, the one its new
  * sessions start with (§11.2). A session's level is its own from the moment it is created:
  * changing the project's default (or the one in Settings) never reaches a session that exists,
@@ -26,7 +35,7 @@ export function sessionsKeepingLevel(
       s.role === "agent" &&
       !s.archivedAt &&
       !ENDED.includes(s.status) &&
-      s.autonomy !== level,
+      s.autonomy !== levelFor(s, level),
   );
 }
 
@@ -63,14 +72,15 @@ export function planLevelChanges(
   providers: readonly ProviderInfo[],
 ): LevelChange[] {
   return keeping
-    .filter((s) => s.role === "agent" && s.autonomy !== level)
+    .filter((s) => s.role === "agent" && s.autonomy !== levelFor(s, level))
     .map((session) => {
       const live = providers.find((p) => p.id === session.provider)?.capabilities.liveAutonomy;
+      const to = levelFor(session, level);
       return {
         session,
         from: session.autonomy,
-        to: level,
-        raises: raisesLevel(session.autonomy, level),
+        to,
+        raises: raisesLevel(session.autonomy, to),
         appliesFrom: live ? "next_tool_call" : "next_turn",
       };
     });

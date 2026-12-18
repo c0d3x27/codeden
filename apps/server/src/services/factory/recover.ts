@@ -10,7 +10,8 @@ import { isTransientRunnerError, isTurnRunningError } from "../sessions/outbox-h
 import { CI_KICK_NUDGE } from "./ci-kick";
 import { letGoReviewer } from "./cleanup";
 import type { FactoryContext } from "./context";
-import { markStuck } from "./outcomes";
+import { legacyCiWait } from "./legacy-ci";
+import { closeInboxFor } from "./merge";
 import { continuePrompt } from "./prompts-integration";
 import { awaitedProvider, noteProviderWaits, type ProviderWait } from "./provider-wait";
 import { backOffRefused, letGoPrAgent, prAgent } from "./rebase";
@@ -124,11 +125,20 @@ export async function recoverInfraFailures(
   // are the exception: a regression's pause waits on them.
   const paused = loop.state === "paused";
   let next = loop;
-  const providers = ctx.sessions.providers();
+  const providers = ctx.sessions.providers(project.id);
   const waits: ProviderWait[] = [];
   for (const item of ctx.store.items(project.id, ["failed"])) {
     if (paused && item.source !== "revert") continue;
-    if (!recoverable(item) || (opts.only && !opts.only.has(item.id))) continue;
+    if (opts.only && !opts.only.has(item.id)) continue;
+    // This is an upgrade of the CI policy, not a failed agent turn. Re-evaluate
+    // every gate on the existing PR before the merge queue runs, even if the
+    // ownership poll just read it. No new build, empty commit or retry charge.
+    if (legacyCiWait(item)) {
+      if (!opts.resume && !loop.drain && openPr(ctx, project, item)?.state === "open")
+        recheckLegacyCi(ctx, item);
+      continue;
+    }
+    if (!recoverable(item)) continue;
     // A builder that lost a message race to its own turn is told to carry on by `turn-race.ts`.
     if (ownsTurnRaceFailure(ctx, item)) continue;
     // A person merged or closed its PR meanwhile: ownership finishes the item instead.
@@ -151,6 +161,28 @@ export async function recoverInfraFailures(
   return next;
 }
 
+function recheckLegacyCi(ctx: FactoryContext, item: FactoryItem): void {
+  const at = ctx.now().toISOString();
+  ctx.store.updateItem(item.id, (i) => {
+    // Keep the observed head, approval and outstanding review obligations.
+    const nudges: FactoryItem["nudges"] = { ...i.nudges, verifying: at };
+    for (const key of ["ready", "ready_checked", "merge_queued", "owned_checked", CI_KICK_NUDGE])
+      delete nudges[key];
+    return {
+      ...i,
+      stage: "verifying",
+      checks: [],
+      failureKind: null,
+      finishedAt: null,
+      sessionsArchivedAt: null,
+      reason: null,
+      note: null,
+      nudges,
+    };
+  });
+  closeInboxFor(ctx, item.id, "CodeDen resumed verification of this pull request.");
+}
+
 async function recoverOne(
   ctx: FactoryContext,
   project: Project,
@@ -162,15 +194,6 @@ async function recoverOne(
   // The cause is gone (its provider can take work, see above), and nothing of it is busy.
   if (builder && isBusy(builder)) return loop;
   const noCi = NO_CI.test(item.reason ?? "");
-  if (noCi && (await ctx.github.actionsAvailable(project.id)) === false) {
-    return markStuck(
-      ctx,
-      loop,
-      item,
-      "CI can never run on this repository: GitHub Actions are turned off, or no workflow is active",
-      'Turn GitHub Actions (or the workflow) on and retry the item, or turn off "Require CI" in the factory settings.',
-    );
-  }
   const pr = openPr(ctx, project, item, builder);
   const at = ctx.now().toISOString();
   const reviewer = item.reviewerSessionId
@@ -188,6 +211,18 @@ async function recoverOne(
   // rebase or CI request would be its first and only instruction, so it counts as gone.
   const lost = builder !== undefined && neverRanTurn(ctx.repo, builder);
   if (pr) {
+    // Never send an agent to push an empty commit for an old no-CI wait
+    // unless an applicable workflow is still positively identified.
+    const kick =
+      noCi &&
+      (await ctx.github
+        .prDetails(project.id, pr.number)
+        .then(
+          async (detail) =>
+            detail.checks === "none" &&
+            (await ctx.github.ciExpectation(project.id, detail)) === "configured",
+        )
+        .catch(() => false));
     // One its provider refused to open (signed out, a CLI too old) also keeps new work off that
     // provider, as a builder's refused start does (`progress.ts`), so its successor starts on
     // another provider; not when the factory learned something about the provider since that
@@ -225,7 +260,7 @@ async function recoverOne(
         nudges: {
           ...freshNudges(agent.nudges, at),
           verifying: at,
-          ...(noCi ? { [CI_KICK_NUDGE]: at } : {}),
+          ...(kick ? { [CI_KICK_NUDGE]: at } : {}),
         },
       };
     });

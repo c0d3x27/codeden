@@ -21,6 +21,8 @@ function changeSummary(patch: UpdateSessionRequest): string {
     return `Keep going until checks pass${patch.checkRounds ? `, up to ${patch.checkRounds} ${patch.checkRounds === 1 ? "round" : "rounds"}` : ""}`;
   }
   if (patch.autonomy !== undefined) return `Permissions: ${AUTONOMY[patch.autonomy].label}`;
+  if (patch.speed !== undefined)
+    return patch.model !== undefined ? "Model and speed changed" : "Speed changed";
   if (patch.model !== undefined && patch.effort !== undefined) return "Model and effort changed";
   return patch.model !== undefined ? "Model changed" : "Effort changed";
 }
@@ -84,6 +86,7 @@ export function SessionOptions({ session, running }: { session: Session; running
   return (
     <>
       <ModelPicker
+        speed
         providers={providers}
         projectId={session.projectId}
         lockedProvider={session.provider}
@@ -113,13 +116,20 @@ export function SessionOptions({ session, running }: { session: Session; running
                 />
               )
         }
-        value={{ provider: session.provider, model: session.model, effort: session.effort }}
+        value={{
+          provider: session.provider,
+          model: session.model,
+          effort: session.effort,
+          speed: session.speed ?? null,
+        }}
         shortcut
         onChange={(next) => {
           const patch: UpdateSessionRequest = {};
           if (next.model !== session.model) patch.model = next.model;
           if (next.effort !== session.effort) patch.effort = next.effort;
-          if (patch.model !== undefined || patch.effort !== undefined) save(patch);
+          if (next.speed !== undefined && next.speed !== (session.speed ?? null))
+            patch.speed = next.speed;
+          if (Object.keys(patch).length > 0) save(patch);
         }}
       />
       {session.role === "agent" && (

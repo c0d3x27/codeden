@@ -12,6 +12,17 @@ export function findWebDir(explicit?: string): string | undefined {
   );
 }
 
+/**
+ * How long a browser may keep a file of the built UI. The files under `assets/` are named by a
+ * hash of their content, so they never change: kept for good, the app (and the desktop window)
+ * reuses them and their compiled code on every later start instead of fetching and compiling
+ * them again. Everything else (`index.html`, which names the current assets, the favicon,
+ * `boot.js`) is checked on every load, so an update shows at once.
+ */
+export function webCacheControl(path: string): string {
+  return /[\\/]assets[\\/]/.test(path) ? "private, max-age=31536000, immutable" : "no-cache";
+}
+
 /** Serve the SPA: static files, then `index.html` for any other non-API GET (client routing). */
 export function mountWeb(app: Hono, webDir: string | undefined): void {
   if (!webDir) {
@@ -19,9 +30,18 @@ export function mountWeb(app: Hono, webDir: string | undefined): void {
     return;
   }
   const index = indexReader(join(webDir, "index.html"));
-  app.use("/*", serveStatic({ root: webDir }));
+  app.use(
+    "/*",
+    serveStatic({
+      root: webDir,
+      onFound: (path, c) => {
+        c.header("cache-control", webCacheControl(path));
+      },
+    }),
+  );
   app.get("*", (c) => {
     if (c.req.path.startsWith("/api/")) return c.notFound();
+    c.header("cache-control", "no-cache");
     return c.html(index() ?? NOT_BUILT);
   });
 }

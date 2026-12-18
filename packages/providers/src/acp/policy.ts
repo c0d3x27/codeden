@@ -1,5 +1,6 @@
 import type { ApprovalAction, AutonomyLevel, SessionOptions } from "@codeden/contracts";
 import { asksAtEveryLevel, mostSevere, touchesCodeden } from "../policy/assessment";
+import { pathApi } from "../policy/paths";
 import { readOnlyCommandDenial } from "../policy/read-only";
 import {
   classifyCommand,
@@ -54,6 +55,9 @@ export const WRITE_KINDS = new Set(["edit", "delete", "move"]);
  * - supervised -> every edit and command goes to the user, plus anything risky
  * - auto       -> only risky calls go to the user
  * - full       -> only writes outside the worktree go to the user
+ * - unrestricted -> only what every level asks about (CodeDen's credentials, CLI logins,
+ *                   allow-lists), an edit that names no file and the plan approval go to the
+ *                   user; refusals remain
  * While planning, edits and writing commands are refused at every level. Tools of CodeDen's
  * own (trusted) MCP servers never ask; other MCP and unknown tools ask under supervised and
  * are refused for read-only sessions.
@@ -97,7 +101,7 @@ export class AcpPolicy {
     if (kind === "execute") return this.shell(call);
     if (WRITE_KINDS.has(kind)) return this.edit(call);
     if (kind === "read" || kind === "search") {
-      return this.gate(this.firstRisk(pathsOf(call, this.ctx.cwd), classifyRead), undefined, true);
+      return this.gate(this.firstRisk(this.paths(call), classifyRead), undefined, true);
     }
     if (kind === "fetch") {
       const url = str(call.rawInput, "url");
@@ -131,7 +135,7 @@ export class AcpPolicy {
 
   private shell(call: AcpToolState): AcpPolicyDecision {
     const command = commandOf(call);
-    const dir = workdirOf(call, this.ctx.cwd);
+    const dir = this.workdir(call);
     // The folder first (#613), so an ordinary risk Full allows can't hide a run outside the worktree.
     const risk = mostSevere([
       workdirRisk([command], dir, this.ctx),
@@ -158,7 +162,7 @@ export class AcpPolicy {
             : "This session has read-only permissions: it cannot edit files, commit or push. Report what you found instead.",
       };
     }
-    const paths = pathsOf(call, this.ctx.cwd);
+    const paths = this.paths(call);
     if (!paths.length) return this.unknown("file_change", "The agent didn't say which file");
     return this.gate(this.firstRisk(paths, classifyWrite), "file_change");
   }
@@ -215,17 +219,29 @@ export class AcpPolicy {
       return ALLOW;
     }
     if (!risk.risky) return ALLOW;
+    // Unrestricted skips every approval but what every level asks about.
+    if (this.autonomy === "unrestricted" && !asksAtEveryLevel(risk)) return ALLOW;
     const always = alwaysRisky || asksAtEveryLevel(risk);
     if (this.autonomy === "full" && risk.action !== "outside_worktree" && !always) return ALLOW;
     return { kind: "ask", action: risk.action, reason: risk.reason };
   }
 
+  /** The paths a call names, resolved for the context's platform as the risk checks read them. */
+  private paths(call: AcpToolState): string[] {
+    return pathsOf(call, this.ctx.cwd, pathApi(this.ctx));
+  }
+
+  /** The folder a command runs in, resolved the same way. */
+  private workdir(call: AcpToolState): string {
+    return workdirOf(call, this.ctx.cwd, pathApi(this.ctx));
+  }
+
   private key(call: AcpToolState): string {
     const kind = typeof call.kind === "string" ? call.kind : "other";
     if (kind === "execute") {
-      return `execute:${workdirOf(call, this.ctx.cwd)}\n${commandOf(call)}`;
+      return `execute:${this.workdir(call)}\n${commandOf(call)}`;
     }
-    const paths = pathsOf(call, this.ctx.cwd).sort().join("\n");
+    const paths = this.paths(call).sort().join("\n");
     return `${kind}:${call.name ?? ""}:${paths || (call.title ?? "")}`;
   }
 }

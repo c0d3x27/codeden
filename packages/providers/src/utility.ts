@@ -3,6 +3,7 @@ export interface OneShotRequest {
   prompt: string;
   /** Provider model id; each provider picks a small default when omitted. */
   model?: string;
+  speed?: import("@codeden/contracts").ModelSpeed;
   /** System prompt replacing the provider's coding-agent prompt. */
   system?: string;
   /** Default 60s. */

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import type { ExecutableLookup } from "@codeden/providers";
@@ -317,69 +317,31 @@ describe("SetupService", () => {
     expect(other.check?.fix?.command).toBe("curl https://cursor.com/install -fsS | bash");
   });
 
-  it("checks Gemini CLI: its version and the login in its own settings, never the credentials", async () => {
-    const home = mkdtempSync(join(tmpdir(), "codeden-gemini-home-"));
-    mkdirSync(join(home, ".gemini"));
-    const settings = (selectedType: string) =>
-      writeFileSync(
-        join(home, ".gemini", "settings.json"),
-        JSON.stringify({ security: { auth: { selectedType } } }),
-      );
-    const run = async (version: string | null, env: NodeJS.ProcessEnv = {}) => {
-      const table: Record<string, Partial<ExecResult>> = version
-        ? { "gemini --version": { stdout: version } }
-        : {};
-      const status = await service(table, { userHome: home, env }).status();
-      return { status, check: status.checks.find((c) => c.id === "gemini") };
+  it("checks agy login on the detected copy and never exposes its output", async () => {
+    const run = async (code: number, version = "1.5.30") => {
+      const setup = service({
+        "agy --version": { stdout: version },
+        "agy login --status": { code, stdout: "oauth-personal secret-token" },
+      });
+      const status = await setup.status();
+      expect(JSON.stringify(status)).not.toContain("secret-token");
+      return status.checks.find((c) => c.id === "antigravity");
     };
-
-    settings("oauth-personal");
-    writeFileSync(
-      join(home, ".gemini", "google_accounts.json"),
-      JSON.stringify({ active: "dev@example.com" }),
-    );
-    writeFileSync(join(home, ".gemini", "oauth_creds.json"), '{"refresh_token":"secret"}');
-    const signedIn = await run("0.68.0");
-    expect(signedIn.check).toMatchObject({
-      label: "Gemini CLI",
+    expect(await run(0)).toMatchObject({
       state: "ok",
-      version: "0.68.0",
       loggedIn: true,
       authMethod: "oauth-personal",
-      account: "dev@example.com",
     });
-    expect(JSON.stringify(signedIn.check)).not.toContain("secret");
-    expect(signedIn.status.ready).toBe(true);
-
-    // An API key login without the key in CodeDen's environment can't be confirmed.
-    settings("gemini-api-key");
-    const unknown = await run("0.68.0");
-    expect(unknown.check).toMatchObject({ state: "warning", loggedIn: null });
-    expect(unknown.check?.fix).toEqual({ kind: "login", command: "/bin/gemini" });
-    expect((await run("0.68.0", { GEMINI_API_KEY: "k" })).check).toMatchObject({
-      state: "ok",
-      authMethod: "gemini-api-key",
-    });
-
-    rmSync(join(home, ".gemini"), { recursive: true });
-    const signedOut = await run("0.69.0-preview.1");
-    expect(signedOut.check).toMatchObject({ state: "missing", installed: true, loggedIn: false });
-
-    const old = await run("0.67.0");
-    expect(old.check).toMatchObject({
+    expect(await run(1)).toMatchObject({
       state: "missing",
-      installed: true,
-      version: "0.67.0",
-      message: "Gemini CLI 0.67.0 is too old (needs 0.68.0+)",
+      loggedIn: false,
+      fix: { kind: "login", command: "/bin/agy login" },
     });
-    expect(old.check?.fix).toEqual({
-      kind: "upgrade",
-      command: "npm install -g @google/gemini-cli@latest",
+    expect(await run(2)).toMatchObject({ state: "warning", loggedIn: null });
+    expect(await run(0, "1.5.29")).toMatchObject({
+      state: "missing",
+      fix: { kind: "upgrade", command: "agy update" },
     });
-
-    const missing = await run(null);
-    expect(missing.check).toMatchObject({ state: "missing", installed: false });
-    expect(missing.check?.fix?.command).toBe("npm install -g @google/gemini-cli");
   });
 
   it("persists completion in settings and hands out login commands", () => {

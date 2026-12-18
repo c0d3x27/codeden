@@ -160,6 +160,13 @@ export function mockOrchestration(world: MockWorld, deps: Deps): OrchestrationPa
         result = { status: "started", sessionId };
       }
       const now = new Date().toISOString();
+      const item = world.snapshot.inbox.find((i) => i.id === id);
+      if (item)
+        world.emitDomain({
+          type: "inbox.updated",
+          sessionId: null,
+          payload: { item: { ...item, status: "resolved", resolvedAt: now, updatedAt: now } },
+        });
       return {
         conflict: { ...record, status: "resolved", resolution: decision, resolvedAt: now },
         result,

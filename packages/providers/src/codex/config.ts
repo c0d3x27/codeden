@@ -26,6 +26,10 @@ import type {
  * - full       -> workspace-write + `on-request`, with network on: the same, and only writes
  *                 outside the worktree reach the user (with `never`, `git commit` could not run
  *                 at all: the sandbox keeps `.git` read-only)
+ * - unrestricted -> the same sandbox as full, so what Codex asks to run outside it still
+ *                 reaches CodeDen's policy (`./policy`), which approves all of it but what every
+ *                 level asks about (CodeDen's credentials, CLI logins, allow-lists); sub-agents
+ *                 Codex spawns take the thread's policy
  */
 export function codexPolicy(
   autonomy: AutonomyLevel,

@@ -1,9 +1,10 @@
 import { type RiskAssessment, risky, SAFE } from "./assessment";
+import { outsideGuards } from "./codeden-home";
 import { binName, unwrap } from "./command-words";
 import { isWin, isWritable, type PathContext, providerPath, SHELL_DRIVES } from "./paths";
 import { findPaths, readFd, readFind, xargsCommand } from "./search-runs";
 import { type ShellDialect, type SimpleCommand, wordPaths } from "./shell";
-import { UNRESOLVED, unresolvedTarget } from "./variables";
+import { UNRESOLVED, unresolvedRisk, unresolvedTarget } from "./variables";
 
 /**
  * Deletes outside the worktree (§11.2). `rm`, `del`, `Remove-Item` and their kin ask when they
@@ -85,16 +86,30 @@ export function classifyDelete(
   if (!own) return SAFE;
   for (const target of own) {
     const where = outside(target, ctx, cmd);
-    if (where !== undefined) return risky("outside_worktree", `Deletes ${target}${where}`);
+    if (where !== undefined) return deletesIn(target, where, `Deletes ${target}${where}`, ctx);
   }
   if (!source) return SAFE;
   for (const target of listedPaths(source, ctx)) {
     const where = outside(target, ctx, source);
     if (where !== undefined) {
-      return risky("outside_worktree", `Deletes what a pipe lists from ${target}${where}`);
+      return deletesIn(target, where, `Deletes what a pipe lists from ${target}${where}`, ctx);
     }
   }
   return SAFE;
+}
+
+/**
+ * A delete outside the worktree (`where`, from `outside`); every level asks when it reaches what
+ * they guard or is only known when the command runs (#695).
+ */
+function deletesIn(
+  target: string,
+  where: string,
+  reason: string,
+  ctx: PathContext,
+): RiskAssessment {
+  if (where === `, ${UNRESOLVED}`) return unresolvedRisk(reason);
+  return { ...risky("outside_worktree", reason), ...outsideGuards(target, ctx) };
 }
 
 /**
@@ -161,12 +176,12 @@ function searchDelete(
   for (const root of search.roots.length > 0 ? search.roots : ["."]) {
     const where = outside(root, ctx, cmd);
     if (where !== undefined) {
-      return risky("outside_worktree", `Deletes what ${bin} finds in ${root}${where}`);
+      return deletesIn(root, where, `Deletes what ${bin} finds in ${root}${where}`, ctx);
     }
   }
   for (const target of named) {
     const where = outside(target, ctx, cmd);
-    if (where !== undefined) return risky("outside_worktree", `Deletes ${target}${where}`);
+    if (where !== undefined) return deletesIn(target, where, `Deletes ${target}${where}`, ctx);
   }
   return SAFE;
 }

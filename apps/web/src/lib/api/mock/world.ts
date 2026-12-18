@@ -106,6 +106,14 @@ export class MockWorld {
     return () => this.listeners.delete(listener);
   }
 
+  /** An agent drives the session's browser for a few seconds (ephemeral, like the server). */
+  agentBrowser(sessionId: string, ms = 3_000): void {
+    for (const l of this.listeners) l({ type: "browser", sessionId, acting: true });
+    setTimeout(() => {
+      for (const l of this.listeners) l({ type: "browser", sessionId, acting: false });
+    }, ms);
+  }
+
   private broadcast(env: EventEnvelope) {
     this.log.push(env);
     if (this.log.length > 2000) this.log.splice(0, 500);

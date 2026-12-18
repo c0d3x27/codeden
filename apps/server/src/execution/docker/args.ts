@@ -247,7 +247,7 @@ export function runArgs(
     SANDBOX_HOME,
     "--backend",
     "docker",
-    "--no-builtin",
+    ...(spec.fake ? ["--no-builtin"] : []),
     ...(spec.fake ? ["--fake"] : []),
   ];
 }

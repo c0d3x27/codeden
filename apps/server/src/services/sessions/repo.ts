@@ -160,6 +160,39 @@ export class SessionRepo {
    * Apply `change` to the current row and append `session.updated` when it changed. Synchronous
    * end to end, so there is no read-modify-write race with event ingestion.
    */
+  /** Only the owning server can grant an exclusive transition. Delivery and cleanup
+   * check this synchronously before the first await. The intent is also in the event log. */
+  private readonly transitioning = new Set<string>();
+  moving(id: string) {
+    return this.transitioning.has(id);
+  }
+  async exclusive<T>(ids: string[], action: () => Promise<T>): Promise<T> {
+    if (ids.some((id) => this.moving(id)))
+      throw new Error("Workspace is busy. Retry when the operation finishes.");
+    for (const id of ids) this.transitioning.add(id);
+    try {
+      return await action();
+    } finally {
+      for (const id of ids) this.transitioning.delete(id);
+    }
+  }
+  workspaceUpdate(ids: string[], change: (session: Session) => Session) {
+    this.store.append(
+      ids.map((sessionId) => ({
+        type: "session.updated" as const,
+        sessionId,
+        payload: { session: change(this.get(sessionId)) },
+      })),
+    );
+  }
+  workspaceSessions() {
+    return this.db
+      .select()
+      .from(sessions)
+      .where(or(isNotNull(sessions.worktreePath), isNotNull(sessions.workspace)))
+      .all()
+      .map(rowToSession);
+  }
   update(id: string, change: (s: Session) => Session): Session {
     const current = this.get(id);
     const next = change(current);
@@ -526,6 +559,36 @@ export class SessionRepo {
       (r) => r.data,
     );
     return newest === undefined ? rows : rows.reverse();
+  }
+
+  /** Paths touched by a group of running builders. Project just the names
+   * once in SQLite, avoiding a transcript and patch download per session. */
+  editedPaths(sessionIds: string[]): Map<string, Set<string>> {
+    const result = new Map<string, Set<string>>();
+    if (!sessionIds.length) return result;
+    const paths = this.db
+      .selectDistinct({
+        id: items.sessionId,
+        path: sql<string>`json_extract(edit.value, '$.path')`,
+        previous: sql<string | null>`json_extract(edit.value, '$.previousPath')`,
+      })
+      .from(items)
+      .innerJoin(sql`json_each(${items.data}, '$.changes') AS edit`, sql`1`)
+      .where(
+        and(
+          inArray(items.sessionId, sessionIds),
+          eq(items.kind, "tool_call"),
+          sql`json_extract(${items.data}, '$.toolKind') = 'file_edit'`,
+        ),
+      )
+      .all();
+    for (const { id, path, previous } of paths) {
+      const files = result.get(id) ?? new Set<string>();
+      if (path) files.add(path);
+      if (previous) files.add(previous);
+      result.set(id, files);
+    }
+    return result;
   }
 
   /** Every `file_edit` tool call of the session, subagents' included, oldest first. */

@@ -1,4 +1,8 @@
-# Remote runners: design and plan
+# Remote runners
+
+**Implementation update for v0.8**. [Workspace lifecycle and operator guide](workspace-lifecycle.md) supersedes the placement, credential and retention assumptions in the original design below. All-role placement is opt-in. The cleanup migration applies to every installation.
+
+## Original design and plan
 
 > Status: **proposed 2026-11-12**, from a design spike. Once merged, it is part of the design (`docs/DESIGN.md` §4.2, §4.3, §15.2, §19 point here). Anything marked **Needs the user's decision** touches the network or security rules and stays unchanged until the user decides.
 

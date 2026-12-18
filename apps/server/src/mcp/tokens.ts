@@ -58,6 +58,16 @@ export class McpTokenStore {
     };
   }
 
+  /** Sessions that hold at least one live token: their provider process may still run. */
+  liveSessionIds(): Set<string> {
+    const rows = this.db
+      .selectDistinct({ sessionId: mcpTokens.sessionId })
+      .from(mcpTokens)
+      .where(isNull(mcpTokens.revokedAt))
+      .all();
+    return new Set(rows.map((r) => r.sessionId));
+  }
+
   /** Revoke one token (the provider process it was minted for never started). */
   revoke(token: string): void {
     this.db

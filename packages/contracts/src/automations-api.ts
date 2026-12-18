@@ -1,10 +1,11 @@
 import { z } from "zod";
 import { StartSessionResponse } from "./api";
-import { AutonomyLevel, Id, ProviderId, QuietHours, ReasoningEffort, Timestamp } from "./common";
+import { Id, ModelSpeed, ProviderId, QuietHours, ReasoningEffort, Timestamp } from "./common";
 import {
   Automation,
   AutomationAction,
   AutomationGuards,
+  AutomationLevel,
   AutomationRun,
   AutomationRunStatus,
   AutomationTarget,
@@ -53,7 +54,9 @@ export const AutomationFileFrontmatter = z.object({
   provider: ProviderId.optional(),
   model: z.string().optional(),
   effort: ReasoningEffort.optional(),
-  autonomy: AutonomyLevel.optional(),
+  /** Optional speed on the selected provider and model. */
+  speed: ModelSpeed.nullable().optional(),
+  autonomy: AutomationLevel.optional(),
   guards: AutomationGuardsPatch.optional(),
   /** Triage policy (`action: triage` only). */
   policy: TriagePolicy.optional(),

@@ -11,7 +11,12 @@
  * Loaded by `cli.ts` once the launcher has picked the version to run. Kept light: the server
  * code (`commands.ts`) loads only for the commands that need it, never for `runner-link`.
  */
-import { CODEDEN_VERSION, RunnerLinkExit } from "@codeden/contracts";
+import {
+  CODEDEN_VERSION,
+  MIN_NODE_VERSION,
+  meetsMinNodeVersion,
+  RunnerLinkExit,
+} from "@codeden/contracts";
 import { HELP, type ParsedCli, parseCli } from "./args";
 import { homeFromArgs } from "./launcher";
 
@@ -56,9 +61,10 @@ async function main(): Promise<number> {
     console.log(CODEDEN_VERSION);
     return 0;
   }
-  const nodeMajor = Number(process.versions.node.split(".")[0]);
-  if (nodeMajor < 24) {
-    console.error(`CodeDen needs Node.js 24 or newer (found ${process.versions.node}).`);
+  if (!meetsMinNodeVersion(process.versions.node)) {
+    console.error(
+      `CodeDen needs Node.js ${MIN_NODE_VERSION} or newer (found ${process.versions.node}).`,
+    );
     return 1;
   }
   if (positionals[0] === "runner-link") {
@@ -69,7 +75,11 @@ async function main(): Promise<number> {
 }
 
 main().then(
-  (code) => process.exit(code),
+  (code) => {
+    // Allow pending HTTP handles to close on Windows after a health probe.
+    if (process.argv.slice(2).includes("status")) process.exitCode = code;
+    else process.exit(code);
+  },
   (error: unknown) => {
     console.error(error instanceof Error ? error.message : error);
     process.exit(1);

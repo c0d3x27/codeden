@@ -1,8 +1,18 @@
 import { createHash, type Hash } from "node:crypto";
-import { createReadStream, existsSync, mkdirSync, rmSync, statSync } from "node:fs";
+import {
+  createReadStream,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { open, rename } from "node:fs/promises";
-import { dirname } from "node:path";
-import type { PinnedFile } from "./catalog";
+import { dirname, join } from "node:path";
+import type { PinnedFile, RuntimePin } from "./catalog";
+import { extractTgzEntry } from "./tgz";
 
 /** Why a download failed; `incomplete` leaves the partial file so the next try resumes. */
 export class DownloadError extends Error {
@@ -115,4 +125,22 @@ export async function downloadVerified(opts: DownloadOptions): Promise<void> {
     );
   }
   await rename(partial, dest);
+}
+
+/** Download a runtime archive, verified, put its addon at `addonPath`, and drop the archive. */
+export async function installAddon(
+  pin: RuntimePin,
+  archive: string,
+  addonPath: string,
+  signal: AbortSignal,
+  onProgress: (received: number) => void,
+  fetchImpl?: typeof fetch,
+): Promise<void> {
+  await downloadVerified({ file: pin, dest: archive, fetch: fetchImpl, signal, onProgress });
+  const addon = extractTgzEntry(readFileSync(archive), pin.entry);
+  mkdirSync(join(addonPath, ".."), { recursive: true });
+  const staging = `${addonPath}.tmp`;
+  writeFileSync(staging, addon, { mode: 0o755 });
+  renameSync(staging, addonPath);
+  rmSync(archive, { force: true });
 }

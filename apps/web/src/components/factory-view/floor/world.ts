@@ -14,6 +14,7 @@ import { sceneEvents } from "../scene/transitions";
 import type { Box3D } from "./camera";
 import { Crew } from "./crew";
 import { occupiedSeats } from "./desk-props";
+import { WorkshopDisplay } from "./display";
 import { tipColour } from "./figure-look";
 import type { FigureFrame } from "./frames";
 import { clear, colour, Kit, Pool } from "./kit";
@@ -63,6 +64,7 @@ export class FloorWorld {
   private lookoutKit = new Kit();
   private chuteKit = new Kit();
   private readonly shared = new Kit();
+  readonly display = new WorkshopDisplay(this.shared);
   private retired: Kit[] = [];
   private readonly unit = this.shared.own(new BoxGeometry(1, 1, 1));
   private readonly windowGeo = this.shared.own(new PlaneGeometry(0.2, 0.15));
@@ -84,10 +86,11 @@ export class FloorWorld {
   frames: FigureFrame[] = [];
 
   constructor() {
-    this.workshop.add(this.hall, this.props);
+    this.workshop.add(this.hall, this.props, this.display.group);
     this.lookoutRoot.add(this.lookout);
     this.root.add(
       this.lights.hemi,
+      this.lights.rim,
       this.lights.sun,
       this.lights.sun.target,
       this.workshop,
@@ -119,6 +122,7 @@ export class FloorWorld {
   update(content: WorldContent, t: number, reduced: boolean): void {
     const { layout, scene, palette, lookout } = content;
     this.content = content;
+    this.display.place(layout, lookout?.bounds.x1 ?? 0);
     const hallKey = JSON.stringify([
       layout.bounds,
       layout.zones,
@@ -127,6 +131,7 @@ export class FloorWorld {
     ]);
     if (hallKey !== this.keys.hall) {
       this.keys.hall = hallKey;
+
       this.retire(this.hall, this.hallKit);
       this.hallKit = new Kit();
       this.hall.add(buildWorkshop(layout, palette, this.hallKit));
@@ -196,6 +201,7 @@ export class FloorWorld {
     const scene = this.content?.scene;
     if (!scene) return false;
     return (
+      this.display.light.settling ||
       this.motion.busy(t) ||
       this.storeys.moving(t) ||
       this.capsules.some((s) => t < s + CAPSULE_S) ||
@@ -217,6 +223,7 @@ export class FloorWorld {
     const poses = this.storeys.pose(t);
     this.place(poses);
     const still = reduced || c.scene.stopped;
+    this.display.light.update(t, c.palette.dark, reduced, c.scene.stopped);
     const all = still
       ? seatFrames(c.scene, c.layout, c.lookout)
       : this.motion.frames(c.scene, c.layout, t, c.lookout);
@@ -243,6 +250,7 @@ export class FloorWorld {
   private place(poses: Record<StoreyId, StoreyPose>): void {
     const l = this.content?.lookout;
     const w = poses.workshop;
+    this.display.group.visible = w.crew;
     this.workshop.position.set(w.offset.x, w.offset.y, w.offset.z);
     const k = poses.lookout;
     this.lookoutRoot.position.set(k.offset.x, (l?.y ?? 0) + k.offset.y, k.offset.z);

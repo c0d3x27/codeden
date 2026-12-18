@@ -263,7 +263,7 @@ describe("entities", () => {
     // The provider refused to open it because its CLI is too old (#269).
     const refused = {
       code: "open_failed",
-      message: "Gemini CLI 0.36.0 is too old",
+      message: "Antigravity CLI 1.5.20 is too old",
       kind: "setup" as const,
     };
     expect(roundTrip(Session, { ...sampleSession, startError: refused }).startError).toEqual(
@@ -520,10 +520,10 @@ describe("provider contracts", () => {
     expect(broken.broken?.[0]?.reason).toBe("points at a missing package");
     // A CLI too old to run names the oldest version that does (#269).
     const tooOld = roundTrip(ProviderStatus, {
-      providerId: "gemini",
+      providerId: "antigravity",
       installed: true,
-      version: "0.36.0",
-      executablePath: "/usr/bin/gemini",
+      version: "1.5.20",
+      executablePath: "/usr/bin/agy",
       loggedIn: null,
       authMethod: null,
       account: null,
@@ -532,14 +532,14 @@ describe("provider contracts", () => {
       issues: [
         {
           code: "version_unsupported",
-          message: "Gemini CLI 0.36.0 is too old (needs 0.68.0+). Update it.",
-          fix: { kind: "upgrade", command: "npm install -g @google/gemini-cli@latest" },
-          minVersion: "0.68.0",
+          message: "Antigravity CLI 1.5.20 is too old (needs 1.5.30+). Update it.",
+          fix: { kind: "upgrade", command: "agy update" },
+          minVersion: "1.5.30",
         },
       ],
       checkedAt: ts,
     });
-    expect(tooOld.issues[0]?.minVersion).toBe("0.68.0");
+    expect(tooOld.issues[0]?.minVersion).toBe("1.5.30");
     roundTrip(RuntimeResponse, { kind: "approval", decision: "deny", message: "no" });
     roundTrip(RuntimeResponse, {
       kind: "approval",
