@@ -90,8 +90,8 @@ function ForkedFromRow({ origin }: { origin: ForkOrigin }) {
 }
 
 /**
- * How full the context window is, as the provider last reported it in this view, and the
- * session's cost from the usage ledger. A figure that wasn't reported shows as "—" (§12.6).
+ * How full the context window is, as the provider last reported it (stored with the session),
+ * and the session's cost from the usage ledger. A figure that wasn't reported shows as "—" (§12.6).
  * The percentage and level come from the same helper as the header's context chip.
  */
 function ContextWindow({ session }: { session: Session }) {

@@ -39,19 +39,29 @@ export function CompactNowButton({
   );
 }
 
-/** When the figure was reported: during the running turn, or at the end of the last one. */
-function useReportedAt(session: Session): string | null {
+/** The root thread's last turn, as the store holds it. */
+function useLastTurn(session: Session) {
   return useTranscriptsStore((s) => {
     const t = s.byId[session.id];
     const threadId = t?.rootThreadId ?? session.rootThreadId;
     const lastId = threadId ? t?.threads[threadId]?.turnIds.at(-1) : undefined;
-    const turn = lastId ? t?.turns[lastId] : undefined;
-    if (!turn) return null;
-    if (turn.status === "running") return "Reported during the running turn";
-    return turn.completedAt
-      ? `Reported at the end of the last turn, ${ago(turn.completedAt)}`
-      : null;
+    return lastId ? t?.turns[lastId] : undefined;
   });
+}
+
+/**
+ * When the figure was reported. Rendered inside the popover, so "ago" is worked out as it opens.
+ * Some providers report the context only when a turn ends, so a running turn's figure may be the
+ * previous turn's.
+ */
+function ReportedAt({ turn }: { turn: ReturnType<typeof useLastTurn> }) {
+  const text =
+    turn?.status === "running"
+      ? "A turn is running: this is the last figure reported"
+      : turn?.completedAt
+        ? `Reported at the end of the last turn, ${ago(turn.completedAt)}`
+        : null;
+  return text && <p className="text-muted-foreground">{text}</p>;
 }
 
 /**
@@ -67,7 +77,7 @@ export function SessionContextChip({
   className?: string;
 }) {
   const usage = useTranscriptsStore((s) => s.byId[session.id]?.usage);
-  const reportedAt = useReportedAt(session);
+  const lastTurn = useLastTurn(session);
   const action = useCompactSession(session);
   const reading = contextReading(usage);
   if (!reading) return null;
@@ -97,11 +107,13 @@ export function SessionContextChip({
           What the next message sends: the whole conversation so far, the instructions and the tool
           list.
         </p>
-        {reportedAt && <p className="text-muted-foreground">{reportedAt}</p>}
+        <ReportedAt turn={lastTurn} />
         {action.supported ? (
           <CompactNowButton action={action} className="-ml-2 self-start" />
         ) : (
-          session.role !== "agent" && (
+          // Start fresh is offered for the role's current session only.
+          session.role !== "agent" &&
+          !session.archivedAt && (
             <p className="text-muted-foreground">
               To begin with an empty context, use Start fresh in the ⋯ menu.
             </p>
