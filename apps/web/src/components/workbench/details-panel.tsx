@@ -1,16 +1,18 @@
 import type { ForkOrigin, Session, SessionChecks } from "@codeden/contracts";
 import { Link } from "@tanstack/react-router";
-import { Brain, FoldVertical } from "lucide-react";
+import { Brain } from "lucide-react";
 import type { ReactNode } from "react";
 import { ProviderMark } from "@/components/common/bits";
 import { AutonomyBadge } from "@/components/thread/autonomy";
-import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import { CompactNowButton } from "@/components/usage/context-chip";
 import { SessionCostText } from "@/components/usage/session-cost";
 import { useCompactSession } from "@/lib/compact-session";
+import { CONTEXT_BAR, CONTEXT_TEXT, contextReading } from "@/lib/context-usage";
 import { forkOriginLabel, forkOriginText } from "@/lib/fork-origin";
 import { ago, compact, duration, statusLabel } from "@/lib/format";
 import { useSession } from "@/lib/queries";
+import { cn } from "@/lib/utils";
 import { useTranscriptsStore } from "@/stores/transcripts";
 import { useVoiceStore } from "@/stores/voice";
 import { LoadedConfig } from "./loaded-config";
@@ -88,42 +90,19 @@ function ForkedFromRow({ origin }: { origin: ForkOrigin }) {
 }
 
 /**
- * "Compact now": the provider summarizes the conversation to free up context, as a turn of its
- * own. Shown only where the provider can (`capabilities.compact`); disabled with the reason while
- * it can't run.
- */
-function CompactNow({ session }: { session: Session }) {
-  const action = useCompactSession(session);
-  if (!action.supported) return null;
-  return (
-    <Button
-      size="xs"
-      variant="ghost"
-      className="-my-1 text-muted-foreground"
-      onClick={action.compact}
-      disabled={action.blocked !== null}
-      title={
-        action.blocked ??
-        "Summarize the conversation to free up context. The agent keeps a summary of the work so far."
-      }
-      data-testid="compact-now"
-    >
-      <FoldVertical /> {action.pending ? "Compacting…" : "Compact now"}
-    </Button>
-  );
-}
-
-/**
  * How full the context window is, as the provider last reported it in this view, and the
  * session's cost from the usage ledger. A figure that wasn't reported shows as "—" (§12.6).
+ * The percentage and level come from the same helper as the header's context chip.
  */
 function ContextWindow({ session }: { session: Session }) {
   const usage = useTranscriptsStore((s) => s.byId[session.id]?.usage ?? null);
+  const action = useCompactSession(session);
+  const ctx = contextReading(usage);
   const used = usage?.contextTokens;
   const size = usage?.contextWindow;
-  const pct = used !== undefined && size ? Math.min(100, (used / size) * 100) : null;
-  const reading =
-    used === undefined && size === undefined
+  const text = ctx
+    ? `${ctx.percent}% · ${ctx.label}`
+    : used === undefined && size === undefined
       ? "—"
       : `${used !== undefined ? compact(used) : "—"} / ${size ? compact(size) : "—"} tokens`;
   return (
@@ -132,15 +111,23 @@ function ContextWindow({ session }: { session: Session }) {
         <h3 className="text-2xs font-medium tracking-wider text-muted-foreground uppercase">
           Context window
         </h3>
-        <CompactNow session={session} />
+        <CompactNowButton action={action} className="-my-1" />
       </div>
-      {pct !== null && (
+      {ctx && (
         <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-          <div className="h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
+          <div
+            className={cn("h-full rounded-full", CONTEXT_BAR[ctx.level])}
+            style={{ width: `${ctx.percent}%` }}
+          />
         </div>
       )}
       <div className="flex justify-between gap-3 text-2xs text-muted-foreground tabular-nums">
-        <span title={pct === null ? "Not reported by the provider yet" : undefined}>{reading}</span>
+        <span
+          className={ctx ? CONTEXT_TEXT[ctx.level] : undefined}
+          title={ctx ? undefined : "Not reported by the provider yet"}
+        >
+          {text}
+        </span>
         <SessionCostText sessionId={session.id} />
       </div>
     </section>
