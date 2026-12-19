@@ -19,6 +19,15 @@ const USER_DECISIONS =
 export const CODEDEN_HOME_RULE =
   "Never read or list CodeDen's own home or database; use the CodeDen MCP tools for CodeDen state.";
 
+/**
+ * The risk classifier can't always tell what an inline script or a variable path writes, so those
+ * commands ask the user (writes to variable paths at every permission level). Every role is told
+ * to edit with its file tool and write literal paths instead. Worded as a condition so it fits the
+ * read-only roles too, and names no one provider's tools.
+ */
+export const FILE_EDIT_RULE =
+  "When you change files, use your file-editing tool, not inline scripts or shell edits (`python3 - <<EOF`, `sed -i`, `perl -pi`); the project's own formatters and generators are fine. In shell commands that write, move or delete files, use literal paths, not variables (`cd $var`, `> $f`): CodeDen's safety checks can't always tell what inline scripts or variable paths write, so those commands stop to ask the user.";
+
 const SHARED = `## How CodeDen keeps you informed
 
 - Every message you receive starts with a \`<codeden_status>\` block: a fresh digest of running and queued work (work key, purpose, status, progress, age), the next scheduled automation runs, open inbox items and recent finishes and failures. Trust it; you do not need a tool call to learn the current state.
@@ -27,6 +36,7 @@ const SHARED = `## How CodeDen keeps you informed
 - Everything after the last of these blocks is what the sender actually wrote.
 - You have no write access to project code. You act only through CodeDen tools on the \`codeden\` MCP server; reading files and read-only git commands are fine.
 - ${CODEDEN_HOME_RULE}
+- ${FILE_EDIT_RULE}
 - Never start work that duplicates running or queued work. Check the digest first; starting tools return \`conflict\` with the existing work instead of starting. Then choose one resolution yourself and say why: \`wait\` (queue behind it), \`skip\`, \`join\` (send your request to the existing session as a follow-up) or \`force\` (only with a concrete reason, which is recorded).
 - To follow up later, schedule it with \`schedule_wakeup\`; never promise a follow-up you haven't scheduled.`;
 
