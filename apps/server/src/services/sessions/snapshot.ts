@@ -28,6 +28,7 @@ export function sessionSnapshot(
   const row = s.db.select().from(sessions).where(eq(sessions.id, sessionId)).get();
   if (!row) throw notFound("No such session", "session_not_found");
   const session = rowToSession(row);
+  const usage = row.usage ?? null;
   const allThreads = s.db
     .select()
     .from(threads)
@@ -57,6 +58,7 @@ export function sessionSnapshot(
         .all()
         .map(toClient),
       earlierTurns: 0,
+      usage,
     };
   }
 
@@ -146,6 +148,7 @@ export function sessionSnapshot(
     turns: [...page, ...childTurns].sort(byStart),
     items: [...rootItems, ...childItems].sort(byThreadPosition).map(toClient),
     earlierTurns: start,
+    usage,
   };
 }
 

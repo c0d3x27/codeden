@@ -529,6 +529,11 @@ describe("api schemas", () => {
     // A server from before paging sent no count: it was always the whole session.
     expect(roundTrip(SessionSnapshot, snapshot).earlierTurns).toBe(0);
     expect(roundTrip(SessionSnapshot, { ...snapshot, earlierTurns: 12 }).earlierTurns).toBe(12);
+    // The stored usage, so the context meter shows on load; absent from older servers.
+    expect(roundTrip(SessionSnapshot, snapshot).usage).toBeUndefined();
+    const usage = { contextTokens: 84_000, contextWindow: 200_000, inputTokens: 12 };
+    expect(roundTrip(SessionSnapshot, { ...snapshot, usage }).usage).toEqual(usage);
+    expect(roundTrip(SessionSnapshot, { ...snapshot, usage: null }).usage).toBeNull();
   });
 
   it("coerces query strings", () => {
