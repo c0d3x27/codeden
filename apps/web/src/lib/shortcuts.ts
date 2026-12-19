@@ -14,6 +14,7 @@ export type ShortcutId =
   | "send"
   | "newline"
   | "stop"
+  | "stopEsc"
   | "dictate"
   | "focusComposer"
   | "modelPicker"
@@ -52,6 +53,8 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "send", combo: "enter", label: "Send (queue while running)", group: "Composer" },
   { id: "newline", combo: "shift+enter", label: "New line", group: "Composer" },
   { id: "stop", combo: "mod+.", label: "Stop the running turn", group: "Composer" },
+  // Also outside the composer, when focus isn't in a text field and no dialog or menu is open.
+  { id: "stopEsc", combo: "escape", label: "Stop the running turn", group: "Composer" },
   { id: "dictate", combo: "mod+shift+m", label: "Start / stop dictation", group: "Composer" },
   { id: "modelPicker", combo: "alt+m", label: "Choose model and effort", group: "Composer" },
 ];
@@ -66,6 +69,7 @@ export function formatCombo(combo: string): string {
       if (part === "mod") return isMac ? "⌘" : "Ctrl";
       if (part === "shift") return isMac ? "⇧" : "Shift";
       if (part === "alt") return isMac ? "⌥" : "Alt";
+      if (part === "escape") return "Esc";
       // Combos store keys in lowercase (`l`, `enter`, `space`, `f5`); labels capitalise them.
       return part.charAt(0).toUpperCase() + part.slice(1);
     })

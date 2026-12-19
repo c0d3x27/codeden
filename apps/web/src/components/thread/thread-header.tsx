@@ -45,6 +45,7 @@ import { statusLabel, statusTone } from "@/lib/format";
 import { useProject, useSession } from "@/lib/queries";
 import { MARKDOWN_HINT, useSessionActions } from "@/lib/session-actions";
 import { hasRightPanel } from "@/lib/session-workspace";
+import { formatCombo, shortcut } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 import { useViewport } from "@/lib/viewport";
 import { getDraft, newSessionDraftKey, useComposerStore } from "@/stores/composer";
@@ -250,7 +251,10 @@ export const ThreadHeader = memo(function ThreadHeader({
                 <Square className="size-3 fill-current" />
               </Button>
             </TooltipTrigger>
-            <TooltipContent>Stop the turn · Ctrl .</TooltipContent>
+            <TooltipContent>
+              Stop the turn · {formatCombo(shortcut("stop").combo)} or{" "}
+              {formatCombo(shortcut("stopEsc").combo)}
+            </TooltipContent>
           </Tooltip>
         )}
         <Tooltip>

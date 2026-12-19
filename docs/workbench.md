@@ -218,7 +218,7 @@ A thin strip at the foot of the side panel shows how busy your computer is: **CP
 | Alt+1 ... Alt+6 | Right-panel tabs |
 | / | Focus the composer |
 | Enter / Shift+Enter | Send (queue while running) / new line |
-| Ctrl/Cmd+. | Stop the running turn |
+| Ctrl/Cmd+. or Esc | Stop the running turn (Esc also works with focus outside the composer, unless it is in a text field or a dialog or menu is open) |
 | Ctrl/Cmd+Shift+M | Start / stop dictation |
 
 ## Search transcripts

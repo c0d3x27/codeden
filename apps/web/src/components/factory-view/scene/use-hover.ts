@@ -20,12 +20,17 @@ export function useHover() {
     setKey(null);
   }, []);
   useEffect(() => () => window.clearTimeout(timer.current), []);
-  // Escape closes an open card.
+  // Escape closes an open card, and only that: listening on the document runs before the
+  // composer's window listener, and marking the key handled keeps it from also stopping a turn.
   useEffect(() => {
     if (key === null) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      close();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
   }, [key, close]);
   return { key, enter, leave, close };
 }
