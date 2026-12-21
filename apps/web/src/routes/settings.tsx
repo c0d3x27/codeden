@@ -19,6 +19,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import type { ReactNode } from "react";
+import { PhoneNotificationSection } from "@/components/settings/phone-notifications";
 import {
   AutonomySettings,
   GeneralSettings,
@@ -89,7 +90,12 @@ const SECTIONS: { id: string; label: string; icon: LucideIcon; render: () => Rea
     id: "notifications",
     label: "Notifications",
     icon: Bell,
-    render: () => <NotificationSettings />,
+    render: () => (
+      <>
+        <NotificationSettings />
+        <PhoneNotificationSection />
+      </>
+    ),
   },
   { id: "network", label: "Network access", icon: Smartphone, render: () => <NetworkSettings /> },
   ...(platform.capabilities.osIntegration

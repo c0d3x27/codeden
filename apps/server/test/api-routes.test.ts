@@ -252,6 +252,21 @@ describe("api routes", () => {
     ).toBe(true);
   });
 
+  it("forgets the ntfy token when its server changes, so it never reaches another one", async () => {
+    const tokenSet = async () =>
+      SecretsStatus.parse((await call("GET", "/secrets")).json()).keys.find(
+        (k) => k.key === "ntfy.token",
+      )?.set;
+    const patch = (phone: object) => call("PATCH", "/settings", { notifications: { phone } });
+    await call("PUT", "/secrets/ntfy.token", { value: "tk_secret" });
+    await patch({ server: "https://ntfy.sh/", topic: "codeden-test" });
+    expect(await tokenSet()).toBe(true);
+    const changed = await patch({ server: "http://127.0.0.1:9" });
+    expect(changed.status).toBe(200);
+    expect(changed.text).not.toContain("tk_secret");
+    expect(await tokenSet()).toBe(false);
+  });
+
   it("searches transcripts behind the install token and validates the query", async () => {
     const path = `/search/transcripts?q=${encodeURIComponent('"prisma migrate" OR NEAR(')}`;
     expect((await fetch(`${server.url}/api${path}`)).status).toBe(401);

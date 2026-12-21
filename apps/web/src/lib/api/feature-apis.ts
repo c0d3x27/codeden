@@ -48,6 +48,7 @@ import type {
   MergePrResponse,
   Notice,
   Overview,
+  PhoneNotificationStatus,
   ProjectStatus,
   RoleMessageResponse,
   SecretKey,
@@ -198,6 +199,12 @@ export interface SecretsApi {
   status(): Promise<SecretsStatus>;
   set(key: SecretKey, value: string): Promise<void>;
   remove(key: SecretKey): Promise<void>;
+}
+
+/** `/api/notifications/phone`: how the last ntfy delivery went, and a test message (§11.1). */
+export interface PhoneNotificationsApi {
+  status(): Promise<PhoneNotificationStatus>;
+  test(): Promise<PhoneNotificationStatus>;
 }
 
 // ------------------------------------------------------------------ orchestration (§8)

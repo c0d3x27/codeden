@@ -34,6 +34,7 @@ import {
   OrchestrationService,
 } from "./orchestration/orchestration-service";
 import type { AutomationPort, GithubPort } from "./orchestration/ports";
+import { PhoneNotifications } from "./phone-notifications";
 import { Checkout } from "./preview/checkout";
 import { FactoryPreviews } from "./preview/preview";
 import { ProjectService } from "./projects/project-service";
@@ -172,6 +173,8 @@ export interface AppServices {
   inbox: InboxService;
   /** Settles failed runs whose work moved on (§11.1), at startup and as work changes. */
   inboxSettler: RunFailedSettler;
+  /** Tells the user's phone, through ntfy, when an inbox item opens (§11.1). */
+  phoneNotifications: PhoneNotifications;
   artifacts: ArtifactService;
   /** Attachments uploaded in the app before the message that sends them. */
   uploads: UploadStore;
@@ -516,6 +519,14 @@ export function createServices(opts: ServicesOptions): AppServices {
       repo: sessionRepo,
       inbox,
       factoryItems: (projectId) => factory.data.items(projectId),
+      log: opts.log,
+    }),
+    phoneNotifications: new PhoneNotifications({
+      store: opts.store,
+      settings: opts.settings,
+      secrets: opts.secrets,
+      inbox,
+      projects,
       log: opts.log,
     }),
     artifacts,

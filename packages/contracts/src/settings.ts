@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { AutonomyLevel, ModelSpeed, ProviderId, QuietHours, ReasoningEffort } from "./common";
 import { DEFAULT_ATTACHMENT_LIMIT_MB, MAX_ATTACHMENT_LIMIT_MB } from "./input";
+import { PhoneNotificationSettings } from "./phone-notifications";
 import { TokenSaverSettings } from "./token-saver";
 import { UpdateMode } from "./updates";
 import { DictationEngine, WhisperModelId } from "./voice-api";
@@ -257,6 +258,7 @@ export const Settings = z.object({
           automation: z.boolean().default(true),
         })
         .prefault({}),
+      phone: PhoneNotificationSettings.prefault({}),
     })
     .prefault({}),
   /** Global factory controls (§10.1). */

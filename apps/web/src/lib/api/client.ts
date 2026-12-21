@@ -84,6 +84,7 @@ import type {
   GithubApi,
   ImagesApi,
   OrchestrationApi,
+  PhoneNotificationsApi,
   SecretsApi,
   VoiceApi,
 } from "./feature-apis";
@@ -288,6 +289,8 @@ export interface CodeDenClient {
   updateSettings(patch: SettingsPatch): Promise<Settings>;
   /** OS keychain secrets (API keys). Values are never echoed back. */
   readonly secrets: SecretsApi;
+  /** Phone notifications through ntfy (§11.1): the last delivery and a test. */
+  readonly phoneNotifications: PhoneNotificationsApi;
   /** Network access (§15.1): on/off, the password, signed-in devices. */
   readonly network: NetworkApi;
   /** Sign-in for remote devices (§15.1). */

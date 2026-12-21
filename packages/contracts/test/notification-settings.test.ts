@@ -21,7 +21,40 @@ describe("notification settings", () => {
       browser: true,
       sound: true,
       categories: { needs_you: true, failure: true, factory: false, automation: true },
+      phone: {
+        enabled: false,
+        server: "https://ntfy.sh",
+        topic: null,
+        openUrl: null,
+        events: { approval: true, question: true, pr_review: true, run_failed: true },
+      },
     });
+  });
+
+  it("round-trips phone notifications and refuses addresses and topics that aren't plain", () => {
+    const phone = {
+      enabled: true,
+      server: "http://192.168.1.5:8080/",
+      topic: "codeden-abc_123",
+      openUrl: "https://box.example.ts.net:8445",
+      events: { question: false },
+    };
+    expect(roundTrip({ notifications: { phone } }).notifications.phone).toEqual({
+      ...phone,
+      server: "http://192.168.1.5:8080",
+      events: { approval: true, question: false, pr_review: true, run_failed: true },
+    });
+    for (const bad of [
+      { server: "file:///etc/passwd" },
+      { server: "https://user:pass@ntfy.sh" },
+      { server: "https://ntfy.sh/my-topic" },
+      { openUrl: "javascript:alert(1)" },
+      { topic: "../v1/account" },
+      { topic: "a\r\nX-Evil: 1" },
+      { topic: "" },
+    ]) {
+      expect(Settings.safeParse({ notifications: { phone: bad } }).success).toBe(false);
+    }
   });
 
   it("keeps factory activity quiet by default and round-trips a category switch", () => {

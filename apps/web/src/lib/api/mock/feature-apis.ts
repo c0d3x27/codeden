@@ -295,7 +295,13 @@ function mockSecrets(): SecretsApi {
       delay({
         backend: "memory" as const,
         keys: (
-          ["elevenlabs.apiKey", "openai.apiKey", "gemini.apiKey", "anthropic.apiKey"] as const
+          [
+            "elevenlabs.apiKey",
+            "openai.apiKey",
+            "gemini.apiKey",
+            "anthropic.apiKey",
+            "ntfy.token",
+          ] as const
         ).map((k) => ({ key: k, set: set.has(k) })),
       }),
     async set(k) {
@@ -307,9 +313,12 @@ function mockSecrets(): SecretsApi {
   };
 }
 
-type FeatureApis = Pick<CodeDenClient, "browser" | "agentConfig" | "images" | "voice" | "secrets">;
+type FeatureApis = Pick<
+  CodeDenClient,
+  "browser" | "agentConfig" | "images" | "voice" | "secrets" | "phoneNotifications"
+>;
 
-/** Browser, agent configuration, images, voice and secrets for the mock client. */
+/** Browser, agent configuration, images, voice, secrets and phone notifications for the mock. */
 export function mockFeatureApis(world: MockWorld): FeatureApis {
   return {
     browser: mockBrowserApi(),
@@ -317,5 +326,9 @@ export function mockFeatureApis(world: MockWorld): FeatureApis {
     images: mockImages(),
     voice: mockVoice(),
     secrets: mockSecrets(),
+    phoneNotifications: {
+      status: () => delay({ lastFailure: null }),
+      test: () => delay({ lastFailure: null }, 600),
+    },
   };
 }

@@ -314,6 +314,7 @@ async function startOwnedServer(
   services.checksLoop.start();
   // Settles failed runs whose work moved on, including those left from before a restart.
   services.inboxSettler.start();
+  services.phoneNotifications.start();
   const stopUpdateEvents = services.updates.onChange((status) => hub.broadcastUpdate(status));
   // Every window hears when an agent starts using a session's browser, to show the panel.
   const stopBrowserEvents = services.browser.agentActivity.onChange((sessionId, acting) =>
@@ -484,6 +485,7 @@ async function startOwnedServer(
       services.autoRetry.stop();
       services.checksLoop.stop();
       services.inboxSettler.stop();
+      services.phoneNotifications.stop();
       services.updates.stop();
       await searchBackfill.stop();
       await services.localStt.stop();
