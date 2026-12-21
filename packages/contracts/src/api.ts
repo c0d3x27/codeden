@@ -840,6 +840,8 @@ export const SecretKey = z.enum([
   "github.token",
   /** Optional ntfy access token for phone notifications (§11.1). */
   "ntfy.token",
+  /** Gotify application token for phone notifications (§11.1). */
+  "gotify.token",
 ]);
 export type SecretKey = z.infer<typeof SecretKey>;
 

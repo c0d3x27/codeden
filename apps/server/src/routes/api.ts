@@ -2,10 +2,10 @@ import {
   type ActivitySummary,
   CODEDEN_VERSION,
   type HealthResponse,
-  HttpAddress,
   type InboxItem,
   type Session,
   SessionSnapshotQuery,
+  Settings,
   type SettingsPatch,
   type Snapshot,
   summarizeActivity,
@@ -20,6 +20,7 @@ import type { AppServices } from "../services/container";
 import { badRequest, forbidden } from "../services/errors";
 import { archivedSessionCounts, snapshotSessions } from "../services/sessions/archived";
 import { sessionSnapshot } from "../services/sessions/snapshot";
+import { deepMerge } from "../settings-store";
 import { agentConfigRoutes, sessionAgentConfigRoutes } from "./agent-config";
 import { automationRoutes, projectAutomationRoutes } from "./automations";
 import { browserRoutes, sessionBrowserRoutes } from "./browser";
@@ -172,15 +173,23 @@ export function createApi(ctx: ApiContext) {
               throw forbidden("Manage private runners on the computer running CodeDen.");
           }
         }
-        // The ntfy token belongs to the server it was saved for: forget it before another one is
-        // set, so no message can carry it there.
-        const ntfyServer = HttpAddress.safeParse(patch.notifications?.phone?.server);
-        if (
-          ntfyServer.success &&
-          ntfyServer.data !== s.settings.get().notifications.phone.server &&
-          (await s.secrets.get("ntfy.token")) !== null
-        )
-          await s.secrets.delete("ntfy.token");
+        // A phone notification token belongs to the server it was saved for: forget it before
+        // another one is set, so no message can carry it there. Compared after the merge: a patch
+        // can also reset the server through a parent, and a rejected one must not cost the token.
+        const merged = Settings.safeParse(deepMerge(s.settings.get(), patch));
+        for (const [field, token] of [
+          ["server", "ntfy.token"],
+          ["gotifyServer", "gotify.token"],
+        ] as const) {
+          const current = s.settings.get().notifications.phone[field];
+          if (
+            current !== null &&
+            merged.success &&
+            merged.data.notifications.phone[field] !== current &&
+            (await s.secrets.get(token)) !== null
+          )
+            await s.secrets.delete(token);
+        }
         const before = s.settings.get().providers;
         let settings: ReturnType<typeof s.settings.update>;
         try {

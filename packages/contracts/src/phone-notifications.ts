@@ -22,7 +22,7 @@ export const HttpAddress = z
         !url.password
       );
     },
-    { message: "Enter an address like https://ntfy.sh, without a path" },
+    { message: "Enter an address like https://push.example.com, without a path" },
   )
   .transform((value) => new URL(value).origin);
 
@@ -39,16 +39,25 @@ export const NtfyTopic = z
 export const PhoneNotificationEvent = z.enum(["approval", "question", "pr_review", "run_failed"]);
 export type PhoneNotificationEvent = z.infer<typeof PhoneNotificationEvent>;
 
+/** What delivers phone notifications. */
+export const PhoneNotificationService = z.enum(["ntfy", "gotify"]);
+export type PhoneNotificationService = z.infer<typeof PhoneNotificationService>;
+
 /**
- * Phone notifications through ntfy (§11.1): the server posts to `<server>/<topic>` when an inbox
- * item opens. The optional access token is the secret `ntfy.token`, never part of the settings.
+ * Phone notifications through ntfy or Gotify (§11.1): when an inbox item opens, the server posts
+ * to `<server>/<topic>` (ntfy) or `<gotifyServer>/message` (Gotify). Their tokens are the secrets
+ * `ntfy.token` (optional) and `gotify.token` (required), never part of the settings.
  */
 export const PhoneNotificationSettings = z.object({
   enabled: z.boolean().default(false),
+  /** Settings saved before Gotify was offered have none: they keep using ntfy. */
+  service: PhoneNotificationService.default("ntfy"),
   /** The ntfy server: the public one or your own. */
   server: HttpAddress.default("https://ntfy.sh"),
-  /** Null until the UI fills in a random one, the first time it's turned on; nothing is sent. */
+  /** ntfy only. Null until the UI fills in a random one; nothing is sent through ntfy. */
   topic: NtfyTopic.nullable().default(null),
+  /** Your Gotify server. Null until you enter it; nothing is sent through Gotify. */
+  gotifyServer: HttpAddress.nullable().default(null),
   /** Where the phone opens CodeDen; set, tapping a notification opens its inbox item there. */
   openUrl: HttpAddress.nullable().default(null),
   events: z

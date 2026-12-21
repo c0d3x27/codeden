@@ -7,6 +7,7 @@ import { SettingsStore } from "../src/settings-store";
 import { createGithubEnv, type GithubEnv } from "./support/github-env";
 
 const TOKEN = "tk_very_secret";
+const GOTIFY_TOKEN = "A_very_secret";
 const PRIVATE = "rm -rf /srv/customer-data";
 type Phone = NonNullable<NonNullable<SettingsPatch["notifications"]>["phone"]>;
 
@@ -140,6 +141,46 @@ it("sends one private message per opened item of each enabled kind", async () =>
   expect(requests.slice(5).map((r) => r.body)).toEqual(["Approval needed"]);
 });
 
+it("sends the same private messages through Gotify, with its token only in the header", async () => {
+  configure({ service: "gotify", gotifyServer: "https://push.example.com" });
+  expect((await service.test()).lastFailure?.reason).toBe("Gotify: no application token is saved");
+  expect(requests).toEqual([]);
+
+  await env.secrets.set("gotify.token", GOTIFY_TOKEN);
+  open("inbox:a", "approval");
+  open("inbox:q", "question");
+  open("inbox:p", "pr_review");
+  open("inbox:f", "run_failed", { notify: "failure" });
+  await vi.advanceTimersByTimeAsync(PHONE_NOTIFY_DELAY_MS);
+
+  const sent = (message: string, priority: number, id: string) => ({
+    title: "CodeDen · widgets",
+    message,
+    priority,
+    extras: {
+      "client::notification": {
+        click: { url: `https://box.example:8445/inbox?item=${encodeURIComponent(id)}` },
+      },
+    },
+  });
+  // The whole body: nothing of the item's title or text, and no token, can hide in it.
+  expect(requests.map((r) => JSON.parse(r.body))).toEqual([
+    sent("Approval needed", 8, "inbox:a"),
+    sent("Question", 8, "inbox:q"),
+    sent("PR ready", 5, "inbox:p"),
+    sent("Session failed", 5, "inbox:f"),
+  ]);
+  for (const r of requests) {
+    expect(r.url).toBe("https://push.example.com/message");
+    expect(Object.fromEntries(r.headers)).toEqual({
+      "content-type": "application/json",
+      "x-gotify-key": GOTIFY_TOKEN,
+    });
+    expect(r.redirect).toBe("manual");
+  }
+  expect(service.status()).toEqual({ lastFailure: null });
+});
+
 it("sends nothing for kinds that are off, or while phone notifications are off", async () => {
   configure({ events: { approval: false, question: false, pr_review: false, run_failed: false } });
   open("inbox:a", "approval");
@@ -159,8 +200,8 @@ it("reports a failure once, without the token or the topic", async () => {
   };
   await service.test();
   const { lastFailure } = await service.test();
-  expect(lastFailure?.reason).toBe("could not send the message");
-  expect(logs).toEqual(["phone notifications: delivery failed: could not send the message"]);
+  expect(lastFailure?.reason).toBe("ntfy: could not send the message");
+  expect(logs).toEqual(["phone notifications: delivery failed: ntfy: could not send the message"]);
 
   respond = async () => new Response("{}");
   expect(await service.test()).toEqual({ lastFailure: null });

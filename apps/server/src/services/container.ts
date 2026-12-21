@@ -173,7 +173,7 @@ export interface AppServices {
   inbox: InboxService;
   /** Settles failed runs whose work moved on (§11.1), at startup and as work changes. */
   inboxSettler: RunFailedSettler;
-  /** Tells the user's phone, through ntfy, when an inbox item opens (§11.1). */
+  /** Tells the user's phone, through ntfy or Gotify, when an inbox item opens (§11.1). */
   phoneNotifications: PhoneNotifications;
   artifacts: ArtifactService;
   /** Attachments uploaded in the app before the message that sends them. */

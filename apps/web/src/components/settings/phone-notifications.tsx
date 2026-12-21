@@ -6,14 +6,14 @@ import {
 } from "@codeden/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Send } from "lucide-react";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { useClient } from "@/lib/api";
-import { SecretField, secretsKey } from "./secret-field";
-import { SettingRow, SettingsSection, useSettings } from "./settings-ui";
+import { SecretField, secretsKey, useSecrets } from "./secret-field";
+import { Segmented, SettingRow, SettingsSection, useSettings } from "./settings-ui";
 
 const EVENTS: { id: PhoneNotificationEvent; label: string }[] = [
   { id: "approval", label: "Approval needed" },
@@ -87,7 +87,7 @@ function TextSetting({
   );
 }
 
-/** Settings → Notifications → Phone notifications (§11.1): the server posts to an ntfy topic. */
+/** Settings → Notifications → Phone notifications (§11.1), through ntfy or Gotify. */
 export function PhoneNotificationSection() {
   const client = useClient();
   const queryClient = useQueryClient();
@@ -114,16 +114,19 @@ export function PhoneNotificationSection() {
     mutationFn: () => client.phoneNotifications.test(),
     onSuccess: (result) => {
       queryClient.setQueryData(statusKey, result);
-      if (!result.lastFailure) toast.success("Test sent", { description: `To ${phone.topic}` });
+      if (!result.lastFailure) toast.success("Test sent", { description: "Check your phone." });
     },
     onError: (e) => toast.error("Test not sent", { description: e.message }),
   });
+  const gotify = phone.service === "gotify";
+  const tokenSet = useSecrets().data?.keys.some((k) => k.key === "gotify.token" && k.set);
+  const ready = gotify ? phone.gotifyServer && tokenSet : phone.topic;
   const failure = status.data?.lastFailure;
   return (
     <SettingsSection
-      title="Phone notifications (ntfy)"
-      description="A notification on your phone when CodeDen needs you, through the free ntfy app."
-      hint="Install the ntfy app on your phone and subscribe to the topic below. A message holds only the project's name and what it is about, never commands, code or issue text."
+      title="Phone notifications"
+      description="A notification on your phone when CodeDen needs you, through ntfy or Gotify."
+      hint="Install the app of the service you pick on your phone. A message holds only the project's name and what it is about, never commands, code or issue text."
     >
       <SettingRow label="Send to my phone">
         <Switch
@@ -137,32 +140,73 @@ export function PhoneNotificationSection() {
       {phone.enabled && (
         <>
           <SettingRow
-            label="Topic"
-            help="Subscribe to it in the ntfy app. Anyone who knows it can read and send messages, so keep it hard to guess."
-            stacked
+            label="Service"
+            help={
+              gotify
+                ? "Your own Gotify server, with the Gotify app for Android."
+                : "The ntfy app, for Android and iOS, with the public server or your own."
+            }
           >
-            <TextSetting
-              label="Topic"
-              value={phone.topic}
-              schema={NtfyTopic}
-              onSave={(topic) => patch({ topic })}
+            <Segmented
+              value={phone.service}
+              options={[
+                { value: "ntfy", label: "ntfy" },
+                { value: "gotify", label: "Gotify" },
+              ]}
+              onChange={(service) => patch({ service })}
             />
           </SettingRow>
-          <SettingRow label="Server" help="The public ntfy server, or your own." stacked>
-            <TextSetting
-              label="Server"
-              value={phone.server}
-              schema={HttpAddress}
-              onSave={(server) => patch({ server: server ?? undefined })}
-            />
-          </SettingRow>
-          <SettingRow
-            label="Access token"
-            help="Optional, for a protected topic. It is sent only to the server above, and removed when you change the server."
-            stacked
-          >
-            <SecretField secret="ntfy.token" label="ntfy access token" />
-          </SettingRow>
+          {gotify ? (
+            // Keyed per service, so what was typed for one never shows under the other.
+            <Fragment key="gotify">
+              <SettingRow label="Server" help="The address of your Gotify server." stacked>
+                <TextSetting
+                  label="Server"
+                  value={phone.gotifyServer}
+                  placeholder="https://push.example.com"
+                  schema={HttpAddress}
+                  onSave={(gotifyServer) => patch({ gotifyServer })}
+                />
+              </SettingRow>
+              <SettingRow
+                label="Application token"
+                help="Create an application in Gotify and paste its token. It is sent only to the server above, and removed when you change the server."
+                stacked
+              >
+                <SecretField secret="gotify.token" label="Gotify application token" />
+              </SettingRow>
+            </Fragment>
+          ) : (
+            <Fragment key="ntfy">
+              <SettingRow
+                label="Topic"
+                help="Subscribe to it in the ntfy app. Anyone who knows it can read and send messages, so keep it hard to guess."
+                stacked
+              >
+                <TextSetting
+                  label="Topic"
+                  value={phone.topic}
+                  schema={NtfyTopic}
+                  onSave={(topic) => patch({ topic })}
+                />
+              </SettingRow>
+              <SettingRow label="Server" help="The public ntfy server, or your own." stacked>
+                <TextSetting
+                  label="Server"
+                  value={phone.server}
+                  schema={HttpAddress}
+                  onSave={(server) => patch({ server: server ?? undefined })}
+                />
+              </SettingRow>
+              <SettingRow
+                label="Access token"
+                help="Optional, for a protected topic. It is sent only to the server above, and removed when you change the server."
+                stacked
+              >
+                <SecretField secret="ntfy.token" label="ntfy access token" />
+              </SettingRow>
+            </Fragment>
+          )}
           <SettingRow
             label="Open link"
             help="Optional: the address your phone opens CodeDen at. Tapping a notification then opens the item. Each message then also holds this address and the item's id."
@@ -207,7 +251,7 @@ export function PhoneNotificationSection() {
             <Button
               size="sm"
               variant="outline"
-              disabled={!phone.topic || save.isPending || test.isPending}
+              disabled={!ready || save.isPending || test.isPending}
               onClick={() => test.mutate()}
             >
               <Send /> Send test

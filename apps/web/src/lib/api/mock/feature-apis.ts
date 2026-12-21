@@ -301,6 +301,7 @@ function mockSecrets(): SecretsApi {
             "gemini.apiKey",
             "anthropic.apiKey",
             "ntfy.token",
+            "gotify.token",
           ] as const
         ).map((k) => ({ key: k, set: set.has(k) })),
       }),

@@ -2,6 +2,7 @@ import type {
   InboxItem,
   InboxItemKind,
   PhoneNotificationEvent,
+  PhoneNotificationSettings,
   PhoneNotificationStatus,
 } from "@codeden/contracts";
 import type { EventStore } from "../events/store";
@@ -51,10 +52,10 @@ interface Message {
 }
 
 /**
- * Phone notifications through ntfy (§11.1): when an inbox item opens, its project's name and kind
- * are posted to the user's topic, and nothing else about it. Items the factory handles itself are
- * left out, and so are items closed while the burst gathered. Nothing waits for a delivery, and a
- * failed one isn't retried: its reason is logged once and shown in the settings.
+ * Phone notifications through ntfy or Gotify (§11.1): when an inbox item opens, its project's name
+ * and kind are posted to the service the user chose, and nothing else about it. Items the factory
+ * handles itself are left out, and so are items closed while the burst gathered. Nothing waits for
+ * a delivery, and a failed one isn't retried: its reason is logged once and shown in the settings.
  */
 export class PhoneNotifications {
   private unsubscribe: (() => void) | undefined;
@@ -88,9 +89,8 @@ export class PhoneNotifications {
 
   /** Send a test message now; the answer says whether it went through. */
   async test(): Promise<PhoneNotificationStatus> {
-    if (!this.deps.settings.get().notifications.phone.topic) {
-      throw badRequest("Set a topic first", "phone_notifications_no_topic");
-    }
+    const missing = missingSetting(this.deps.settings.get().notifications.phone);
+    if (missing) throw badRequest(`Set a ${missing} first`, "phone_notifications_incomplete");
     await this.send({
       title: "CodeDen",
       body: "Test notification",
@@ -155,32 +155,33 @@ export class PhoneNotifications {
 
   /** Post one message. Never throws: a failure is kept as the last one. */
   private async send(message: Message): Promise<void> {
-    const { server, topic, openUrl } = this.deps.settings.get().notifications.phone;
-    if (!topic) return;
+    const phone = this.deps.settings.get().notifications.phone;
+    if (missingSetting(phone)) return;
     let reason: string | null = null;
-    let step = "read the access token from the keychain";
+    let step = "read the token from the keychain";
     try {
-      const token = (await this.deps.secrets.get("ntfy.token"))?.trim();
+      const token = (await this.deps.secrets.get(`${phone.service}.token`))?.trim();
       step = "send the message";
-      const res = await (this.deps.fetch ?? fetch)(`${server}/${topic}`, {
-        method: "POST",
-        // Headers are Latin-1 at best; ntfy reads RFC 2047 encoded words for everything else.
-        headers: {
-          Title: `=?UTF-8?B?${Buffer.from(message.title).toString("base64")}?=`,
-          ...(message.urgent ? { Priority: "high" } : {}),
-          ...(openUrl ? { Click: `${openUrl}${message.path}` } : {}),
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: message.body,
-        // A redirect could lead the request somewhere the user never named.
-        redirect: "manual",
-        signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
-      });
-      void res.body?.cancel().catch(() => {});
-      if (!res.ok) reason = statusReason(res.status);
+      if (phone.service === "gotify" && !token) {
+        reason = "no application token is saved";
+      } else {
+        const request = phone.service === "gotify" ? gotifyRequest : ntfyRequest;
+        const { url, ...init } = request(phone, message, token);
+        const res = await (this.deps.fetch ?? fetch)(url, {
+          method: "POST",
+          ...init,
+          // A redirect could lead the request somewhere the user never named.
+          redirect: "manual",
+          signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
+        });
+        void res.body?.cancel().catch(() => {});
+        if (!res.ok) reason = statusReason(res.status);
+      }
     } catch (error) {
       reason = errorReason(error) ?? `could not ${step}`;
     }
+    // Named, because the failure stays on screen after switching to the other service.
+    if (reason) reason = `${phone.service === "gotify" ? "Gotify" : "ntfy"}: ${reason}`;
     if (reason && reason !== this.lastFailure?.reason) {
       this.deps.log?.(`phone notifications: delivery failed: ${reason}`);
     }
@@ -188,9 +189,47 @@ export class PhoneNotifications {
   }
 }
 
+/** What the chosen service still needs before anything can be sent, or null. */
+function missingSetting(phone: PhoneNotificationSettings): string | null {
+  if (phone.service === "gotify") return phone.gotifyServer ? null : "server";
+  return phone.topic ? null : "topic";
+}
+
+type RequestBuilder = (
+  phone: PhoneNotificationSettings,
+  message: Message,
+  token: string | undefined,
+) => { url: string; headers: Record<string, string>; body: string };
+
+const ntfyRequest: RequestBuilder = ({ server, topic, openUrl }, message, token) => ({
+  url: `${server}/${topic}`,
+  // Headers are Latin-1 at best; ntfy reads RFC 2047 encoded words for everything else.
+  headers: {
+    Title: `=?UTF-8?B?${Buffer.from(message.title).toString("base64")}?=`,
+    ...(message.urgent ? { Priority: "high" } : {}),
+    ...(openUrl ? { Click: `${openUrl}${message.path}` } : {}),
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  },
+  body: message.body,
+});
+
+const gotifyRequest: RequestBuilder = ({ gotifyServer, openUrl }, message, token) => ({
+  url: `${gotifyServer}/message`,
+  // In a header, not the query: addresses end up in access logs.
+  headers: { "Content-Type": "application/json", "X-Gotify-Key": token ?? "" },
+  body: JSON.stringify({
+    title: message.title,
+    message: message.body,
+    priority: message.urgent ? 8 : 5,
+    ...(openUrl
+      ? { extras: { "client::notification": { click: { url: `${openUrl}${message.path}` } } } }
+      : {}),
+  }),
+});
+
 function statusReason(status: number): string {
   if (status === 401 || status === 403) {
-    return `the server refused access to the topic (HTTP ${status}); check the access token`;
+    return `the server refused access (HTTP ${status}); check the token`;
   }
   if (status >= 300 && status < 400) {
     return `the server redirects elsewhere (HTTP ${status}); enter its final address`;
