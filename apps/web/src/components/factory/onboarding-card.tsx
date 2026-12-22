@@ -156,7 +156,9 @@ function Review({ project, data }: { project: Project; data: ProjectOnboarding }
             limits.dailyBudget.tokens !== undefined &&
               `${limits.dailyBudget.tokens.toLocaleString()} tokens a day`,
             `${limits.maxConcurrentSessions} agent${limits.maxConcurrentSessions === 1 ? "" : "s"} at once`,
-            limits.autoMerge ? "merges automatically" : "you merge",
+            limits.autoMerge
+              ? `merges automatically, ${limits.maxMergesPerDay === null ? "no daily merge limit" : `up to ${limits.maxMergesPerDay} a day`}`
+              : "you merge",
           ]
             .filter(Boolean)
             .join(", ")}

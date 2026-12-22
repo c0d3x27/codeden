@@ -32,6 +32,7 @@ describe("factory defaults", () => {
       dailyBudgetUsd: 10,
       maxConcurrentAgents: 1,
       autoMerge: true,
+      maxMergesPerDay: null,
     });
     roundTrip(FactoryDefaults, defaults);
     const limits = FactoryLimits.parse({
@@ -42,6 +43,7 @@ describe("factory defaults", () => {
       ...limits,
       maxConcurrentSessions: 1,
       autoMerge: true,
+      maxMergesPerDay: null,
       dailyBudget: { tokens: 5, usd: 10 },
     });
     expect(tuningFromDefaults(defaults)).toMatchObject({
@@ -51,6 +53,20 @@ describe("factory defaults", () => {
     });
     expect(FactoryDefaults.safeParse({ dailyBudgetUsd: 0 }).success).toBe(false);
     expect(FactoryDefaults.safeParse({ maxConcurrentAgents: 0 }).success).toBe(false);
+  });
+
+  it("keep five merges a day unless the user chose another limit or none", () => {
+    expect(FactoryDefaults.parse({}).maxMergesPerDay).toBe(5);
+    expect(FactoryLimits.parse({}).maxMergesPerDay).toBe(5);
+    expect(limitsFromDefaults(FactoryDefaults.parse({ maxMergesPerDay: 40 }))).toEqual({
+      ...FactoryLimits.parse({}),
+      maxMergesPerDay: 40,
+    });
+    // null survives JSON, where Infinity would not.
+    const unlimited = FactoryLimits.parse({ maxMergesPerDay: null });
+    expect(FactoryLimits.parse(JSON.parse(JSON.stringify(unlimited)))).toEqual(unlimited);
+    expect(FactoryLimits.safeParse({ maxMergesPerDay: -1 }).success).toBe(false);
+    expect(FactoryLimits.safeParse({ maxMergesPerDay: 1.5 }).success).toBe(false);
   });
 });
 

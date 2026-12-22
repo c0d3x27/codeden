@@ -266,8 +266,12 @@ export function FactoryPanel({ project }: { project: Project }) {
             <Meter
               label="Merges today"
               value={f.mergesToday}
-              max={f.limits.maxMergesPerDay}
-              display={`${f.mergesToday} / ${f.limits.maxMergesPerDay}`}
+              max={f.limits.maxMergesPerDay ?? 0}
+              display={
+                f.limits.maxMergesPerDay === null
+                  ? `${f.mergesToday}, no limit`
+                  : `${f.mergesToday} / ${f.limits.maxMergesPerDay}`
+              }
               warn={false}
             />
           ) : (

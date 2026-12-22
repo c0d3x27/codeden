@@ -182,7 +182,7 @@ Within each, what waited longest goes first. **Reviews, fixes and rebases come b
 
 **PRs open at most** (the open pull request, or work-in-progress, limit: by default the same as Agents at once). With this many factory pull requests open, no new build starts and the scout files nothing; free agents go to reviews, fixes and rebases until one merges or closes. Builds that haven't opened their pull request yet count too. A fix for the default branch still starts. Pull requests of failed or escalated work, which wait for you, don't count.
 
-**Auto-merges per day** (5) also limits builds: with auto-merge on, today's merges plus trusted work being built or verified stay under it.
+**Auto-merges per day** (5, unless unlimited) also limits builds: with auto-merge on, today's merges plus trusted work being built or verified stay under it.
 
 ## Reviewers and providers
 

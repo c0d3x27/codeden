@@ -326,7 +326,7 @@ Strongly recommended as well:
 
 ## Set up a new local project
 
-**Settings → Factory defaults** holds what every new project starts with: the preferred mode, the builder, reviewer and scout with their models, the daily budget, agents at once, auto-merge, and whether local Git repositories are prepared for the native factory. Projects you already have keep their settings, and you can change any project's own afterwards. For an existing project, ask its project manager to apply your factory defaults.
+**Settings → Factory defaults** holds what every new project starts with: the preferred mode, the builder, reviewer and scout with their models, the daily budget, agents at once, auto-merge with its daily merge limit (5, higher or unlimited), and whether local Git repositories are prepared for the native factory. Projects you already have keep their settings, and you can change any project's own afterwards. For an existing project, ask its project manager to apply your factory defaults.
 
 For a local Git repository without a remote:
 
@@ -518,7 +518,7 @@ Settings are **enforced by the server**, never left to agent judgement. Open the
 | Daily budget (USD and/or tokens) | required | The loop pauses until the next day when today's spend reaches it, unless you [reset today's budget](factory-loop.md#resetting-todays-budget) |
 | Per-item cap (`itemBudget`, USD and/or tokens) | off | An item that spends it (every session that worked on it, since it was last retried) has its sessions stopped and waits for you as stuck; Retry gives it the same again. See [Spend per item](factory-loop.md#spend-per-item) |
 | Agents at once (`maxConcurrentSessions`) | 2 | The swarm: builders, reviewers, the scout and its area reviewers share it; reviews, fixes and rebases get a free agent first |
-| Auto-merges per day (`maxMergesPerDay`) | 5 | With auto-merge on, also caps the builds in flight |
+| Auto-merges per day (`maxMergesPerDay`) | 5 | A number, or unlimited (`null`). With auto-merge on, a number also caps the builds in flight. Unlimited changes nothing else: every review, check, protected area, budget and the pause after failures still apply |
 | Pause after failures (`pauseAfterConsecutiveFailures`) | 3 | Failed merge checks or reverts in a row pause the loop |
 | Protected paths | none | Added to the vision's protected areas |
 | Allow deploy and release changes (`allowDeploys`) | off | While off, deploy files (`.github/workflows/*deploy*`, `*release*`, `*publish*`, `Dockerfile`, `fly.toml`, `vercel.json`, `netlify.toml`) are protected |

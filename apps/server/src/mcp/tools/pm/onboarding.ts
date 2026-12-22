@@ -151,7 +151,7 @@ export const applyFactoryDefaults = defineTool({
   roles: ["pm"],
   name: "apply_factory_defaults",
   description:
-    "Copy the user's saved factory defaults (agents, budget, concurrency, auto-merge, preferred mode) into this project, replacing its own values. New projects already have them. For an existing project use it only when the user asks for the defaults.",
+    "Copy the user's saved factory defaults (agents, budget, concurrency, auto-merge, daily merge limit, preferred mode) into this project, replacing its own values. New projects already have them. For an existing project use it only when the user asks for the defaults.",
   input: z.object({}),
   handler: async (_input, ctx) => {
     assertUserAsked(ctx);

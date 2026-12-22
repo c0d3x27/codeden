@@ -2,6 +2,7 @@ import type { AutonomyMode, FactoryAgentDefault } from "@codeden/contracts";
 import { useId } from "react";
 import { NumberField } from "@/components/common/number-field";
 import { AgentPicker } from "@/components/factory/agents-tuning";
+import { MergesPerDayRow } from "@/components/factory/merges-per-day";
 import { MODES } from "@/components/factory/meta";
 import { FactoryRow, SELECT, SwitchRow } from "@/components/factory/settings-rows";
 import { SettingsSection, useSettings } from "./settings-ui";
@@ -91,6 +92,12 @@ export function FactoryDefaultsSettings() {
         checked={defaults.autoMerge}
         onChange={(autoMerge) => save({ autoMerge })}
       />
+      {defaults.autoMerge && (
+        <MergesPerDayRow
+          value={defaults.maxMergesPerDay}
+          onChange={(maxMergesPerDay) => save({ maxMergesPerDay })}
+        />
+      )}
       <SwitchRow
         label="Native local factory"
         help="Prepare local Git repositories without a remote for the factory. Off: they start in Assisted."

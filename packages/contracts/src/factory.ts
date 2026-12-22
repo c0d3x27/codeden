@@ -68,6 +68,9 @@ export type MergePolicy = z.infer<typeof MergePolicy>;
 export const MergePath = z.enum(["current", "fast", "retested"]);
 export type MergePath = z.infer<typeof MergePath>;
 
+/** How many automatic merges a day the factory may make; null is unlimited. */
+export const MergesPerDay = z.int().nonnegative().nullable().default(5);
+
 /**
  * Limits and policy of the software and dark factory, enforced by the server (never left to
  * agent judgement).
@@ -75,8 +78,8 @@ export type MergePath = z.infer<typeof MergePath>;
 export const FactoryLimits = z.object({
   /** Agents working at once (the swarm): builders, reviewers, the scout and area reviewers. */
   maxConcurrentSessions: z.int().positive().default(2),
-  /** Automatic merges per day (only while `autoMerge` is on). */
-  maxMergesPerDay: z.int().nonnegative().default(5),
+  /** Automatic merges per day (only while `autoMerge` is on); null is unlimited. */
+  maxMergesPerDay: MergesPerDay,
   /** Daily spend budget; either or both may be set. */
   dailyBudget: z
     .object({

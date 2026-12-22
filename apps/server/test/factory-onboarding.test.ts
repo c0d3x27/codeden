@@ -86,6 +86,27 @@ describe("factory defaults", () => {
     expect(env.factory.data.loop(project.id)?.tuning.builderModel).toBe("local/other");
   });
 
+  it("give new projects the daily merge limit, unlimited included, and keep existing ones", async () => {
+    const before = await emptyProject("before");
+    expect(before.factoryLimits.maxMergesPerDay).toBe(5);
+    env.settings.update({ factory: { defaults: { maxMergesPerDay: null } } });
+    expect(env.settings.get().factory.defaults).toMatchObject({
+      maxMergesPerDay: null,
+      ...defaults,
+    });
+    const unlimited = await emptyProject("unlimited");
+    expect(unlimited.factoryLimits.maxMergesPerDay).toBeNull();
+    await env.factory.setMode(unlimited.id, {
+      mode: "assisted",
+      limits: { ...unlimited.factoryLimits, maxMergesPerDay: 12 },
+    });
+    env.settings.update({ factory: { defaults: { maxMergesPerDay: 20 } } });
+    const higher = await emptyProject("higher");
+    env.restart();
+    const limitOf = (id: string) => env.projects.get(id).factoryLimits.maxMergesPerDay;
+    expect([before, unlimited, higher].map((p) => limitOf(p.id))).toEqual([5, 12, 20]);
+  });
+
   it("prepare local projects for Assisted when the native local factory is off", async () => {
     env.settings.update({ factory: { defaults: { nativeLocal: false } } });
     const project = await emptyProject();
