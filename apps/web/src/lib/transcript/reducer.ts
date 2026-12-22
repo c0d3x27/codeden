@@ -86,6 +86,7 @@ export function transcriptFromSnapshot(snap: SessionSnapshot): TranscriptState {
   state.title = snap.session.title;
   state.model = snap.session.model;
   state.earlierTurns = snap.earlierTurns;
+  state.usage = snap.usage ?? null;
   for (const t of snap.threads) {
     state.threads[t.id] = {
       id: t.id,

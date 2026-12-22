@@ -38,6 +38,8 @@ Only a change of that role setting moves them. Changing a project's **Default ag
 
 Both chats show the role badge, the model, the running cost and a **Read-only** marker in the header.
 
+Beside the cost, **Context 42%** shows how full the chat's context window is: what the next message sends (the whole conversation so far, the instructions and the tool list) against the model's window, as the provider last reported it. It turns amber from 60% and red from 85%, and appears once the provider has reported both figures. Click it for the token counts and **Compact now**, which has the provider summarize the conversation to free up context; messages, notices and wake-ups that arrive meanwhile wait until it's done. Agent sessions show the same chip. The cost chip counts totals for the whole chat, which grow with every model call, so it isn't the context size.
+
 ![The orchestrator summarising running work, items waiting on you and recent finishes](images/orchestrator.png)
 
 ## Status digests

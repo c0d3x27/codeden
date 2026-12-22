@@ -103,6 +103,10 @@ export function SessionCostChip({
         <div className="tabular-nums">
           {t.turns} turns · cache hit rate {percent(t.cacheHitRate)}
         </div>
+        <div className="max-w-64 opacity-70">
+          Totals for the whole chat, not the context size: each model call re-reads the
+          conversation, which is what cache reads count.
+        </div>
       </TooltipContent>
     </Tooltip>
   );
