@@ -45,6 +45,8 @@ export class OpenCodeEventMapper {
   private readonly open = new Map<string, { ctx: ThreadCtx; item: Item }>();
   /** Running compactions' notice ids, by OpenCode session: the outcome replaces "compacting". */
   private readonly compactions = new Map<string, string>();
+  /** Names of the calls the root session's current step wrote as text. */
+  private textCalls: string[] = [];
   private readonly tools = new Map<string, ToolState & { session: string }>();
   private readonly subagents: OpenCodeSubagents;
   private todos: { id: string; ctx: ThreadCtx; item: ItemOf<"todo_list"> } | undefined;
@@ -58,6 +60,14 @@ export class OpenCodeEventMapper {
 
   get currentTurnId(): string | undefined {
     return this.turnId;
+  }
+
+  /**
+   * The tool calls the root session's last step wrote as text instead of making. Nothing ran, so
+   * the execution that ends now ends without them.
+   */
+  get unmadeCalls(): readonly string[] {
+    return this.textCalls;
   }
 
   /** The model the session runs (CodeDen id), once known. */
@@ -92,6 +102,7 @@ export class OpenCodeEventMapper {
     if (this.turnId === turnId || this.ended.has(turnId)) return;
     if (this.turnId) this.endTurn({ type: "interrupted" });
     this.turnId = turnId;
+    this.textCalls = [];
     this.turnCount += 1;
     this.usage = new TurnUsage(this.opts.contextWindow?.(this.model));
     this.opts.emit({ type: "turn.started", threadId: this.rootThreadId, turnId });
@@ -122,9 +133,9 @@ export class OpenCodeEventMapper {
         }
         return;
       case "session.step.started":
-        if (event.data.sessionID === this.rootSession && event.data.model) {
-          this.noteModel(modelId(event.data.model));
-        }
+        if (event.data.sessionID !== this.rootSession) return;
+        this.textCalls = [];
+        if (event.data.model) this.noteModel(modelId(event.data.model));
         return;
       case "session.step.ended":
       case "session.step.failed":
@@ -355,6 +366,7 @@ export class OpenCodeEventMapper {
       this.opts.emit({ type: "item.completed", ...ctx, item });
       return;
     }
+    if (ctx.threadId === this.rootThreadId) this.textCalls.push(...calls.map((c) => c.name));
     if (prose) this.opts.emit({ type: "item.completed", ...ctx, item: { ...item, text: prose } });
     calls.forEach((call, i) => {
       const id = !prose && i === 0 ? item.id : `${item.id}-text-call-${i}`;

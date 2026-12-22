@@ -2,7 +2,8 @@
 // API CodeDen uses. Turns are scripted by a keyword in the prompt text (see SCRIPTS). Requests
 // are logged to FAKE_OPENCODE_LOG (one JSON line each, with the env CodeDen passed); sessions
 // persist to FAKE_OPENCODE_STATE so a new process can resume them.
-// FAKE_OPENCODE_MODE: "no-providers" (nothing configured), "models-error" (`/api/model` 500),
+// FAKE_OPENCODE_MODE: "mcp-slow" (MCP servers connect late), "mcp-failed" (they never do),
+// "no-providers" (nothing configured), "models-error" (`/api/model` 500),
 // "v1" (`--version` reports 1.19.5), "hang" (never prints its URL), "no-archive" (PATCH
 // rejects `archived`, like an OpenCode without archiving).
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -12,6 +13,7 @@ const args = process.argv.slice(2);
 const mode = process.env.FAKE_OPENCODE_MODE ?? "";
 const logFile = process.env.FAKE_OPENCODE_LOG;
 const stateFile = process.env.FAKE_OPENCODE_STATE;
+let mcpReads = 0;
 const log = (entry) => {
   if (logFile) appendFileSync(logFile, `${JSON.stringify({ pid: process.pid, ...entry })}\n`);
 };
@@ -248,6 +250,14 @@ const SCRIPTS = {
     emit("session.retry.scheduled", { sessionID: sid, assistantMessageID: msg, attempt: 1, at: Date.now(), error: { type: "provider.overloaded", message: "Overloaded" } });
     say(sid, msg, "Recovered.");
   },
+  // A call written as text: the model makes it for real once asked, unless `textcall-stuck`.
+  async textcall(sid, msg) {
+    say(sid, msg, "<tool_call>\n<function=coden_finish>\n<parameter=summary>\ndone\n</parameter>\n</function>\n</tool_call>");
+  },
+  async "wrote a tool call as text"(sid, msg) {
+    const stuck = (sessions[sid].history ?? []).some((t) => t.includes("textcall-stuck"));
+    return stuck ? SCRIPTS.textcall(sid, msg) : SCRIPTS.mcp(sid, msg);
+  },
   async crash() {
     setTimeout(() => process.exit(3), 30);
     await sleep(1000);
@@ -317,7 +327,13 @@ const server = createServer((req, res) => {
     }
     if (path === "/api/model") return mode === "models-error" ? send(res, 500, { message: "models down" }) : send(res, 200, { data: [...(mode === "no-providers" ? [] : MODELS), ...CONFIG_MODELS] });
     if (path === "/api/model/default") return send(res, 200, { data: mode === "no-providers" ? null : MODELS[0] });
-    if (path === "/api/mcp") return send(res, 200, { data: [{ name: "playwright", status: "connected" }, ...Object.keys(config.mcp?.servers ?? {}).map((name) => ({ name, status: "connected" }))] });
+    if (path === "/api/mcp") {
+      // OpenCode serves before its MCP servers are connected: nothing listed, then `pending`.
+      const read = ++mcpReads;
+      if (mode === "mcp-slow" && read === 1) return send(res, 200, { data: [] });
+      const status = mode === "mcp-slow" && read < 4 ? "pending" : mode === "mcp-failed" ? "failed" : "connected";
+      return send(res, 200, { data: [{ name: "playwright", status: { status: "connected" } }, ...Object.keys(config.mcp?.servers ?? {}).map((name) => ({ name, status: { status } }))] });
+    }
     if (path === "/api/command" || path === "/api/skill") {
       const directory = url.searchParams.get("location[directory]") ?? process.cwd();
       const found = lists({ directory });

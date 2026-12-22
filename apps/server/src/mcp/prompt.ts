@@ -1,12 +1,14 @@
 import type { Project, Session } from "@codeden/contracts";
 import { CODEDEN_HOME_RULE, rolePrompt } from "../services/orchestration/prompts";
 import { allowedLevel } from "../services/sessions/permissions";
+import { allTools } from "./tools";
 
 /** Name of CodeDen's MCP server inside agent sessions (tools appear as `codeden` tools). */
 export const MCP_SERVER_NAME = "codeden";
 
 /** What the CodeDen system prompt depends on: who started the session and where it works. */
-export type PromptSession = Pick<Session, "role" | "startedBy" | "worktreePath" | "autonomy">;
+export type PromptSession = Pick<Session, "role" | "startedBy" | "worktreePath" | "autonomy"> &
+  Partial<Pick<Session, "provider">>;
 
 /** The session's project, when it has one: GitHub projects get the pull request flow. */
 export type PromptProject = Pick<Project, "kind"> | null;
@@ -117,7 +119,28 @@ export function agentPrompt(session: PromptSession, project: PromptProject): str
   ].join("\n");
 }
 
+/**
+ * CodeDen tool names in backticks as OpenCode registers them (`<server>_<tool>`).
+ * A bare name in the instructions can lead a local model to emit a nonexistent tool call as text.
+ */
+function withOpenCodeToolNames(prompt: string): string {
+  const names = new Set(allTools.map((t) => t.name));
+  return prompt.replace(/`([a-z][a-z_]*)`/g, (raw, name: string) =>
+    names.has(name) ? `\`${MCP_SERVER_NAME}_${name}\`` : raw,
+  );
+}
+
 /** The CodeDen section appended to a session's system prompt, by role (§7.5, §8.3). */
 export function codedenSystemPrompt(session: PromptSession, project: PromptProject): string {
-  return session.role === "agent" ? agentPrompt(session, project) : rolePrompt(session.role);
+  const prompt = session.role === "agent" ? agentPrompt(session, project) : rolePrompt(session.role);
+  if (session.provider !== "opencode") return prompt;
+  const example = {
+    agent: "codeden_finish",
+    pm: "codeden_list_sessions",
+    orchestrator: "codeden_list_projects",
+  }[session.role];
+  return [
+    `OpenCode tool names: CodeDen MCP tools are registered with the codeden_ prefix (for example ${example}). Only use tools listed for your current role and session. Invoke the exact registered name via the tool interface, never print the call as text. Do not prefix built-in tools or other servers' tools.`,
+    withOpenCodeToolNames(prompt),
+  ].join("\n\n");
 }

@@ -113,6 +113,12 @@ export function splitTextToolCalls(text: string): { prose: string; calls: TextTo
   return calls.length ? { prose: prose.trim(), calls } : { prose: text, calls: [] };
 }
 
+/** What tells the model that calls it wrote as text never ran, so it makes them for real. */
+export function textCallCorrection(names: readonly string[]): string {
+  const listed = [...new Set(names)].map((name) => `\`${name}\``).join(", ");
+  return `Your last reply wrote a tool call as text (${listed}), so it did not run. Make that call now as a real tool call, with the same arguments and the tool's exact name from your tool list (CodeDen's tools start with \`codeden_\`). Do not repeat calls that already ran. If no tool in your list fits, say so in plain words.`;
+}
+
 /**
  * A text tool call as a failed `tool_call` item: shown with its arguments, marked as not run,
  * with the block exactly as the model wrote it as its output, so nothing of the reply is lost.
