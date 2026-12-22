@@ -132,7 +132,8 @@ function withOpenCodeToolNames(prompt: string): string {
 
 /** The CodeDen section appended to a session's system prompt, by role (§7.5, §8.3). */
 export function codedenSystemPrompt(session: PromptSession, project: PromptProject): string {
-  const prompt = session.role === "agent" ? agentPrompt(session, project) : rolePrompt(session.role);
+  const prompt =
+    session.role === "agent" ? agentPrompt(session, project) : rolePrompt(session.role);
   if (session.provider !== "opencode") return prompt;
   const example = {
     agent: "codeden_finish",

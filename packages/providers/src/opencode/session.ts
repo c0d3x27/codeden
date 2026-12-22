@@ -414,11 +414,9 @@ export class OpenCodeSession implements ProviderSession {
     if (!names.length || this.correctedTurn === turnId) return false;
     this.correctedTurn = turnId;
     const body = toPromptBody({ text: textCallCorrection(names), attachments: [] });
-    server.client
-      .post(`/api/session/${seg(this.sessionId())}/prompt`, body)
-      .catch(() => {
-        if (this.mapper.currentTurnId === turnId) this.mapper.handle(ended);
-      });
+    server.client.post(`/api/session/${seg(this.sessionId())}/prompt`, body).catch(() => {
+      if (this.mapper.currentTurnId === turnId) this.mapper.handle(ended);
+    });
     return true;
   }
 
