@@ -4,7 +4,7 @@ import {
   type HeldFollowUp,
   type ScoutFinding,
 } from "@codeden/contracts";
-import { CODEDEN_HOME_RULE } from "../orchestration/prompts";
+import { CODEDEN_HOME_RULE, FILE_EDIT_RULE } from "../orchestration/prompts";
 import { UNTRUSTED_INPUT, visionBlock } from "./prompts";
 
 /**
@@ -112,6 +112,7 @@ export function scoutPlanPrompt(opts: {
     `**Step 2, file** (after the area reviewers report, or straight away if you review by yourself): file ${issueLimit(opts.maxIssues, held)} with \`factory_file_issue\`: the type (bug, feature or docs), a clear title, the body, testable acceptance criteria and a priority. Only work that fits the vision, is small enough for one pull request and stays out of protected areas. The vision wins over the current code: work that brings the code in line with it comes first. Then end your turn with a one-line summary.`,
     "Don't ask the user anything; record judgement calls with `factory_record_decision`.",
     CODEDEN_HOME_RULE,
+    FILE_EDIT_RULE,
   ]
     .filter((l) => l !== "")
     .join("\n");
@@ -192,6 +193,7 @@ export function lensPrompt(opts: {
     knownList(opts.known),
     UNTRUSTED_INPUT,
     CODEDEN_HOME_RULE,
+    FILE_EDIT_RULE,
     "Call `factory_report_findings` once with your findings (an empty list when nothing is worth doing), then end your turn. Don't ask the user anything.",
   ]
     .filter((l) => l !== "")
