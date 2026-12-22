@@ -258,7 +258,7 @@ describe("api routes", () => {
         ?.set;
     const patch = (phone: object) => call("PATCH", "/settings", { notifications: { phone } });
     await call("PUT", "/secrets/ntfy.token", { value: "tk_secret" });
-    await patch({ server: "https://ntfy.sh/", topic: "codeden-test" });
+    await patch({ server: "https://ntfy.example.com/", topic: "codeden-test" });
     expect(await tokenSet()).toBe(true);
     const changed = await patch({ server: "http://127.0.0.1:9" });
     expect(changed.status).toBe(200);

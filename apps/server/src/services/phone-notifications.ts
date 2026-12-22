@@ -192,6 +192,7 @@ export class PhoneNotifications {
 /** What the chosen service still needs before anything can be sent, or null. */
 function missingSetting(phone: PhoneNotificationSettings): string | null {
   if (phone.service === "gotify") return phone.gotifyServer ? null : "server";
+  if (!phone.server) return "server";
   return phone.topic ? null : "topic";
 }
 

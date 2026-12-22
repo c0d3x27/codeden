@@ -85,7 +85,12 @@ beforeEach(async () => {
   });
   vi.useFakeTimers();
   service.start();
-  configure({ enabled: true, topic: "codeden-test", openUrl: "https://box.example:8445" });
+  configure({
+    enabled: true,
+    server: "https://ntfy.example.com",
+    topic: "codeden-test",
+    openUrl: "https://box.example:8445",
+  });
 });
 
 afterEach(async () => {
@@ -112,7 +117,7 @@ it("sends one private message per opened item of each enabled kind", async () =>
     ["Session failed", null, "https://box.example:8445/inbox?item=inbox%3Af"],
   ]);
   for (const r of requests) {
-    expect(r.url).toBe("https://ntfy.sh/codeden-test");
+    expect(r.url).toBe("https://ntfy.example.com/codeden-test");
     expect(title(r.headers)).toBe("CodeDen · widgets");
     expect(r.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
     expect(r.redirect).toBe("manual");
@@ -191,6 +196,14 @@ it("sends nothing for kinds that are off, or while phone notifications are off",
   configure({ enabled: false, events: { approval: true } });
   open("inbox:a2", "approval");
   await vi.advanceTimersByTimeAsync(PHONE_NOTIFY_DELAY_MS);
+  expect(requests).toEqual([]);
+});
+
+it("sends nothing through ntfy until the user's own server is entered", async () => {
+  configure({ server: null });
+  open("inbox:a", "approval");
+  await vi.advanceTimersByTimeAsync(PHONE_NOTIFY_DELAY_MS);
+  await expect(service.test()).rejects.toThrow("Set a server first");
   expect(requests).toEqual([]);
 });
 

@@ -1,5 +1,6 @@
 import {
   HttpAddress,
+  NtfyServer,
   NtfyTopic,
   type PhoneNotificationEvent,
   type SettingsPatch,
@@ -24,7 +25,7 @@ const EVENTS: { id: PhoneNotificationEvent; label: string }[] = [
 
 const statusKey = ["phone-notifications"] as const;
 
-/** `codeden-` and 16 random characters (80 bits): on a public server the topic is the password. */
+/** `codeden-` and 16 random characters (80 bits): on an open server the topic is the password. */
 function randomTopic(): string {
   const alphabet = "abcdefghijkmnpqrstuvwxyz23456789";
   const bytes = crypto.getRandomValues(new Uint8Array(16));
@@ -43,7 +44,7 @@ function TextSetting({
   label: string;
   value: string | null;
   placeholder?: string;
-  schema: typeof HttpAddress | typeof NtfyTopic;
+  schema: typeof HttpAddress | typeof NtfyServer | typeof NtfyTopic;
   optional?: boolean;
   /** Resolves with whether it was saved; what was typed stays when it wasn't. */
   onSave: (value: string | null) => Promise<boolean>;
@@ -120,12 +121,12 @@ export function PhoneNotificationSection() {
   });
   const gotify = phone.service === "gotify";
   const tokenSet = useSecrets().data?.keys.some((k) => k.key === "gotify.token" && k.set);
-  const ready = gotify ? phone.gotifyServer && tokenSet : phone.topic;
+  const ready = gotify ? phone.gotifyServer && tokenSet : phone.server && phone.topic;
   const failure = status.data?.lastFailure;
   return (
     <SettingsSection
       title="Phone notifications"
-      description="A notification on your phone when CodeDen needs you, through ntfy or Gotify."
+      description="A notification on your phone when CodeDen needs you, through your own ntfy or Gotify server."
       hint="Install the app of the service you pick on your phone. A message holds only the project's name and what it is about, never commands, code or issue text."
     >
       <SettingRow label="Send to my phone">
@@ -144,7 +145,7 @@ export function PhoneNotificationSection() {
             help={
               gotify
                 ? "Your own Gotify server, with the Gotify app for Android."
-                : "The ntfy app, for Android and iOS, with the public server or your own."
+                : "Your own ntfy server, with the ntfy app for Android and iOS."
             }
           >
             <Segmented
@@ -190,12 +191,13 @@ export function PhoneNotificationSection() {
                   onSave={(topic) => patch({ topic })}
                 />
               </SettingRow>
-              <SettingRow label="Server" help="The public ntfy server, or your own." stacked>
+              <SettingRow label="Server" help="The address of your ntfy server." stacked>
                 <TextSetting
                   label="Server"
                   value={phone.server}
-                  schema={HttpAddress}
-                  onSave={(server) => patch({ server: server ?? undefined })}
+                  placeholder="https://ntfy.example.com"
+                  schema={NtfyServer}
+                  onSave={(server) => patch({ server })}
                 />
               </SettingRow>
               <SettingRow

@@ -1,16 +1,16 @@
 # Phone notifications
 
-CodeDen can send a notification to your phone when it needs you, wherever you are. It goes through one of two free, open-source services, which you pick in **Settings → Notifications → Phone notifications**:
+CodeDen can send a notification to your phone when it needs you, wherever you are. It goes through a server you run yourself, with one of two free, open-source services, which you pick in **Settings → Notifications → Phone notifications**:
 
-- **[ntfy](https://ntfy.sh)**: an app for Android and iOS. Works right away with its public server, or with your own.
-- **[Gotify](https://gotify.net)**: an app for Android, with a server you run yourself.
+- **[ntfy](https://ntfy.sh)**: an app for Android and iOS. The public server (ntfy.sh) isn't supported.
+- **[Gotify](https://gotify.net)**: an app for Android.
 
 The phone never has to reach your computer, only the service. **It is off by default**, and nothing is sent until you turn it on.
 
 ## Set it up with ntfy
 
-1. Install the **ntfy** app on your phone.
-2. In CodeDen, open **Settings → Notifications**, turn on **Send to my phone** and note the **Topic** it made for you, such as `codeden-k3v9…`.
+1. Install the **ntfy** app on your phone and set your ntfy server in it.
+2. In CodeDen, open **Settings → Notifications**, turn on **Send to my phone**, enter your server's address in **Server** (`http://` or `https://`, without a path) and note the **Topic** it made for you, such as `codeden-k3v9…`.
 3. In the ntfy app, subscribe to that topic. Then press **Send test** in CodeDen.
 
 ## Set it up with Gotify
@@ -40,8 +40,8 @@ If your phone can already open CodeDen (see [Phones, tablets and network access]
 
 ## Keep it private
 
-- **An ntfy topic works like a password.** On the public server, anyone who knows it can read your notifications and send you fake ones. Keep the generated one, or pick something as hard to guess.
-- **Use your own ntfy server** if you prefer: run ntfy yourself and put its address in **Server**, `http://` or `https://`, without a path.
+- **An ntfy topic works like a password.** On a server without access control, anyone who can reach it and knows the topic can read your notifications and send you fake ones. Keep the generated one, or pick something as hard to guess.
+- **Only your own server is contacted.** There is no default: nothing is sent until you enter an address, and ntfy.sh is refused.
 - **Protected ntfy topics:** paste an ntfy access token in **Access token**.
 - **Tokens** (ntfy's and Gotify's) are kept in the OS keychain, never shown again, and sent only to the server they were saved for. Changing that server removes its token, so it never reaches another one. Prefer an `https://` server: plain `http://` sends the token unencrypted.
 

@@ -24,7 +24,7 @@ describe("notification settings", () => {
       phone: {
         enabled: false,
         service: "ntfy",
-        server: "https://ntfy.sh",
+        server: null,
         topic: null,
         gotifyServer: null,
         openUrl: null,
@@ -65,8 +65,10 @@ describe("notification settings", () => {
     });
     for (const bad of [
       { server: "file:///etc/passwd" },
-      { server: "https://user:pass@ntfy.sh" },
-      { server: "https://ntfy.sh/my-topic" },
+      { server: "https://user:pass@ntfy.example.com" },
+      { server: "https://ntfy.example.com/my-topic" },
+      { server: "https://ntfy.sh" },
+      { server: "http://NTFY.sh.:80" },
       { gotifyServer: "https://push.example.com/message?token=x" },
       { gotifyServer: "ftp://push.example.com" },
       { openUrl: "javascript:alert(1)" },

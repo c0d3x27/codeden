@@ -26,6 +26,12 @@ export const HttpAddress = z
   )
   .transform((value) => new URL(value).origin);
 
+/** Your own ntfy server. The public one (ntfy.sh) is refused: anyone with the topic reads it there. */
+export const NtfyServer = HttpAddress.refine(
+  (value) => !/(^|\.)ntfy\.sh\.?$/.test(new URL(value).hostname),
+  { message: "Enter your own ntfy server: the public ntfy.sh isn't supported" },
+);
+
 /** An ntfy topic, with ntfy's own rules. Whoever knows it can read it, so treat it as a password. */
 export const NtfyTopic = z
   .string()
@@ -52,8 +58,8 @@ export const PhoneNotificationSettings = z.object({
   enabled: z.boolean().default(false),
   /** Settings saved before Gotify was offered have none: they keep using ntfy. */
   service: PhoneNotificationService.default("ntfy"),
-  /** The ntfy server: the public one or your own. */
-  server: HttpAddress.default("https://ntfy.sh"),
+  /** Your ntfy server. Null until you enter it; nothing is sent through ntfy. */
+  server: NtfyServer.nullable().default(null),
   /** ntfy only. Null until the UI fills in a random one; nothing is sent through ntfy. */
   topic: NtfyTopic.nullable().default(null),
   /** Your Gotify server. Null until you enter it; nothing is sent through Gotify. */
