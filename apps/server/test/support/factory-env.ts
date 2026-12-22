@@ -57,6 +57,7 @@ export interface FactoryEnv {
   gh: FakeFactoryGithub;
   factory: FactoryService;
   project: Project;
+  projects: ProjectService;
   /** Start requests the factory made, in order. */
   starts: StartSessionRequest[];
   /** Messages sent to sessions. */
@@ -161,7 +162,13 @@ export function createFactoryEnv(
       if (opts?.cwd && !existsSync(opts.cwd)) throw new Error(`spawn ${command} ENOENT`);
       return { code: 0, stdout: "", stderr: "", notFound: false, timedOut: false, path: null };
     });
-  const projects = new ProjectService({ db: db.db, store, exec, projectsDir: dir });
+  const projects = new ProjectService({
+    db: db.db,
+    store,
+    exec,
+    projectsDir: dir,
+    factoryDefaults: () => settings.get().factory.defaults,
+  });
   const gh = new FakeFactoryGithub();
   const repoDir = join(dir, "repo");
   mkdirSync(join(repoDir, ".codeden"), { recursive: true });
@@ -202,6 +209,7 @@ export function createFactoryEnv(
     repo,
     inbox,
     settings,
+    projects,
     gh,
     project,
     starts: [],
@@ -227,8 +235,13 @@ export function createFactoryEnv(
   } as unknown as FactoryEnv;
 
   const sessions = {
-    withQuiescentProject: async <T>(projectId: string, work: () => Promise<T>): Promise<T> => {
-      if (repo.list({ projectId }).some(isActiveSession) || env.queued.length) {
+    withQuiescentProject: async <T>(
+      projectId: string,
+      work: () => Promise<T>,
+      opts: { exceptPm?: boolean } = {},
+    ): Promise<T> => {
+      const others = repo.list({ projectId }).filter((s) => !(opts.exceptPm && s.role === "pm"));
+      if (others.some(isActiveSession) || env.queued.length) {
         throw new ServiceError(409, "project_busy", "Project is not quiescent");
       }
       return work();

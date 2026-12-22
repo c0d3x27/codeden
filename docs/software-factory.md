@@ -324,6 +324,17 @@ Strongly recommended as well:
 - **Protected areas** for anything you never want changed without you.
 - **Auto-merge off** until you trust what the factory ships.
 
+## Set up a new local project
+
+**Settings → Factory defaults** holds what every new project starts with: the preferred mode, the builder, reviewer and scout with their models, the daily budget, agents at once, auto-merge, and whether local Git repositories are prepared for the native factory. Projects you already have keep their settings, and you can change any project's own afterwards. For an existing project, ask its project manager to apply your factory defaults.
+
+For a local Git repository without a remote:
+
+1. Add the project and fill in **Describe the application** (or do it later on the project page).
+2. The project manager writes the vision from your description, picks the checks, and commits `.codeden/VISION.md` and `.codeden/project.json`. In an empty repository it chooses checks that fail until real tests exist.
+3. The **Factory setup** card on the project page shows the goals, checks, agents and limits, and lists anything still missing.
+4. Press **Activate**. This is the only step that starts autonomous work, and only you can do it. If anything on the card changed since you opened it, CodeDen asks you to look again.
+
 ## The vision file
 
 Agents get the vision in their prompts, the analyzer checks feature requests against it, and the scout finds work with it. It's plain Markdown: `##` headings are sections, bullets under them are the entries. Unknown sections are ignored.

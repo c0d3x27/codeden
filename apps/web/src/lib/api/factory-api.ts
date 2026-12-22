@@ -1,4 +1,5 @@
 import {
+  type ActivateOnboardingRequest,
   type FactoryAdmitRequest,
   FactoryDigest,
   type FactoryDismissRequest,
@@ -38,6 +39,7 @@ import {
   type LocalVisionCommitRequest,
   LocalVisionStatus,
   type PreviewAction,
+  ProjectOnboarding,
   type ScorecardDays,
   type SetAutonomyModeRequestInit,
   SetAutonomyModeResponse,
@@ -92,6 +94,16 @@ export interface FactoryApi {
    * budget (400 `limits_required` / `budget_required`).
    */
   setMode(projectId: string, req: SetAutonomyModeRequestInit): Promise<SetAutonomyModeResponse>;
+  /** A local Git project's setup for the factory: what it has, what is missing, what would run. */
+  onboarding(projectId: string): Promise<ProjectOnboarding>;
+  /**
+   * The user's one activation of the prepared factory mode. 409 `stale_activation` when the
+   * setup or settings changed since `onboarding` showed them.
+   */
+  activateOnboarding(
+    projectId: string,
+    request: ActivateOnboardingRequest,
+  ): Promise<SetAutonomyModeResponse>;
   /** The vision; the template with `exists: false` when the file is missing. */
   vision(projectId: string): Promise<VisionResponse>;
   saveVision(projectId: string, contents: string): Promise<VisionResponse>;
@@ -232,6 +244,9 @@ export function httpFactoryApi(http: Fetcher): FactoryApi {
       get(`${p(id)}/factory/items/${enc(itemId)}/step-times`, (v) => FactoryItemStepTimes.parse(v)),
     setMode: (id, req) =>
       call("PUT", `${p(id)}/autonomy`, req, (v) => SetAutonomyModeResponse.parse(v)),
+    onboarding: (id) => get(`${p(id)}/onboarding`, (v) => ProjectOnboarding.parse(v)),
+    activateOnboarding: (id, request) =>
+      post(`${p(id)}/onboarding/activate`, request, (v) => SetAutonomyModeResponse.parse(v)),
     vision: (id) => get(`${p(id)}/vision`, (v) => VisionResponse.parse(v)),
     saveVision: (id, contents) =>
       call("PUT", `${p(id)}/vision`, { contents }, (v) => VisionResponse.parse(v)),

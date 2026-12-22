@@ -522,6 +522,12 @@ export function mockFactoryApi(world: MockWorld): FactoryApi {
       const path = project(projectId)?.visionPath ?? ".codeden/VISION.md";
       return { path, exists: true, contents, parsed: parseVision(contents) };
     },
+    async onboarding() {
+      throw new Error("Onboarding requires a real local repository");
+    },
+    async activateOnboarding() {
+      throw new Error("Onboarding requires a real local repository");
+    },
     async localVisionStatus() {
       throw new Error("Native local vision requires a real local repository");
     },
@@ -531,7 +537,10 @@ export function mockFactoryApi(world: MockWorld): FactoryApi {
     async killSwitch(scope, on, opts = {}) {
       if (scope === "global") {
         if (on && opts.mode === "drain") throw new Error("Draining is per project");
-        const settings = { ...world.snapshot.settings, factory: { killSwitch: on } };
+        const settings = {
+          ...world.snapshot.settings,
+          factory: { ...world.snapshot.settings.factory, killSwitch: on },
+        };
         world.emitDomain({ type: "settings.updated", sessionId: null, payload: { settings } });
         world.factory.clear();
         return { on, stoppedSessions: [], draining: false, inFlight: 0 };

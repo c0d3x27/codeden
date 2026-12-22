@@ -103,7 +103,7 @@ export function SetupPage() {
     }
     setStep(step + 1);
   };
-  const finish = async (projectId?: string) => {
+  const finish = async (projectId?: string, described = false) => {
     const completedAt = new Date().toISOString();
     // Mirror it right away so "/" doesn't bounce back here while the server catches up.
     queryClient.setQueryData<Snapshot>(snapshotKey, (s) =>
@@ -122,7 +122,12 @@ export function SetupPage() {
     }
     // A first project leads straight into its first session: the New session view (§14).
     void navigate(
-      projectId ? { to: "/projects/$projectId/new", params: { projectId } } : { to: "/" },
+      projectId
+        ? {
+            to: described ? "/projects/$projectId/pm" : "/projects/$projectId/new",
+            params: { projectId },
+          }
+        : { to: "/" },
     );
   };
 
@@ -177,7 +182,7 @@ export function SetupPage() {
         {step === 2 && (
           <ProjectSourcePicker
             submitLabel="Add project & finish"
-            onCreated={(id) => void finish(id)}
+            onCreated={(id, described) => void finish(id, described)}
           />
         )}
 

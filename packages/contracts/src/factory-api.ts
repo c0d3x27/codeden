@@ -19,6 +19,7 @@ import {
   LESSONS_DESCRIPTION,
   LESSONS_PER_VERDICT,
 } from "./factory-lessons";
+import { FactoryOnboardingRecord } from "./factory-onboarding";
 import {
   Classification,
   DiscoveryArea,
@@ -684,6 +685,8 @@ export const FactoryLoop = z.object({
   localActivatedAt: Timestamp.nullable().optional(),
   /** Native discovery is separate from the GitHub scout and never creates remote work. */
   localScout: LocalScoutRound.nullable().optional(),
+  /** Defaults copied in and activation requested (`factory-onboarding.ts`); absent before both. */
+  onboarding: FactoryOnboardingRecord.optional(),
   updatedAt: Timestamp,
 });
 export type FactoryLoop = z.infer<typeof FactoryLoop>;

@@ -110,8 +110,12 @@ const TURNED_OFF: Unavailable = { reason: "turned off in Settings", until: null 
 export class FactorySessions {
   constructor(private readonly deps: FactorySessionsDeps) {}
 
-  withQuiescentProject<T>(projectId: string, work: () => Promise<T>): Promise<T> {
-    return this.deps.sessions.withQuiescentProject(projectId, work);
+  withQuiescentProject<T>(
+    projectId: string,
+    work: () => Promise<T>,
+    opts?: { exceptPm?: boolean },
+  ): Promise<T> {
+    return this.deps.sessions.withQuiescentProject(projectId, work, opts);
   }
 
   /** Factory sessions of a project, newest first. */

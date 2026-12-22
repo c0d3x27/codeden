@@ -22,7 +22,7 @@ import {
 } from "../../db/schema-factory";
 import type { EventStore } from "../../events/store";
 import { ItemReads } from "./item-reads";
-import { localDay } from "./policy";
+import { newLoop } from "./new-loop";
 import { keepScoutReports } from "./scout-merge";
 
 /** A new item: the identifying fields, plus anything else to set. */
@@ -93,31 +93,7 @@ export class FactoryStore {
 
   /** The project's loop, or a fresh idle one (not saved). */
   loopOrNew(projectId: string, now = new Date()): FactoryLoop {
-    return (
-      this.loop(projectId) ?? {
-        projectId,
-        state: "idle",
-        pausedReason: null,
-        consecutiveFailures: 0,
-        day: localDay(now),
-        mergesToday: 0,
-        discovery: [],
-        nextArea: 0,
-        lastDiscoveryAt: null,
-        scout: ScoutState.parse({}),
-        lastDigestDay: null,
-        enabledAt: null,
-        seenFailedShas: [],
-        fastMergeHold: null,
-        tuning: FactoryTuning.parse({}),
-        drain: null,
-        failedSessionsSweptAt: null,
-        holds: [],
-        budgetReset: null,
-        lastTickAt: null,
-        updatedAt: now.toISOString(),
-      }
-    );
+    return this.loop(projectId) ?? newLoop(projectId, now);
   }
 
   /**
