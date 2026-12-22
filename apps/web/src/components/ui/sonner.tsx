@@ -5,12 +5,23 @@ import {
   OctagonXIcon,
   TriangleAlertIcon,
 } from "lucide-react";
-import type { CSSProperties } from "react";
+import { type CSSProperties, useEffect } from "react";
 import { Toaster as Sonner, type ToasterProps } from "sonner";
 import { resolveTheme, useThemeStore } from "@/stores/theme";
 
 const Toaster = ({ ...props }: ToasterProps) => {
   const preference = useThemeStore((s) => s.preference);
+
+  // Esc with focus in the notifications collapses them. Sonner doesn't mark the key handled, so do
+  // it here (the document runs before the window), or the composer would also stop a running turn.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if ((e.target as Element | null)?.closest?.("[data-sonner-toaster]")) e.preventDefault();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
 
   return (
     <Sonner

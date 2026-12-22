@@ -107,6 +107,8 @@ export function Composer({
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (!matchesCombo(e, combo) || e.defaultPrevented || e.repeat) return;
       if (e.isComposing || e.keyCode === 229) return;
+      // The browser's own Esc: it leaves full screen (the factory view has a button for it).
+      if (document.fullscreenElement) return;
       if (isTyping(e.target) && e.target !== ref.current) return;
       e.preventDefault();
       stopNow();
