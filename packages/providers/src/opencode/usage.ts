@@ -31,7 +31,10 @@ export class TurnUsage {
       this.reasoning += reasoning;
       this.cacheRead += read;
       this.cacheWrite += write;
-      if (root) this.context = input + read + write + output + reasoning;
+      // A server that sends no usage makes OpenCode report zeros: that is no figure, not an empty
+      // context, so the last real one (or none) stands.
+      const context = input + read + write + output + reasoning;
+      if (root && context > 0) this.context = context;
     }
     this.cost += nonNegative(costUsd);
   }

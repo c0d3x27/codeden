@@ -285,6 +285,17 @@ describe("OpenCode models", () => {
       costUsd: 0.01,
     });
   });
+
+  it("reports no context size when the model server sent no token counts", () => {
+    const none = { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } };
+    const usage = new TurnUsage();
+    usage.add(none, 0);
+    expect(usage.snapshot()).not.toHaveProperty("contextTokens");
+    expect(usage.snapshot()).not.toHaveProperty("contextWindow");
+    usage.add({ ...none, input: 100, output: 20 }, 0);
+    usage.add(none, 0);
+    expect(usage.snapshot().contextTokens).toBe(120);
+  });
 });
 
 describe("OpenCode forms", () => {
