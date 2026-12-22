@@ -1,14 +1,23 @@
 import type { Session, UserInputInit } from "@codeden/contracts";
 import { useMutation } from "@tanstack/react-query";
 import { Archive, ArrowUp, ListPlus, Square, Zap } from "lucide-react";
-import { type KeyboardEvent, memo, type ReactNode, useId, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  memo,
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { type SendMode, useClient } from "@/lib/api";
 import { useProjectArchived, useSnapshotData } from "@/lib/queries";
 import { sendToSession } from "@/lib/send-to-session";
-import { matchesCombo, shortcut } from "@/lib/shortcuts";
+import { isTyping, matchesCombo, shortcut } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 import { getDraft, useComposerStore } from "@/stores/composer";
 import {
@@ -86,7 +95,33 @@ export function Composer({
     });
   };
 
+  // Esc stops like the Stop button: from this composer, or with focus outside any text field.
+  // Whatever takes Esc first (the suggestions, a dialog, menu or popover) marks it handled, so
+  // one press never does both: a held Esc's repeats don't count, nor one that ends IME input
+  // (Safari reports that one with keyCode 229 rather than isComposing).
+  const canStop = (running || stoppable) && onStop !== undefined;
+  const stopNow = useEffectEvent(() => onStop?.());
+  useEffect(() => {
+    if (!canStop) return;
+    const combo = shortcut("stopEsc").combo;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (!matchesCombo(e, combo) || e.defaultPrevented || e.repeat) return;
+      if (e.isComposing || e.keyCode === 229) return;
+      if (isTyping(e.target) && e.target !== ref.current) return;
+      e.preventDefault();
+      stopNow();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [canStop]);
+
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    // An open menu takes the first Esc, even when it only says "No matches".
+    if (suggestions.open && e.key === "Escape") {
+      e.preventDefault();
+      suggestions.dismiss();
+      return;
+    }
     if (suggestions.open && suggestions.items.length > 0) {
       const n = suggestions.items.length;
       if (e.key === "ArrowDown") {
@@ -103,11 +138,6 @@ export function Composer({
         e.preventDefault();
         const s = suggestions.items[suggestions.active];
         if (s) pick(s.insert);
-        return;
-      }
-      if (e.key === "Escape") {
-        e.preventDefault();
-        suggestions.dismiss();
         return;
       }
     }
