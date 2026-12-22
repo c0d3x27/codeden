@@ -252,6 +252,14 @@ const SCRIPTS = {
     emit("session.retry.scheduled", { sessionID: sid, assistantMessageID: msg, attempt: 1, at: Date.now(), error: { type: "provider.overloaded", message: "Overloaded" } });
     say(sid, msg, "Recovered.");
   },
+  // A call written as text: the model makes it for real once asked, unless `textcall-stuck`.
+  async textcall(sid, msg) {
+    say(sid, msg, "<tool_call>\n<function=coden_finish>\n<parameter=summary>\ndone\n</parameter>\n</function>\n</tool_call>");
+  },
+  async "wrote a tool call as text"(sid, msg) {
+    const stuck = (sessions[sid].history ?? []).some((t) => t.includes("textcall-stuck"));
+    return stuck ? SCRIPTS.textcall(sid, msg) : SCRIPTS.mcp(sid, msg);
+  },
   async crash() {
     setTimeout(() => process.exit(3), 30);
     await sleep(1000);
