@@ -23,7 +23,12 @@ import { OpenCodePolicy } from "./policy";
 import { readProjectConfig } from "./project-config";
 import type { OcEvent, OcSession } from "./protocol";
 import { OpenCodeServer } from "./server";
-import { mcpServerNames, OpenCodeModelChoice, openOrResume } from "./session-open";
+import {
+  mcpServerNames,
+  OpenCodeModelChoice,
+  openOrResume,
+  waitForMcpServers,
+} from "./session-open";
 
 export interface OpenCodeSessionConfig {
   executable: ResolvedCommand;
@@ -363,6 +368,10 @@ export class OpenCodeSession implements ProviderSession {
       );
       await this.openSession(server);
       await this.assertLocalModel(server);
+      await waitForMcpServers(
+        server.client,
+        this.opts.mcpServers.map((s) => mcpName(s.name)),
+      );
       void this.loadMcpNames(server);
       void this.commands.refresh(server.client);
       return server;

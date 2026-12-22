@@ -6,6 +6,7 @@ import {
   type PromptProject,
   type PromptSession,
 } from "../src/mcp/prompt";
+import { allTools } from "../src/mcp/tools";
 import { askUser } from "../src/mcp/tools/ask-user";
 import { triageIssue } from "../src/mcp/tools/pm/github";
 import { startSession } from "../src/mcp/tools/pm/sessions";
@@ -174,9 +175,9 @@ describe("agent system prompt", () => {
 
   it("explains actual OpenCode MCP names for every role and native issue tools to local PMs", () => {
     const examples = {
-      agent: "codeden_finish",
-      pm: "codeden_list_sessions",
-      orchestrator: "codeden_list_projects",
+      agent: "(for example codeden_finish)",
+      pm: "(for example codeden_list_sessions)",
+      orchestrator: "(for example codeden_list_projects)",
     };
     for (const role of ["agent", "pm", "orchestrator"] as const) {
       const prompt = codedenSystemPrompt(agent({ role, provider: "opencode" }), local);
@@ -190,6 +191,46 @@ describe("agent system prompt", () => {
     expect(pm).toContain("create_local_issue");
     expect(pm).toContain("native scout");
     expect(codedenSystemPrompt(agent({ role: "pm" }), github)).not.toContain("create_local_issue");
+  });
+
+  it("names every CodeDen tool as OpenCode registers it, so no bare name is left to call", () => {
+    const names = allTools.map((t) => t.name);
+    // `finish` is also an ordinary word: only its code form is a tool name.
+    const bare = new RegExp(
+      `(?<![A-Za-z_])(?:${names.filter((n) => n.includes("_")).join("|")})(?![A-Za-z_])|\`finish\``,
+      "g",
+    );
+    for (const role of ["agent", "pm", "orchestrator"] as const) {
+      for (const project of [local, github]) {
+        const session = agent({ role, provider: "opencode" });
+        expect(codedenSystemPrompt(session, project).match(bare)).toBeNull();
+        // Other providers add their own prefix to the names, so theirs stay bare.
+        const other = codedenSystemPrompt({ ...session, provider: "claude" }, project);
+        expect(other.match(bare)).not.toBeNull();
+        expect(other).not.toContain("`codeden_");
+      }
+    }
+    const pm = codedenSystemPrompt(agent({ role: "pm", provider: "opencode" }), local);
+    for (const tool of [
+      "read_project_notes",
+      "list_automations",
+      "list_local_issues",
+      "start_session",
+    ]) {
+      expect(pm).toContain(`\`codeden_${tool}\``);
+    }
+  });
+
+  it("keeps a local project's PM off pull requests and off inventing the vision", () => {
+    const pm = codedenSystemPrompt(agent({ role: "pm" }), { ...local, isGitRepo: true });
+    expect(pm).toContain("Never propose, open or wait for a pull request");
+    expect(pm).toContain("native local change");
+    expect(pm).toContain("`.codeden/VISION.md`");
+    expect(pm).toContain("Only the user turns on the software or dark factory");
+    expect(codedenSystemPrompt(agent({ role: "pm" }), github)).not.toContain("native local change");
+    const folder = codedenSystemPrompt(agent({ role: "pm" }), { ...local, isGitRepo: false });
+    expect(folder).toContain("Never propose, open or wait for a pull request");
+    expect(folder).not.toContain("list_local_issues");
   });
 
   it("routes each role to its prompt", () => {

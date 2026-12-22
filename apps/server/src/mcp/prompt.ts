@@ -1,6 +1,7 @@
 import type { Project, Session } from "@codeden/contracts";
 import { CODEDEN_HOME_RULE, rolePrompt } from "../services/orchestration/prompts";
 import { allowedLevel } from "../services/sessions/permissions";
+import { allTools } from "./tools";
 
 /** Name of CodeDen's MCP server inside agent sessions (tools appear as `codeden` tools). */
 export const MCP_SERVER_NAME = "codeden";
@@ -10,7 +11,7 @@ export type PromptSession = Pick<Session, "role" | "startedBy" | "worktreePath" 
   Partial<Pick<Session, "provider">>;
 
 /** The session's project, when it has one: GitHub projects get the pull request flow. */
-export type PromptProject = Pick<Project, "kind"> | null;
+export type PromptProject = (Pick<Project, "kind"> & Partial<Pick<Project, "isGitRepo">>) | null;
 
 /**
  * The decisions that are the user's to make. Everything else an agent decides itself, states
@@ -126,15 +127,34 @@ export function agentPrompt(session: PromptSession, project: PromptProject): str
   ].join("\n");
 }
 
+/**
+ * CodeDen tool names in backticks as OpenCode registers them (`<server>_<tool>`). OpenCode offers
+ * only those names: a model that copies a bare name from its instructions calls a tool that
+ * doesn't exist, and a local model server then returns the call as text in the reply.
+ */
+function withOpenCodeToolNames(prompt: string): string {
+  const names = new Set(allTools.map((t) => t.name));
+  return prompt.replace(/`([a-z][a-z_]*)`/g, (raw, name: string) =>
+    names.has(name) ? `\`${MCP_SERVER_NAME}_${name}\`` : raw,
+  );
+}
+
+/** How a PM works in a local project: native issues and changes instead of GitHub's. */
+const NO_GITHUB = `## This project is local
+
+- It has no GitHub repository, so there are no pull requests here and the GitHub tools are not listed. Never propose, open or wait for a pull request, and never suggest adding a remote to get work merged. Where these instructions say pull request, the native local change takes its place.`;
+
+const LOCAL_GIT_PROJECT = `- Use \`list_local_issues\`, \`get_local_issue\` and \`create_local_issue\` when listed, not GitHub issue tools. File work requested by the user with acceptance criteria and let the native factory handle the pipeline: it builds each issue in its own worktree, records the commit as a local change, has it reviewed, runs the project's checks and merges it into the base branch under its limits. Never start a duplicate builder or bypass review, checks or merge policy. Automated discovery belongs to the native scout.
+- Outside a factory mode, a session you start commits to its own worktree branch; the user merges that branch locally.
+- Only the user turns on the software or dark factory (the project's autonomy mode in CodeDen); you have no tool for it. It needs, committed on a clean base branch without remotes: the project's vision (\`.codeden/VISION.md\`, in the user's words) and at least one command in \`checks\` of \`.codeden/project.json\`. The user then picks a daily budget and the exact builder, reviewer and (dark factory) scout models there. Never write the vision's goals yourself or commit a placeholder: ask the user what the project is for.`;
+
 /** The CodeDen section appended to a session's system prompt, by role (§7.5, §8.3). */
 export function codedenSystemPrompt(session: PromptSession, project: PromptProject): string {
   const prompt =
     session.role === "agent" ? agentPrompt(session, project) : rolePrompt(session.role);
   const sections = [prompt];
   if (session.role === "pm" && project?.kind === "local") {
-    sections.push(
-      "For native local Git projects, use list_local_issues, get_local_issue and create_local_issue when listed, not GitHub issue tools. File work requested by the user with acceptance criteria and let the native factory handle the pipeline. Never start a duplicate builder or bypass review, checks or merge policy. Automated discovery belongs to the native scout.",
-    );
+    sections.push(project.isGitRepo === false ? NO_GITHUB : `${NO_GITHUB}\n${LOCAL_GIT_PROJECT}`);
   }
   if (session.provider === "opencode") {
     const example = {
@@ -142,9 +162,10 @@ export function codedenSystemPrompt(session: PromptSession, project: PromptProje
       pm: "codeden_list_sessions",
       orchestrator: "codeden_list_projects",
     }[session.role];
-    sections.unshift(
-      `OpenCode tool names: CodeDen MCP tools are registered with the codeden_ prefix (for example ${example}). Only use tools listed for your current role and session. Bare CodeDen tool names in the instructions below are descriptive names, not callable OpenCode names. Invoke the exact registered name via the tool interface, never print the call as text. Do not prefix built-in tools or other servers' tools.`,
-    );
+    return [
+      `OpenCode tool names: CodeDen MCP tools are registered with the codeden_ prefix (for example ${example}). Only use tools listed for your current role and session. Invoke the exact registered name via the tool interface, never print the call as text. Do not prefix built-in tools or other servers' tools.`,
+      ...sections.map(withOpenCodeToolNames),
+    ].join("\n\n");
   }
   return sections.join("\n\n");
 }

@@ -502,6 +502,22 @@ describe("OpenCode session", () => {
     expect(JSON.stringify(start?.args)).not.toContain("role-token");
   });
 
+  it.each([
+    ["mcp-slow", "waits for its MCP servers to connect", 4],
+    ["mcp-failed", "goes ahead when a server failed to connect", 1],
+  ])("sends the first prompt with the session's tools: %s %s", async (mode, _what, reads) => {
+    process.env.FAKE_OPENCODE_MODE = mode;
+    const { reader } = await open({
+      mcpServers: [{ transport: "http", name: "codeden", url: "http://127.0.0.1:9/mcp" }],
+    });
+    await reader.turn("hello");
+    const log = logged().filter((r) => r.kind === "request");
+    const prompt = log.findIndex((r) => /\/prompt$/.test(r.path ?? ""));
+    expect(prompt).toBeGreaterThan(-1);
+    const before = log.slice(0, prompt).filter((r) => r.path === "/api/mcp");
+    expect(before.length).toBeGreaterThanOrEqual(reads);
+  });
+
   it("interrupts a running turn and stays usable", async () => {
     const { session, reader } = await open();
     await session.send({ text: "slow", attachments: [] });

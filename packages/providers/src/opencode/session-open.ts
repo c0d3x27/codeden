@@ -188,6 +188,40 @@ export async function mcpServerNames(client: OpenCodeClient): Promise<string[]> 
   }
 }
 
+/** Longest to wait for a session's own MCP servers before its first prompt. */
+export const MCP_READY_DEADLINE_MS = 10_000;
+const MCP_READY_POLL_MS = 100;
+
+/**
+ * Wait until OpenCode has connected the session's own MCP servers, or given up on them.
+ * `opencode serve` answers before it has, and a prompt sent in between runs without their tools:
+ * the model is told to use CodeDen's tools but isn't offered any. Never fails the session: past
+ * the deadline, or when OpenCode can't say, the prompt goes out as before.
+ */
+export async function waitForMcpServers(
+  client: Pick<OpenCodeClient, "get">,
+  names: readonly string[],
+  deadlineMs = MCP_READY_DEADLINE_MS,
+): Promise<void> {
+  if (names.length === 0) return;
+  const until = Date.now() + deadlineMs;
+  while (Date.now() < until) {
+    try {
+      const res = await client.get<{ data?: { name?: string; status?: { status?: string } }[] }>(
+        "/api/mcp",
+      );
+      const settled = names.every((name) => {
+        const status = res.data?.find((s) => s.name === name)?.status?.status;
+        return status !== undefined && status !== "pending";
+      });
+      if (settled) return;
+    } catch {
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, MCP_READY_POLL_MS));
+  }
+}
+
 /** CodeDen's role prompt as a session instruction; false when OpenCode refused it. */
 async function setInstructions(client: OpenCodeClient, id: string, text: string): Promise<boolean> {
   try {
