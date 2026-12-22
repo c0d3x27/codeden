@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { Usage } from "./agent-events";
 import { ErrorInfo, Id, Timestamp } from "./common";
 import { Automation } from "./entities/automation";
 import { InboxItem } from "./entities/inbox";
@@ -85,6 +86,12 @@ export const SessionSnapshot = z.object({
    * (load them with `before`). Always 0 for the whole session.
    */
   earlierTurns: z.int().nonnegative().default(0),
+  /**
+   * The session's accumulated usage, as `SessionDetail.usage` (context size and rate limits are
+   * the latest reported), so the context meter shows before any live event. Absent or null: none
+   * reported yet.
+   */
+  usage: Usage.nullable().optional(),
 });
 export type SessionSnapshot = z.infer<typeof SessionSnapshot>;
 

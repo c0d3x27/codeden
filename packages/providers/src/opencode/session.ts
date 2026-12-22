@@ -11,6 +11,7 @@ import { type ProviderSession, ProviderSessionError, type SessionConfigChange } 
 import { ApprovalBroker } from "../approvals";
 import { AsyncQueue } from "../async-queue";
 import type { ResolvedCommand } from "../util/exec";
+import { textCallCorrection } from "../util/text-tool-calls";
 import { type ApprovalDeps, handleForm, handlePermission } from "./approvals";
 import { seg } from "./client";
 import { OpenCodeCommands, type OpenCodeRoute, runCommand, withSkill } from "./commands";
@@ -23,7 +24,12 @@ import { OpenCodePolicy } from "./policy";
 import { readProjectConfig } from "./project-config";
 import type { OcEvent, OcSession } from "./protocol";
 import { OpenCodeServer } from "./server";
-import { mcpServerNames, OpenCodeModelChoice, openOrResume } from "./session-open";
+import {
+  mcpServerNames,
+  OpenCodeModelChoice,
+  openOrResume,
+  waitForMcpServers,
+} from "./session-open";
 
 export interface OpenCodeSessionConfig {
   executable: ResolvedCommand;
@@ -60,6 +66,8 @@ export class OpenCodeSession implements ProviderSession {
   private readonly models: OpenCodeModelChoice;
   /** Worktree and MCP server names for labelling tool calls; names grow once `/api/mcp` answers. */
   private readonly toolCtx: { cwd: string; mcpServers: string[] };
+  /** The turn whose calls written as text were already sent back once. */
+  private correctedTurn: string | undefined;
   /** Instructions that could not be set on the session go in front of the next prompt. */
   private inlineInstructions: string | undefined;
   /** Warnings for the next turn; `shown` keeps one from repeating after a server restart. */
@@ -363,6 +371,10 @@ export class OpenCodeSession implements ProviderSession {
       );
       await this.openSession(server);
       await this.assertLocalModel(server);
+      await waitForMcpServers(
+        server.client,
+        this.opts.mcpServers.map((s) => mcpName(s.name)),
+      );
       void this.loadMcpNames(server);
       void this.commands.refresh(server.client);
       return server;
@@ -440,7 +452,31 @@ export class OpenCodeSession implements ProviderSession {
       if (this.server) this.commands.updated(this.server.client);
       return;
     }
+    if (event.type === "session.execution.succeeded" && this.correctTextCalls(event)) return;
     this.mapper.handle(event);
+  }
+
+  /**
+   * An execution that ended on a tool call written as text did not do what the model meant to
+   * (a finish, a filed issue). Ask for the real call once, inside the same turn: the turn then
+   * ends with the execution this prompt opens. Nothing is parsed into a call here, so every
+   * call still goes through OpenCode's own schema and permissions.
+   */
+  private correctTextCalls(ended: OcEvent & { type: "session.execution.succeeded" }): boolean {
+    const turnId = this.mapper.currentTurnId;
+    const names = this.mapper.unmadeCalls;
+    const server = this.server;
+    if (!turnId || !server || server.exited || this.closed) return false;
+    if (ended.data.sessionID !== this.mapper.rootSession) return false;
+    if (!names.length || this.correctedTurn === turnId) return false;
+    this.correctedTurn = turnId;
+    const body = toPromptBody({ text: textCallCorrection(names), attachments: [] });
+    this.assertLocalModel(server)
+      .then(() => server.client.post(`/api/session/${seg(this.sessionId())}/prompt`, body))
+      .catch(() => {
+        if (this.mapper.currentTurnId === turnId) this.mapper.handle(ended);
+      });
+    return true;
   }
 
   /** A warning for the next turn, once per session for a given message. */

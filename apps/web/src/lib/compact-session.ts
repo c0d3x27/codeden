@@ -1,5 +1,5 @@
 import type { ProviderInfo, Session } from "@codeden/contracts";
-import { useMutation } from "@tanstack/react-query";
+import { useIsMutating, useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useTranscriptsStore } from "@/stores/transcripts";
 import { useClient } from "./api";
@@ -52,7 +52,11 @@ export function useCompactSession(session: Session) {
     const threadId = transcript?.rootThreadId ?? session.rootThreadId;
     return Boolean(transcript && threadId && checksRunning(transcript, threadId));
   });
+  // One key per session: the header chip and Session details share the pending state.
+  const mutationKey = ["compact-session", session.id];
+  const pending = useIsMutating({ mutationKey }) > 0;
   const compact = useMutation({
+    mutationKey,
     mutationFn: () => client.compactSession(session.id),
     onSuccess: () =>
       toast("Compacting the conversation", {
@@ -64,12 +68,8 @@ export function useCompactSession(session: Session) {
   const supported = compactSupported(session, provider);
   return {
     supported,
-    blocked: supported
-      ? compact.isPending
-        ? "Compacting…"
-        : compactBlocked(session, checking)
-      : null,
-    pending: compact.isPending,
+    blocked: supported ? (pending ? "Compacting…" : compactBlocked(session, checking)) : null,
+    pending,
     compact: () => compact.mutate(),
   };
 }

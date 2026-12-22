@@ -5,6 +5,14 @@ import { createIssue, getIssue, listIssues, triageIssue } from "./github";
 import { listInboxItems, resolveInboxItem } from "./inbox";
 import { createLocalIssue, getLocalIssue, listLocalIssues } from "./local-issues";
 import { messageOrchestrator, readProjectNotes, updateProjectNotes } from "./notes";
+import {
+  applyFactoryDefaults,
+  commitProjectSetup,
+  inspectProjectSetup,
+  requestFactoryActivation,
+  saveProjectConfig,
+  saveProjectVision,
+} from "./onboarding";
 import { answerQuestion } from "./questions";
 import { getSession } from "./session-detail";
 import { listSessions, messageSession, startSession, stopSession } from "./sessions";
@@ -46,6 +54,12 @@ export const pmTools: AnyServerTool[] = [
   listLocalIssues,
   getLocalIssue,
   createLocalIssue,
+  inspectProjectSetup,
+  saveProjectVision,
+  saveProjectConfig,
+  commitProjectSetup,
+  applyFactoryDefaults,
+  requestFactoryActivation,
   listAutomations,
   runAutomation,
   createAutomation,

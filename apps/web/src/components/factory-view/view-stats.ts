@@ -74,8 +74,12 @@ export function viewStats(f: FactoryStatus): StatTile[] {
           id: "merges",
           label: "Merges today",
           value: String(f.mergesToday),
-          detail: `of ${f.limits.maxMergesPerDay} a day`,
-          bar: { value: f.mergesToday, max: f.limits.maxMergesPerDay, warn: false },
+          ...(f.limits.maxMergesPerDay === null
+            ? { detail: "no daily limit" }
+            : {
+                detail: `of ${f.limits.maxMergesPerDay} a day`,
+                bar: { value: f.mergesToday, max: f.limits.maxMergesPerDay, warn: false },
+              }),
           ...(paths ? { note: paths } : {}),
         }
       : {

@@ -5,6 +5,7 @@ import {
   Bell,
   Bot,
   Cpu,
+  Factory,
   GitPullRequest,
   HardDrive,
   ImageIcon,
@@ -19,6 +20,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import type { ReactNode } from "react";
+import { PhoneNotificationSection } from "@/components/settings/phone-notifications";
 import {
   AutonomySettings,
   GeneralSettings,
@@ -26,6 +28,7 @@ import {
   UtilitySettings,
 } from "@/components/settings/sections-core";
 import { DesktopSettings } from "@/components/settings/sections-desktop";
+import { FactoryDefaultsSettings } from "@/components/settings/sections-factory";
 import { GithubSettings } from "@/components/settings/sections-github";
 import { ImageSettings } from "@/components/settings/sections-images";
 import { NotificationSettings } from "@/components/settings/sections-media";
@@ -81,6 +84,12 @@ const SECTIONS: { id: string; label: string; icon: LucideIcon; render: () => Rea
   { id: "storage", label: "Storage & runners", icon: HardDrive, render: () => <StorageSettings /> },
   { id: "providers", label: "Providers", icon: Bot, render: () => <ProviderSettings /> },
   { id: "autonomy", label: "Autonomy", icon: ShieldCheck, render: () => <AutonomySettings /> },
+  {
+    id: "factory",
+    label: "Factory defaults",
+    icon: Factory,
+    render: () => <FactoryDefaultsSettings />,
+  },
   { id: "github", label: "GitHub", icon: GitPullRequest, render: () => <GithubSettings /> },
   { id: "voice", label: "Voice", icon: Mic, render: () => <VoiceSettings /> },
   { id: "images", label: "Image generation", icon: ImageIcon, render: () => <ImageSettings /> },
@@ -89,7 +98,12 @@ const SECTIONS: { id: string; label: string; icon: LucideIcon; render: () => Rea
     id: "notifications",
     label: "Notifications",
     icon: Bell,
-    render: () => <NotificationSettings />,
+    render: () => (
+      <>
+        <NotificationSettings />
+        <PhoneNotificationSection />
+      </>
+    ),
   },
   { id: "network", label: "Network access", icon: Smartphone, render: () => <NetworkSettings /> },
   ...(platform.capabilities.osIntegration

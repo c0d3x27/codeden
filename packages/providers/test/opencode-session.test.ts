@@ -502,6 +502,22 @@ describe("OpenCode session", () => {
     expect(JSON.stringify(start?.args)).not.toContain("role-token");
   });
 
+  it.each([
+    ["mcp-slow", "waits for its MCP servers to connect", 4],
+    ["mcp-failed", "goes ahead when a server failed to connect", 1],
+  ])("sends the first prompt with the session's tools: %s %s", async (mode, _what, reads) => {
+    process.env.FAKE_OPENCODE_MODE = mode;
+    const { reader } = await open({
+      mcpServers: [{ transport: "http", name: "codeden", url: "http://127.0.0.1:9/mcp" }],
+    });
+    await reader.turn("hello");
+    const log = logged().filter((r) => r.kind === "request");
+    const prompt = log.findIndex((r) => /\/prompt$/.test(r.path ?? ""));
+    expect(prompt).toBeGreaterThan(-1);
+    const before = log.slice(0, prompt).filter((r) => r.path === "/api/mcp");
+    expect(before.length).toBeGreaterThanOrEqual(reads);
+  });
+
   it("interrupts a running turn and stays usable", async () => {
     const { session, reader } = await open();
     await session.send({ text: "slow", attachments: [] });
@@ -520,6 +536,38 @@ describe("OpenCode session", () => {
       text: streamed,
     });
     expect((await reader.turn("hello")).at(-1)).toMatchObject({ type: "turn.completed" });
+  });
+
+  it("asks once, in the same turn, for a call the model wrote as text", async () => {
+    const { session, reader } = await open({
+      mcpServers: [{ name: "codeden", transport: "http", url: "http://127.0.0.1:1/mcp" }],
+    });
+    await session.send({ text: "textcall", attachments: [] });
+    await reader.until(isRootEnd);
+    expect(reader.all.filter((e) => e.type === "turn.started")).toHaveLength(1);
+    const calls = reader.all.flatMap((e) =>
+      e.type === "item.completed" && e.item.kind === "tool_call"
+        ? [[e.item.toolName, e.item.status]]
+        : [],
+    );
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toEqual(["coden_finish", "failed"]);
+    expect(calls[1]?.[1]).toBe("completed");
+    const prompts = requests(/\/prompt$/, "POST");
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]?.body?.text).toContain("`coden_finish`");
+    expect(validateEventStream(reader.all)).toEqual([]);
+  });
+
+  it("ends the turn when the model writes the call as text again", async () => {
+    const { session, reader } = await open();
+    await session.send({ text: "textcall-stuck", attachments: [] });
+    const end = await reader.until(isRootEnd);
+    expect(end.type).toBe("turn.completed");
+    expect(requests(/\/prompt$/, "POST")).toHaveLength(2);
+    // The next turn starts normally.
+    await session.send({ text: "hello", attachments: [] });
+    expect((await reader.until(isRootEnd)).type).toBe("turn.completed");
   });
 
   it("steers a running turn", async () => {

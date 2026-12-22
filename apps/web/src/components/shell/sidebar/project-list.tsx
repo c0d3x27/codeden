@@ -18,6 +18,7 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
+import { useEffect, useState } from "react";
 import { useProjectActions } from "@/lib/project-actions";
 import { ProjectGroup } from "./project-group";
 import type { GroupPosition } from "./project-menu";
@@ -89,7 +90,20 @@ export function SortableProjectGroup({
     onDragCancel: ({ active }) => `Moving ${name(active.id)} cancelled.`,
   };
 
+  // Esc cancels a drag. The pointer sensor doesn't mark the key handled, so do it here first, or
+  // the composer would also stop a running turn.
+  const [dragging, setDragging] = useState(false);
+  useEffect(() => {
+    if (!dragging) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") e.preventDefault();
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, [dragging]);
+
   const onDragEnd = ({ active, over }: DragEndEvent) => {
+    setDragging(false);
     if (!over || active.id === over.id) return;
     void actions.moveTo(String(active.id), ids.indexOf(String(over.id)));
   };
@@ -99,6 +113,8 @@ export function SortableProjectGroup({
       sensors={sensors}
       collisionDetection={closestCenter}
       modifiers={[verticalOnly]}
+      onDragStart={() => setDragging(true)}
+      onDragCancel={() => setDragging(false)}
       onDragEnd={onDragEnd}
       accessibility={{ announcements, screenReaderInstructions }}
     >

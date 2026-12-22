@@ -1,4 +1,5 @@
 import { Bot, CircleDot, GitPullRequest, ListTodo, Workflow } from "lucide-react";
+import { OnboardingCard } from "@/components/factory/onboarding-card";
 import { RoleChat } from "@/components/orchestration/role-chat";
 import { useProject } from "@/lib/queries";
 import { SuggestionGrid } from "./home";
@@ -18,6 +19,11 @@ export function PmPage({ projectId }: { projectId: string }) {
     <RoleChat
       kind="pm"
       projectId={projectId}
+      overview={
+        <div className="max-h-[50dvh] shrink-0 overflow-y-auto px-4 pt-3 empty:hidden scroll-thin">
+          <OnboardingCard project={project} />
+        </div>
+      }
       empty={(draftKey) => (
         <div className="relative flex flex-1 flex-col items-center justify-center px-6 py-10">
           <div className="mb-5 flex size-12 items-center justify-center rounded-2xl border border-border bg-card shadow-sm">

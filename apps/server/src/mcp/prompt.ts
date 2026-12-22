@@ -1,6 +1,7 @@
 import type { Project, Session } from "@codeden/contracts";
-import { CODEDEN_HOME_RULE, rolePrompt } from "../services/orchestration/prompts";
+import { CODEDEN_HOME_RULE, FILE_EDIT_RULE, rolePrompt } from "../services/orchestration/prompts";
 import { allowedLevel } from "../services/sessions/permissions";
+import { allTools } from "./tools";
 
 /** Name of CodeDen's MCP server inside agent sessions (tools appear as `codeden` tools). */
 export const MCP_SERVER_NAME = "codeden";
@@ -10,7 +11,7 @@ export type PromptSession = Pick<Session, "role" | "startedBy" | "worktreePath" 
   Partial<Pick<Session, "provider">>;
 
 /** The session's project, when it has one: GitHub projects get the pull request flow. */
-export type PromptProject = Pick<Project, "kind"> | null;
+export type PromptProject = (Pick<Project, "kind"> & Partial<Pick<Project, "isGitRepo">>) | null;
 
 /**
  * The decisions that are the user's to make. Everything else an agent decides itself, states
@@ -110,6 +111,7 @@ export function agentPrompt(session: PromptSession, project: PromptProject): str
     `- Ask with \`ask_user\` only for a decision that is the user's to make: ${USER_DECISIONS}. First do everything that doesn't depend on the answer, then ask one question with your recommended option first.`,
     starterLine(session),
     `- ${CODEDEN_HOME_RULE}`,
+    `- ${FILE_EDIT_RULE}`,
     '- End each turn with what you did and what you assumed, not with a question. Put optional next steps in `suggest_followups` instead of asking "Want me to ...?".',
     REPORT_RULE,
   ].filter((l): l is string => l !== null);
@@ -126,15 +128,36 @@ export function agentPrompt(session: PromptSession, project: PromptProject): str
   ].join("\n");
 }
 
+/**
+ * CodeDen tool names in backticks as OpenCode registers them (`<server>_<tool>`). OpenCode offers
+ * only those names: a model that copies a bare name from its instructions calls a tool that
+ * doesn't exist, and a local model server then returns the call as text in the reply.
+ */
+function withOpenCodeToolNames(prompt: string): string {
+  const names = new Set(allTools.map((t) => t.name));
+  return prompt.replace(/`([a-z][a-z_]*)`/g, (raw, name: string) =>
+    names.has(name) ? `\`${MCP_SERVER_NAME}_${name}\`` : raw,
+  );
+}
+
+/** How a PM works in a local project: native issues and changes instead of GitHub's. */
+const NO_GITHUB = `## This project is local
+
+- It has no GitHub repository, so there are no pull requests here and the GitHub tools are not listed. Never propose, open or wait for a pull request, and never suggest adding a remote to get work merged. Where these instructions say pull request, the native local change takes its place.`;
+
+const LOCAL_GIT_PROJECT = `- Use \`list_local_issues\`, \`get_local_issue\` and \`create_local_issue\` when listed, not GitHub issue tools. File work requested by the user with acceptance criteria and let the native factory handle the pipeline: it builds each issue in its own worktree, records the commit as a local change, has it reviewed, runs the project's checks and merges it into the base branch under its limits. Never start a duplicate builder or bypass review, checks or merge policy. Automated discovery belongs to the native scout.
+- Outside a factory mode, a session you start commits to its own worktree branch; the user merges that branch locally.
+- When the user describes an application or asks you to prepare the project, prepare it for the factory yourself, in the same turn, with your tools and in this order: \`inspect_project_setup\`, \`save_project_vision\`, \`save_project_config\`, \`commit_project_setup\`, \`request_factory_activation\`. Don't start an agent session for it and don't edit these files another way. New projects already have the user's saved defaults, so never ask for a mode, model, budget or other setting that is already saved; use \`apply_factory_defaults\` only when the user asks for the defaults in an existing project.
+- Write the vision (\`.codeden/VISION.md\`) only from what the user told you. When they haven't said what the project is for, ask, and never commit a placeholder or goals you made up. Take the checks from the toolchain the repository has. When it has none, say so, choose checks for the one the user wants that fail until real tests exist, and never claim that checks or tests exist or pass before they do.
+- Only the user turns on the software or dark factory. \`request_factory_activation\` asks them once; when it reports something missing, resolve what you can and explain the rest. After it succeeds, tell the user what you prepared and that one click on Activate on this project's page starts it, then end your turn.`;
+
 /** The CodeDen section appended to a session's system prompt, by role (§7.5, §8.3). */
 export function codedenSystemPrompt(session: PromptSession, project: PromptProject): string {
   const prompt =
     session.role === "agent" ? agentPrompt(session, project) : rolePrompt(session.role);
   const sections = [prompt];
   if (session.role === "pm" && project?.kind === "local") {
-    sections.push(
-      "For native local Git projects, use list_local_issues, get_local_issue and create_local_issue when listed, not GitHub issue tools. File work requested by the user with acceptance criteria and let the native factory handle the pipeline. Never start a duplicate builder or bypass review, checks or merge policy. Automated discovery belongs to the native scout.",
-    );
+    sections.push(project.isGitRepo === false ? NO_GITHUB : `${NO_GITHUB}\n${LOCAL_GIT_PROJECT}`);
   }
   if (session.provider === "opencode") {
     const example = {
@@ -142,9 +165,10 @@ export function codedenSystemPrompt(session: PromptSession, project: PromptProje
       pm: "codeden_list_sessions",
       orchestrator: "codeden_list_projects",
     }[session.role];
-    sections.unshift(
-      `OpenCode tool names: CodeDen MCP tools are registered with the codeden_ prefix (for example ${example}). Only use tools listed for your current role and session. Bare CodeDen tool names in the instructions below are descriptive names, not callable OpenCode names. Invoke the exact registered name via the tool interface, never print the call as text. Do not prefix built-in tools or other servers' tools.`,
-    );
+    return [
+      `OpenCode tool names: CodeDen MCP tools are registered with the codeden_ prefix (for example ${example}). Only use tools listed for your current role and session. Invoke the exact registered name via the tool interface, never print the call as text. Do not prefix built-in tools or other servers' tools.`,
+      ...sections.map(withOpenCodeToolNames),
+    ].join("\n\n");
   }
   return sections.join("\n\n");
 }

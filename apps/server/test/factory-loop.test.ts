@@ -142,6 +142,18 @@ describe("factory loop state machine (§10.1)", () => {
     expect(env.starts).toHaveLength(1);
   });
 
+  it("keeps the agent limit, the budget and the pause after failures with unlimited merges", async () => {
+    env = createFactoryEnv();
+    enable("software_factory", { maxMergesPerDay: null, maxConcurrentSessions: 2 });
+    const queued = [0.9, 0.5, 0.1].map((score, i) => backlogItem(`Item ${i}`, score));
+    await tick();
+    expect(queued.map((q) => item(q.id).stage)).toEqual(["building", "building", "backlog"]);
+    expect(env.project.factoryLimits).toMatchObject({
+      dailyBudget: { usd: expect.any(Number) },
+      pauseAfterConsecutiveFailures: 3,
+    });
+  });
+
   it("pauses on the daily budget and resumes the next day", async () => {
     // Late in the day, on purpose: the clock crosses midnight below.
     env = createFactoryEnv({ startAt: new Date(2026, 0, 15, 23, 30) });

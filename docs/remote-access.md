@@ -53,7 +53,7 @@ Never forward CodeDen's port on your router to the internet.
 
 Network access serves CodeDen over plain `http://` (there's no certificate for an address like `192.168.1.20`). Phones only allow some features on secure (`https://`) pages, so on a phone or tablet:
 
-- **No notifications.** You won't get push notifications or desktop-style alerts; the inbox count and the in-app cues still work while CodeDen is open.
+- **No notifications.** You won't get push notifications or desktop-style alerts; the inbox count and the in-app cues still work while CodeDen is open. [Phone notifications](phone-notifications.md) through the ntfy or Gotify app work without this.
 - **No microphone.** Dictation needs a secure page, so the voice button can't record. Type, or use your keyboard's own dictation.
 - **No offline mode.** CodeDen needs the computer to be on and reachable; there's no offline copy on the phone.
 

@@ -5,6 +5,7 @@ import { Textarea } from "@/components/ui/textarea";
 import type { AgentsDraft } from "./agents-tuning";
 import { DailyBudgetRow } from "./budget-fields";
 import { AdvancedSettings } from "./limits-advanced";
+import { MergesPerDayRow } from "./merges-per-day";
 import type { ReviewDraft } from "./review-tuning";
 import type { ScoutDraft } from "./scout-tuning";
 import { AdvancedToggle, FactoryGroup, FactoryRow, SwitchRow } from "./settings-rows";
@@ -223,19 +224,10 @@ export function LimitsEditor({
           />
         </FactoryRow>
         {limits.autoMerge && (
-          <FactoryRow
-            label="Automatic merges per day"
-            htmlFor={`${id}-merges`}
-            help="After that, merges wait for tomorrow."
-          >
-            <NumberField
-              id={`${id}-merges`}
-              min={0}
-              value={limits.maxMergesPerDay}
-              onChange={(maxMergesPerDay) => onChange({ ...limits, maxMergesPerDay })}
-              className="h-8 text-[13px]"
-            />
-          </FactoryRow>
+          <MergesPerDayRow
+            value={limits.maxMergesPerDay}
+            onChange={(maxMergesPerDay) => onChange({ ...limits, maxMergesPerDay })}
+          />
         )}
         {limits.autoMerge && tuning && onTuningChange && (
           <SpotCheckField

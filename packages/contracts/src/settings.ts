@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { AutonomyLevel, ModelSpeed, ProviderId, QuietHours, ReasoningEffort } from "./common";
+import { FactoryDefaults } from "./factory-defaults";
 import { DEFAULT_ATTACHMENT_LIMIT_MB, MAX_ATTACHMENT_LIMIT_MB } from "./input";
+import { PhoneNotificationSettings } from "./phone-notifications";
 import { TokenSaverSettings } from "./token-saver";
 import { UpdateMode } from "./updates";
 import { DictationEngine, KokoroModelId, WhisperModelId } from "./voice-api";
@@ -292,6 +294,7 @@ export const Settings = z.object({
           automation: z.boolean().default(true),
         })
         .prefault({}),
+      phone: PhoneNotificationSettings.prefault({}),
     })
     .prefault({}),
   /** Global factory controls (§10.1). */
@@ -299,6 +302,8 @@ export const Settings = z.object({
     .object({
       /** Stops every project's factory loop and all factory sessions. */
       killSwitch: z.boolean().default(false),
+      /** What new projects start with; existing projects keep their own settings. */
+      defaults: FactoryDefaults.prefault({}),
     })
     .prefault({}),
   /** Policy v2 applies to existing installations as well as new work. */

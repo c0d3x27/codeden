@@ -1,9 +1,11 @@
-import type {
-  EventEnvelope,
-  FactoryItemStage,
-  FactoryStatus,
-  ScorecardDays,
-  StepTimeRange,
+import {
+  type EventEnvelope,
+  type FactoryItemStage,
+  type FactoryStatus,
+  isFactoryMode,
+  type Project,
+  type ScorecardDays,
+  type StepTimeRange,
 } from "@codeden/contracts";
 import { type QueryClient, useQuery } from "@tanstack/react-query";
 import { useClient } from "./api";
@@ -15,6 +17,7 @@ export const factoryKeys = {
   status: (projectId: string) => ["factory", "status", projectId] as const,
   item: (projectId: string, itemId: string) => ["factory", "item", projectId, itemId] as const,
   vision: (projectId: string) => ["factory", "vision", projectId] as const,
+  onboarding: (projectId: string) => ["factory", "onboarding", projectId] as const,
   localComments: (projectId: string, number: number) =>
     ["factory", "local-comments", projectId, number] as const,
   scorecard: (projectId: string, days: ScorecardDays) =>
@@ -53,6 +56,7 @@ export function invalidateFactory(queryClient: QueryClient, env: EventEnvelope):
   if (FACTORY_EVENTS.has(env.type)) {
     void queryClient.invalidateQueries({ queryKey: ["factory", "status"] });
     void queryClient.invalidateQueries({ queryKey: ["factory", "item"] });
+    void queryClient.invalidateQueries({ queryKey: ["factory", "onboarding"] });
     refreshReports(queryClient);
   }
 }
@@ -116,6 +120,20 @@ export function useFactoryStatus(projectId: string, enabled = true) {
     queryFn: () => client.factory.status(projectId),
     enabled,
     refetchInterval: (query) => statusRefreshMs(query.state.data),
+  });
+}
+
+/** How often an open setup card reads the checkout again while something is missing. */
+const ONBOARDING_REFRESH_MS = 30_000;
+
+/** A local Git project's setup for the factory, while it isn't in a factory mode. */
+export function useOnboarding(project: Project) {
+  const client = useClient();
+  return useQuery({
+    queryKey: factoryKeys.onboarding(project.id),
+    queryFn: () => client.factory.onboarding(project.id),
+    enabled: project.kind === "local" && project.isGitRepo && !isFactoryMode(project.autonomyMode),
+    refetchInterval: (query) => (query.state.data?.started ? ONBOARDING_REFRESH_MS : false),
   });
 }
 

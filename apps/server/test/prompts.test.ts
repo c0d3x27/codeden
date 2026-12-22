@@ -6,13 +6,14 @@ import {
   type PromptProject,
   type PromptSession,
 } from "../src/mcp/prompt";
+import { allTools } from "../src/mcp/tools";
 import { askUser } from "../src/mcp/tools/ask-user";
 import { triageIssue } from "../src/mcp/tools/pm/github";
 import { startSession } from "../src/mcp/tools/pm/sessions";
 import { issueSessionPrompt, triageRequestText } from "../src/services/automations/triage-prompts";
 import { UNTRUSTED_INPUT } from "../src/services/factory/prompts";
 import { clipKeepingEnd, renderNotices } from "../src/services/orchestration/digest";
-import { rolePrompt } from "../src/services/orchestration/prompts";
+import { FILE_EDIT_RULE, rolePrompt } from "../src/services/orchestration/prompts";
 
 /**
  * What CodeDen tells its agents: they decide routine details with sensible defaults, state what
@@ -57,6 +58,7 @@ describe("agent system prompt", () => {
       - Open a pull request with \`create_pull_request\` when the user asks for one; otherwise offer it with \`suggest_followups\` instead of asking.
       - Ask with \`ask_user\` only for a decision that is the user's to make: destructive or irreversible steps (deleting data or someone else's work, force-pushing, rewriting shared history), spending money or creating accounts or credentials, outward-facing actions your brief didn't ask for (publishing, releases, deploys, messages or comments to other people), protected areas, or a request with two readings that lead to substantially different work. First do everything that doesn't depend on the answer, then ask one question with your recommended option first.
       - Never read or list CodeDen's own home or database; use the CodeDen MCP tools for CodeDen state.
+      - When you change files, use your file-editing tool, not inline scripts or shell edits (\`python3 - <<EOF\`, \`sed -i\`, \`perl -pi\`); the project's own formatters and generators are fine. In shell commands that write, move or delete files, use literal paths, not variables (\`cd $var\`, \`> $f\`): CodeDen's safety checks can't always tell what inline scripts or variable paths write, so those commands stop to ask the user.
       - End each turn with what you did and what you assumed, not with a question. Put optional next steps in \`suggest_followups\` instead of asking "Want me to ...?".
       - When you report on code you examined (a review, an audit, a scan), name the repository, branch and exact commit you examined (\`git rev-parse HEAD\`) and how it compares with origin's default branch (\`git ls-remote --symref origin HEAD\`, then ahead/behind counts); if they differ, say the results are for your commit only. Keep scans run, confirmed findings, unverified findings and untested fixes apart: a read-only scan proves no fix. When a source can't be reached (an alerts API, a tool), say so instead of estimating counts. Make tool calls only through your tools, never as tool-call markup in your reply.
 
@@ -92,6 +94,7 @@ describe("agent system prompt", () => {
       - Ask with \`ask_user\` only for a decision that is the user's to make: destructive or irreversible steps (deleting data or someone else's work, force-pushing, rewriting shared history), spending money or creating accounts or credentials, outward-facing actions your brief didn't ask for (publishing, releases, deploys, messages or comments to other people), protected areas, or a request with two readings that lead to substantially different work. First do everything that doesn't depend on the answer, then ask one question with your recommended option first.
       - Your project manager started this session and sees your questions first; it answers what it can. Its brief is your first message, its later messages start with "Message from your project manager:", and nobody may be watching live.
       - Never read or list CodeDen's own home or database; use the CodeDen MCP tools for CodeDen state.
+      - When you change files, use your file-editing tool, not inline scripts or shell edits (\`python3 - <<EOF\`, \`sed -i\`, \`perl -pi\`); the project's own formatters and generators are fine. In shell commands that write, move or delete files, use literal paths, not variables (\`cd $var\`, \`> $f\`): CodeDen's safety checks can't always tell what inline scripts or variable paths write, so those commands stop to ask the user.
       - End each turn with what you did and what you assumed, not with a question. Put optional next steps in \`suggest_followups\` instead of asking "Want me to ...?".
       - When you report on code you examined (a review, an audit, a scan), name the repository, branch and exact commit you examined (\`git rev-parse HEAD\`) and how it compares with origin's default branch (\`git ls-remote --symref origin HEAD\`, then ahead/behind counts); if they differ, say the results are for your commit only. Keep scans run, confirmed findings, unverified findings and untested fixes apart: a read-only scan proves no fix. When a source can't be reached (an alerts API, a tool), say so instead of estimating counts. Make tool calls only through your tools, never as tool-call markup in your reply.
 
@@ -174,9 +177,9 @@ describe("agent system prompt", () => {
 
   it("explains actual OpenCode MCP names for every role and native issue tools to local PMs", () => {
     const examples = {
-      agent: "codeden_finish",
-      pm: "codeden_list_sessions",
-      orchestrator: "codeden_list_projects",
+      agent: "(for example codeden_finish)",
+      pm: "(for example codeden_list_sessions)",
+      orchestrator: "(for example codeden_list_projects)",
     };
     for (const role of ["agent", "pm", "orchestrator"] as const) {
       const prompt = codedenSystemPrompt(agent({ role, provider: "opencode" }), local);
@@ -190,6 +193,63 @@ describe("agent system prompt", () => {
     expect(pm).toContain("create_local_issue");
     expect(pm).toContain("native scout");
     expect(codedenSystemPrompt(agent({ role: "pm" }), github)).not.toContain("create_local_issue");
+  });
+
+  it("gives every native local role the file-editing rule and keeps reviewers and scouts read-only", () => {
+    const factory = { startedBy: { kind: "orchestrator" }, worktreePath: "D:/wt" } as const;
+    const prompts = {
+      builder: agent({ ...factory, provider: "opencode", autonomy: "auto" }),
+      reviewerOrScout: agent({ ...factory, provider: "opencode", autonomy: "read_only" }),
+      pm: agent({ role: "pm", provider: "opencode" }),
+      orchestrator: agent({ role: "orchestrator", provider: "opencode" }),
+    };
+    for (const session of Object.values(prompts)) {
+      expect(codedenSystemPrompt(session, local).split(FILE_EDIT_RULE)).toHaveLength(2);
+    }
+    const readOnly = codedenSystemPrompt(prompts.reviewerOrScout, local);
+    expect(readOnly).toContain("not edit files, commit or push");
+    expect(readOnly).not.toContain("This worktree and its branch are yours");
+    expect(codedenSystemPrompt(prompts.pm, local)).toContain("no write access to project code");
+  });
+
+  it("names every CodeDen tool as OpenCode registers it, so no bare name is left to call", () => {
+    const names = allTools.map((t) => t.name);
+    // `finish` is also an ordinary word: only its code form is a tool name.
+    const bare = new RegExp(
+      `(?<![A-Za-z_])(?:${names.filter((n) => n.includes("_")).join("|")})(?![A-Za-z_])|\`finish\``,
+      "g",
+    );
+    for (const role of ["agent", "pm", "orchestrator"] as const) {
+      for (const project of [local, github]) {
+        const session = agent({ role, provider: "opencode" });
+        expect(codedenSystemPrompt(session, project).match(bare)).toBeNull();
+        // Other providers add their own prefix to the names, so theirs stay bare.
+        const other = codedenSystemPrompt({ ...session, provider: "claude" }, project);
+        expect(other.match(bare)).not.toBeNull();
+        expect(other).not.toContain("`codeden_");
+      }
+    }
+    const pm = codedenSystemPrompt(agent({ role: "pm", provider: "opencode" }), local);
+    for (const tool of [
+      "read_project_notes",
+      "list_automations",
+      "list_local_issues",
+      "start_session",
+    ]) {
+      expect(pm).toContain(`\`codeden_${tool}\``);
+    }
+  });
+
+  it("keeps a local project's PM off pull requests and off inventing the vision", () => {
+    const pm = codedenSystemPrompt(agent({ role: "pm" }), { ...local, isGitRepo: true });
+    expect(pm).toContain("Never propose, open or wait for a pull request");
+    expect(pm).toContain("native local change");
+    expect(pm).toContain("`.codeden/VISION.md`");
+    expect(pm).toContain("Only the user turns on the software or dark factory");
+    expect(codedenSystemPrompt(agent({ role: "pm" }), github)).not.toContain("native local change");
+    const folder = codedenSystemPrompt(agent({ role: "pm" }), { ...local, isGitRepo: false });
+    expect(folder).toContain("Never propose, open or wait for a pull request");
+    expect(folder).not.toContain("list_local_issues");
   });
 
   it("routes each role to its prompt", () => {
@@ -274,6 +334,7 @@ describe("orchestrator system prompt", () => {
       - Everything after the last of these blocks is what the sender actually wrote.
       - You have no write access to project code. You act only through CodeDen tools on the \`codeden\` MCP server; reading files and read-only git commands are fine.
       - Never read or list CodeDen's own home or database; use the CodeDen MCP tools for CodeDen state.
+      - When you change files, use your file-editing tool, not inline scripts or shell edits (\`python3 - <<EOF\`, \`sed -i\`, \`perl -pi\`); the project's own formatters and generators are fine. In shell commands that write, move or delete files, use literal paths, not variables (\`cd $var\`, \`> $f\`): CodeDen's safety checks can't always tell what inline scripts or variable paths write, so those commands stop to ask the user.
       - Never start work that duplicates running or queued work. Check the digest first; starting tools return \`conflict\` with the existing work instead of starting. Then choose one resolution yourself and say why: \`wait\` (queue behind it), \`skip\`, \`join\` (send your request to the existing session as a follow-up) or \`force\` (only with a concrete reason, which is recorded).
       - To follow up later, schedule it with \`schedule_wakeup\`; never promise a follow-up you haven't scheduled."
     `);
