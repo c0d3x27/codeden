@@ -1,4 +1,5 @@
 import {
+  type ActivateOnboardingRequest,
   DRAIN_PER_PROJECT,
   DRAIN_UNAVAILABLE,
   type FactoryAdmitRequest,
@@ -112,6 +113,7 @@ import { runLocalTick } from "./local-tick";
 import { commitLocalVision, inspectLocalVision, safeVisionPath } from "./local-vision";
 import { runTick } from "./loop";
 import { MainCiReads } from "./main-ci";
+import { ProjectOnboardingService } from "./onboarding";
 import { PrFiles } from "./overlap";
 import { reportReproduction, submitAnalysis } from "./pipeline";
 import { localDay } from "./policy";
@@ -197,6 +199,8 @@ export class FactoryService {
   readonly data: FactoryStore;
   readonly ctx: FactoryContext;
   readonly localForge: LocalForge;
+  /** Prepares local Git projects for the factory; it never turns it on. */
+  readonly onboarding: ProjectOnboardingService;
   private readonly chains = new Map<string, Promise<unknown>>();
   /** Per project, the scout's and its area reviewers' reports, one at a time (`serializeReport`). */
   private readonly reportChains = new Map<string, Promise<unknown>>();
@@ -272,6 +276,13 @@ export class FactoryService {
       ciGraceMs: deps.options?.ciGraceMs ?? 10 * 60_000,
       log: deps.log,
     };
+    this.onboarding = new ProjectOnboardingService({
+      ctx: this.ctx,
+      events: deps.store,
+      runner: deps.runner,
+      forge: this.localForge,
+      serialize: (id, what, run) => this.serialize(id, what, run),
+    });
   }
 
   /** Internal local intake; not yet called by the autonomous tick or exposed to agents. */
@@ -832,97 +843,134 @@ export class FactoryService {
     );
   }
 
-  /** Owner opt-in and mode/loop state are committed atomically after quiescent preflight. */
+  /**
+   * The user's one activation at the end of onboarding: the prepared mode with the project's
+   * saved limits and agents, refused when anything they were shown has changed since.
+   */
+  async activateOnboarding(
+    projectId: string,
+    request: ActivateOnboardingRequest,
+  ): Promise<SetAutonomyModeResponse> {
+    const mode = this.onboarding.targetMode(projectId);
+    const project = this.deps.projects.get(projectId);
+    if (!isFactoryMode(mode) || isFactoryMode(project.autonomyMode)) {
+      throw conflict("There is no factory activation to confirm", "stale_activation");
+    }
+    return this.setNativeMode(
+      projectId,
+      { mode, localActivation: request.confirmed },
+      request.fingerprint,
+    );
+  }
+
+  /**
+   * Owner opt-in and mode/loop state are committed atomically after quiescent preflight.
+   * `fingerprint` ties it to what onboarding showed; the project manager may still be finishing
+   * the turn that asked for it.
+   */
   private setNativeMode(
     projectId: string,
     req: SetAutonomyModeRequest,
+    fingerprint?: string,
   ): Promise<SetAutonomyModeResponse> {
     const saved = this.serialize(projectId, "set native mode", () =>
-      this.ctx.sessions.withQuiescentProject(projectId, async () => {
-        const project = this.deps.projects.get(projectId);
-        if (
-          project.kind !== "local" ||
-          this.ctx.github.isGithubProject(projectId) ||
-          project.archivedAt ||
-          this.localForge.checks.hasUnfinished(projectId) ||
-          this.localForge.merges
-            .history(projectId)
-            .some((a) => a.state === "prepared" || a.state === "uncertain")
-        ) {
-          throw conflict("Stop and resolve active local operations first", "local_admission");
-        }
-        const loop = this.data.loopOrNew(projectId, this.ctx.now());
-        const entering = isFactoryMode(req.mode);
-        const limits = req.limits ?? project.factoryLimits;
-        const tuning = { ...loop.tuning, ...req.tuning };
-        if (entering) {
+      this.ctx.sessions.withQuiescentProject(
+        projectId,
+        async () => {
+          const project = this.deps.projects.get(projectId);
           if (
-            (!loop.localActivatedAt || project.autonomyMode !== req.mode) &&
-            !req.localActivation
+            project.kind !== "local" ||
+            this.ctx.github.isGithubProject(projectId) ||
+            project.archivedAt ||
+            this.localForge.checks.hasUnfinished(projectId) ||
+            this.localForge.merges
+              .history(projectId)
+              .some((a) => a.state === "prepared" || a.state === "uncertain")
           ) {
-            throw conflict(
-              "Explicit native factory activation is required",
-              "local_factory_unavailable",
-            );
+            throw conflict("Stop and resolve active local operations first", "local_admission");
           }
-          assertCanEnter(this.ctx, project, {
-            limitsSent: Boolean(req.limits),
-            wasFactory: isFactoryMode(project.autonomyMode),
-            limits,
-            localPreview: true,
-          });
-          const blocker = await localActivationBlocker(
-            this.ctx,
-            this.deps.runner,
-            project,
-            limits,
+          if (fingerprint !== undefined) {
+            await this.onboarding.assertFingerprint(project, req.mode, fingerprint);
+          }
+          const loop = this.data.loopOrNew(projectId, this.ctx.now());
+          const entering = isFactoryMode(req.mode);
+          const limits = req.limits ?? project.factoryLimits;
+          const tuning = { ...loop.tuning, ...req.tuning };
+          if (entering) {
+            if (
+              (!loop.localActivatedAt || project.autonomyMode !== req.mode) &&
+              !req.localActivation
+            ) {
+              throw conflict(
+                "Explicit native factory activation is required",
+                "local_factory_unavailable",
+              );
+            }
+            assertCanEnter(this.ctx, project, {
+              // Consent names the limits it covers.
+              limitsSent: Boolean(req.limits) || fingerprint !== undefined,
+              wasFactory: isFactoryMode(project.autonomyMode),
+              limits,
+              localPreview: true,
+            });
+            const blocker = await localActivationBlocker(
+              this.ctx,
+              this.deps.runner,
+              project,
+              limits,
+              tuning,
+              req.mode === "dark_factory",
+            );
+            if (blocker) throw conflict(blocker, "local_admission");
+          }
+          if (JSON.stringify(this.deps.projects.get(projectId)) !== JSON.stringify(project)) {
+            throw conflict("Project changed during local activation", "local_admission");
+          }
+          const now = this.ctx.now().toISOString();
+          const next = {
+            ...project,
+            autonomyMode: req.mode,
+            factoryLimits: limits,
+            updatedAt: now,
+          } as Project;
+          const first = entering && !loop.localActivatedAt;
+          const changed: FactoryLoop = {
+            ...loop,
             tuning,
-            req.mode === "dark_factory",
-          );
-          if (blocker) throw conflict(blocker, "local_admission");
-        }
-        if (JSON.stringify(this.deps.projects.get(projectId)) !== JSON.stringify(project)) {
-          throw conflict("Project changed during local activation", "local_admission");
-        }
-        const now = this.ctx.now().toISOString();
-        const next = {
-          ...project,
-          autonomyMode: req.mode,
-          factoryLimits: limits,
-          updatedAt: now,
-        } as Project;
-        const first = entering && !loop.localActivatedAt;
-        const changed: FactoryLoop = {
-          ...loop,
-          tuning,
-          localActivatedAt: entering ? (loop.localActivatedAt ?? now) : null,
-          ...(loop.localScout?.state === "running" && project.autonomyMode !== req.mode
-            ? {
-                localScout: {
-                  ...loop.localScout,
-                  state: "aborted" as const,
-                  finishedAt: now,
-                  detail: "Factory mode changed",
-                },
-              }
-            : {}),
-          enabledAt: entering ? (first ? now : (loop.enabledAt ?? now)) : null,
-          ...(first || !entering
-            ? {
-                state: "idle",
-                pausedReason: null,
-                consecutiveFailures: 0,
-                drain: null,
-              }
-            : {}),
-          updatedAt: now,
-        };
-        this.deps.store.append([
-          { type: "project.updated", sessionId: null, payload: { project: next } },
-          { type: "factory.loop.updated", sessionId: null, payload: { loop: changed } },
-        ]);
-        return { projectId, mode: req.mode, limits, experimental: entering };
-      }),
+            localActivatedAt: entering ? (loop.localActivatedAt ?? now) : null,
+            ...(loop.localScout?.state === "running" && project.autonomyMode !== req.mode
+              ? {
+                  localScout: {
+                    ...loop.localScout,
+                    state: "aborted" as const,
+                    finishedAt: now,
+                    detail: "Factory mode changed",
+                  },
+                }
+              : {}),
+            enabledAt: entering ? (first ? now : (loop.enabledAt ?? now)) : null,
+            ...(first || !entering
+              ? {
+                  state: "idle",
+                  pausedReason: null,
+                  consecutiveFailures: 0,
+                  drain: null,
+                }
+              : {}),
+            ...(entering && loop.onboarding
+              ? { onboarding: { ...loop.onboarding, proposal: null, activatedAt: now } }
+              : {}),
+            updatedAt: now,
+          };
+          this.deps.store.append([
+            { type: "project.updated", sessionId: null, payload: { project: next } },
+            { type: "factory.loop.updated", sessionId: null, payload: { loop: changed } },
+          ]);
+          if (entering) this.onboarding.activated(projectId);
+          return { projectId, mode: req.mode, limits, experimental: entering };
+        },
+        { exceptPm: fingerprint !== undefined },
+      ),
     );
     return saved.then((result) => {
       this.soon(projectId);

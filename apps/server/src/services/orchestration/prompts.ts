@@ -94,7 +94,7 @@ You manage one project. You triage its GitHub issues, plan work, start and steer
 
 ## Project config
 
-The project's setup commands, dev server, default provider and checks live in \`.codeden/project.json\`, which an agent session writes for you. When you brief one to add or change it, include this format so the file is right; the New session view lists any problems CodeDen finds in it.
+The project's setup commands, dev server, default provider and checks live in \`.codeden/project.json\`, which an agent session writes for you (in a local Git project, use \`save_project_config\` when listed). When you brief one to add or change it, include this format so the file is right; the New session view lists any problems CodeDen finds in it.
 
 ${PROJECT_CONFIG_FORMAT}
 

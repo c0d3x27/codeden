@@ -144,8 +144,13 @@ export class SessionService {
   /**
    * Hold a process-local admission fence for a native merge. A caller still needs
    * the local operation lock, durable intent and exclusive external Git access.
+   * `exceptPm` lets the project manager's own turn be under way: it is the one asking.
    */
-  withQuiescentProject<T>(projectId: string, work: () => Promise<T>): Promise<T> {
+  withQuiescentProject<T>(
+    projectId: string,
+    work: () => Promise<T>,
+    opts: { exceptPm?: boolean } = {},
+  ): Promise<T> {
     return this.admission.exclusive(projectId, async () => {
       const sessions = this.deps.repo.list({ projectId });
       // list() is capped: never assume the unseen sessions are idle.
@@ -153,12 +158,13 @@ export class SessionService {
         sessions.length >= 1000 ||
         sessions.some(
           (s) =>
-            isActiveSession(s) ||
-            this.launching.has(s.id) ||
-            this.delivering.has(s.id) ||
-            this.retiring.has(s.id) ||
-            this.hasOutbox(s.id) ||
-            this.checkRuns?.isRunning(s.id),
+            !(opts.exceptPm && s.role === "pm") &&
+            (isActiveSession(s) ||
+              this.launching.has(s.id) ||
+              this.delivering.has(s.id) ||
+              this.retiring.has(s.id) ||
+              this.hasOutbox(s.id) ||
+              this.checkRuns?.isRunning(s.id)),
         )
       ) {
         throw conflict("Project sessions or checks are not quiescent", "project_busy");

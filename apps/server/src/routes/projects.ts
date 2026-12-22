@@ -1,9 +1,11 @@
 import {
+  ActivateOnboardingRequest,
   ArchivedSessionsQuery,
   CreateProjectRequest,
   checksOf,
   type ProjectChecksResponse,
   ProjectCommandsQuery,
+  ProjectOnboarding,
   ReorderProjectsRequest,
   type SessionFileList,
   type SlashCommandList,
@@ -64,6 +66,12 @@ export function projectRoutes(s: AppServices) {
       const { config, problems } = inspectProjectConfig(s.projects.get(c.req.param("id")).path);
       return c.json<ProjectChecksResponse>({ checks: checksOf(config), problems });
     })
+    .get("/:id/onboarding", async (c) =>
+      c.json(ProjectOnboarding.parse(await s.factory.onboarding.inspect(c.req.param("id")))),
+    )
+    .post("/:id/onboarding/activate", jsonBody(ActivateOnboardingRequest), async (c) =>
+      c.json(await s.factory.activateOnboarding(c.req.param("id"), c.req.valid("json"))),
+    )
     .post("/:id/refresh", async (c) => c.json(await s.redetector.refresh(c.req.param("id"))))
     .post("/:id/disconnect-github", async (c) =>
       c.json(await s.projects.disconnectGithub(c.req.param("id"))),

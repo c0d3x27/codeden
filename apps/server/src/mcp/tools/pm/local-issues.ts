@@ -5,7 +5,7 @@ import { defineTool, type ToolAvailabilityContext, ToolError } from "../../defin
 import { userAskedThisTurn } from "./issue-trust";
 
 /** Native issue tools are scoped to the project's authenticated PM, never a builder or scout. */
-function inLocalProject(services: AppServices, caller?: ToolAvailabilityContext): boolean {
+export function inLocalProject(services: AppServices, caller?: ToolAvailabilityContext): boolean {
   if (!caller) return true;
   if (!caller.projectId || !caller.sessionId) return false;
   try {

@@ -167,7 +167,7 @@ export function LocalFactoryPanel({
       {!local.previewAvailable && (
         <p role="status" className="text-sm text-muted-foreground">
           {local.activationAvailable
-            ? "Enable native factory in Settings after committing the vision and checks."
+            ? "The factory is off. Activate it once the vision and checks are committed."
             : "Factory activation is not available yet. Local issues can be prepared without dispatching agents."}
         </p>
       )}

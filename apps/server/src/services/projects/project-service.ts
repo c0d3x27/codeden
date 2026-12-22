@@ -7,8 +7,9 @@ import {
   type CreateProjectResponse,
   DEFAULT_VISION_PATH,
   type DisconnectGithubResponse,
-  FactoryLimits,
+  FactoryDefaults,
   isFactoryMode,
+  limitsFromDefaults,
   type Project,
   type ProjectDetection,
   type RefreshProjectResponse,
@@ -22,6 +23,7 @@ import { projects, sessions } from "../../db/schema";
 import type { EventStore } from "../../events/store";
 import { badRequest, conflict, notFound, ServiceError } from "../errors";
 import type { Exec } from "../exec";
+import { inheritDefaults } from "../factory/new-loop";
 import { cloneDestination } from "./clone-destination";
 import {
   detectPlainFolder,
@@ -42,6 +44,8 @@ export interface ProjectServiceDeps {
   exec: Exec;
   /** Where clones go when the user doesn't pick a folder (`~/codeden-projects`). */
   projectsDir: string;
+  /** Settings → Factory defaults, copied into each new project. */
+  factoryDefaults?: () => FactoryDefaults;
   /** CodeDen's data directory, never a target for initializing a repository. */
   dataHome?: string;
 }
@@ -152,8 +156,15 @@ export class ProjectService {
       this.deps.store.append([{ type: "project.updated", sessionId: null, payload: { project } }]);
       return { project, detected };
     }
-    const project = this.build(req, path, detected, now);
-    this.deps.store.append([{ type: "project.created", sessionId: null, payload: { project } }]);
+    const defaults = this.deps.factoryDefaults?.() ?? FactoryDefaults.parse({});
+    const project = this.build(req, path, detected, now, defaults);
+    const loop = inheritDefaults(project, defaults, new Date(now));
+    this.deps.store.append([
+      { type: "project.created", sessionId: null, payload: { project } },
+      ...(loop
+        ? [{ type: "factory.loop.updated" as const, sessionId: null, payload: { loop } }]
+        : []),
+    ]);
     return { project, detected };
   }
 
@@ -343,6 +354,7 @@ export class ProjectService {
     path: string,
     detected: ProjectDetection,
     now: string,
+    defaults: FactoryDefaults,
   ): Project {
     const name = req.name ?? basename(path);
     const base = {
@@ -358,7 +370,7 @@ export class ProjectService {
       autonomy: req.autonomy ?? null,
       autonomyMode: "assisted" as const,
       visionPath: DEFAULT_VISION_PATH,
-      factoryLimits: FactoryLimits.parse({}),
+      factoryLimits: limitsFromDefaults(defaults),
       killSwitch: false,
       timezone: null,
       agentCiEnv: true,

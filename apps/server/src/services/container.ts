@@ -241,6 +241,7 @@ export function createServices(opts: ServicesOptions): AppServices {
     exec,
     projectsDir: opts.projectsDir ?? join(userHome, "codeden-projects"),
     dataHome: opts.paths.home,
+    factoryDefaults: () => opts.settings.get().factory.defaults,
   });
   const sessionRepo = new SessionRepo(opts.db, opts.store);
   const uploads = new UploadStore(opts.paths.uploads);

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { AutonomyLevel, ModelSpeed, ProviderId, QuietHours, ReasoningEffort } from "./common";
+import { FactoryDefaults } from "./factory-defaults";
 import { DEFAULT_ATTACHMENT_LIMIT_MB, MAX_ATTACHMENT_LIMIT_MB } from "./input";
 import { TokenSaverSettings } from "./token-saver";
 import { UpdateMode } from "./updates";
@@ -264,6 +265,8 @@ export const Settings = z.object({
     .object({
       /** Stops every project's factory loop and all factory sessions. */
       killSwitch: z.boolean().default(false),
+      /** What new projects start with; existing projects keep their own settings. */
+      defaults: FactoryDefaults.prefault({}),
     })
     .prefault({}),
   /** Policy v2 applies to existing installations as well as new work. */

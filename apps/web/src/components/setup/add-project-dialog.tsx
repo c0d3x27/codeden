@@ -2,7 +2,7 @@ import type { CreateProjectRequest, Snapshot } from "@codeden/contracts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { FolderGit2, FolderOpen, GitBranch } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,7 +14,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { useClient } from "@/lib/api";
+import { useDescribeApplication } from "@/lib/onboarding";
 import { platform } from "@/lib/platform";
 import { snapshotKey } from "@/lib/queries";
 import { withCreatedProject } from "@/lib/snapshot-reducer";
@@ -28,7 +31,8 @@ export function ProjectSourcePicker({
   onCreated,
   submitLabel = "Add project",
 }: {
-  onCreated: (projectId: string) => void;
+  /** `described`: the project manager got the user's description and is preparing the project. */
+  onCreated: (projectId: string, described: boolean) => void;
   submitLabel?: string;
 }) {
   const client = useClient();
@@ -36,9 +40,12 @@ export function ProjectSourcePicker({
   const [source, setSource] = useState<"folder" | "clone" | "init">("folder");
   const [folder, setFolder] = useState<string | null>(null);
   const [url, setUrl] = useState("");
+  const [description, setDescription] = useState("");
+  const descriptionId = useId();
+  const sendDescription = useDescribeApplication();
   const create = useMutation({
     mutationFn: (input: CreateProjectRequest) => client.createProject(input),
-    onSuccess: ({ project, detected }) => {
+    onSuccess: async ({ project, detected }) => {
       // Known before its live event arrives, so the page `onCreated` opens never says "not found".
       queryClient.setQueryData<Snapshot>(snapshotKey, (s) =>
         s ? withCreatedProject(s, project) : s,
@@ -53,7 +60,15 @@ export function ProjectSourcePicker({
       toast.success(`Added ${project.name}`, {
         description: facts.length ? facts.join(" · ") : undefined,
       });
-      onCreated(project.id);
+      const text = source === "clone" ? "" : description.trim();
+      const local = project.kind === "local" && project.isGitRepo;
+      if (text && !local) {
+        toast.info("The description wasn't sent", {
+          description:
+            "The project manager prepares local Git repositories without a GitHub remote.",
+        });
+      }
+      onCreated(project.id, Boolean(text) && local && (await sendDescription(project.id, text)));
     },
     onError: (e) => toast.error("Couldn't add the project", { description: e.message }),
   });
@@ -127,6 +142,23 @@ export function ProjectSourcePicker({
             ) : (
               <FolderBrowser value={folder} onChange={setFolder} />
             )}
+            <div className="space-y-1.5 pt-2">
+              <Label htmlFor={descriptionId}>
+                Describe the application{" "}
+                <span className="font-normal text-muted-foreground">(optional)</span>
+              </Label>
+              <Textarea
+                id={descriptionId}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="What should it do, and for whom?"
+                className="min-h-20 text-[13px]"
+              />
+              <p className="text-2xs text-muted-foreground">
+                In a local Git repository, the project manager writes the vision and checks from
+                this with your factory defaults. Nothing runs on its own until you activate it.
+              </p>
+            </div>
           </div>
         ) : (
           <Input
@@ -179,10 +211,13 @@ export function AddProjectDialog() {
           </DialogDescription>
         </DialogHeader>
         <ProjectSourcePicker
-          onCreated={(projectId) => {
+          onCreated={(projectId, described) => {
             setOpen(false);
-            // A new project's next step is a session: open its New session view.
-            void navigate({ to: "/projects/$projectId/new", params: { projectId } });
+            // The next step is the project manager's setup when it has a description, else a session.
+            void navigate({
+              to: described ? "/projects/$projectId/pm" : "/projects/$projectId/new",
+              params: { projectId },
+            });
           }}
         />
         <DialogFooter className="hidden" />

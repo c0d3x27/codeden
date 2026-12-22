@@ -4,6 +4,7 @@ import { isFactoryMode } from "@codeden/contracts";
 import { and, desc, eq, sql } from "drizzle-orm";
 import type { Db } from "../../db/client";
 import { events } from "../../db/schema";
+import { factoryLoops } from "../../db/schema-factory";
 import type { EventStore } from "../../events/store";
 import { ServiceError } from "../errors";
 import type { ProjectService } from "../projects/project-service";
@@ -13,7 +14,8 @@ export const NOTES_PATH = ".codeden/notes.md";
 const MAX_BYTES = 200_000;
 
 /**
- * Native factory notes live in the project-owned event ledger, outside Git.
+ * Native factory notes live in the project-owned event ledger, outside Git, from the moment a
+ * project is prepared for the factory: a notes file would leave the base checkout dirty.
  * Existing notes seed the first append without modifying the original file.
  * Once migrated, keep reading the ledger across mode changes. Other projects
  * retain their existing file-based behavior.
@@ -40,6 +42,15 @@ export class ProjectNotes {
     return (row?.payload as { content: string } | undefined)?.content;
   }
 
+  private onboarding(projectId: string): boolean {
+    const row = this.db
+      .select({ loop: factoryLoops.loop })
+      .from(factoryLoops)
+      .where(eq(factoryLoops.projectId, projectId))
+      .get();
+    return isFactoryMode(row?.loop.onboarding?.targetMode ?? "assisted");
+  }
+
   path(projectId: string): string {
     return join(this.projects.get(projectId).path, NOTES_PATH);
   }
@@ -55,7 +66,9 @@ export class ProjectNotes {
     const saved = this.saved(projectId);
     const native =
       saved !== undefined ||
-      (project.kind === "local" && project.isGitRepo && isFactoryMode(project.autonomyMode));
+      (project.kind === "local" &&
+        project.isGitRepo &&
+        (isFactoryMode(project.autonomyMode) || this.onboarding(projectId)));
     const current = mode === "append" ? this.read(projectId) : "";
     const next =
       mode === "append" && current.trim()
