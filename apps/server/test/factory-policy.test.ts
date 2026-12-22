@@ -91,6 +91,10 @@ describe("factory policy (§10.1)", () => {
     expect(mayBuild(2, 1, limits)).toBe(false);
     expect(mayMerge(2, limits)).toBe(true);
     expect(mayMerge(3, limits)).toBe(false);
+    const unlimited = { ...limits, maxMergesPerDay: null };
+    expect(mayMerge(1000, unlimited)).toBe(true);
+    expect(mayBuild(1000, 5, unlimited)).toBe(true);
+    expect(mayMerge(0, { ...limits, maxMergesPerDay: 0 })).toBe(false);
     expect(shouldPause(1, limits)).toBe(false);
     expect(shouldPause(2, limits)).toBe(true);
   });

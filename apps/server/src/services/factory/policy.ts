@@ -78,12 +78,12 @@ export function freeSlots(activeSessions: number, limits: FactoryLimits): number
  * stay under the daily merge cap.
  */
 export function mayBuild(mergesToday: number, inFlight: number, limits: FactoryLimits): boolean {
-  return mergesToday + inFlight < limits.maxMergesPerDay;
+  return mayMerge(mergesToday + inFlight, limits);
 }
 
-/** Whether a merge may happen now. */
+/** Whether a merge may happen now; without a daily limit (null) the count never stops one. */
 export function mayMerge(mergesToday: number, limits: FactoryLimits): boolean {
-  return mergesToday < limits.maxMergesPerDay;
+  return limits.maxMergesPerDay === null || mergesToday < limits.maxMergesPerDay;
 }
 
 /** The loop pauses after this many failed merge checks or reverts in a row. */

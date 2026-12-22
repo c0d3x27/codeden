@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ProviderId } from "./common";
-import { AutonomyMode, FactoryLimits } from "./factory";
+import { AutonomyMode, FactoryLimits, MergesPerDay } from "./factory";
 
 /** One factory role's provider and model; `auto` and null keep the factory's own choice. */
 export const FactoryAgentDefault = z.object({
@@ -24,6 +24,8 @@ export const FactoryDefaults = z.object({
   dailyBudgetUsd: z.number().positive().nullable().default(null),
   maxConcurrentAgents: z.int().positive().default(2),
   autoMerge: z.boolean().default(false),
+  /** Automatic merges per day; null is unlimited. */
+  maxMergesPerDay: MergesPerDay,
   /**
    * Prepare local Git projects without a remote for CodeDen's native local factory. Off: they
    * start in Assisted, whatever the preferred mode.
@@ -37,7 +39,7 @@ export function limitsFromDefaults(defaults: FactoryDefaults): FactoryLimits {
   return FactoryLimits.parse(applyDefaultLimits(FactoryLimits.parse({}), defaults));
 }
 
-/** `limits` with the defaults' budget, concurrency and merge preference put over them. */
+/** `limits` with the defaults' budget, concurrency and merge settings put over them. */
 export function applyDefaultLimits(
   limits: FactoryLimits,
   defaults: FactoryDefaults,
@@ -46,6 +48,7 @@ export function applyDefaultLimits(
     ...limits,
     maxConcurrentSessions: defaults.maxConcurrentAgents,
     autoMerge: defaults.autoMerge,
+    maxMergesPerDay: defaults.maxMergesPerDay,
     dailyBudget:
       defaults.dailyBudgetUsd === null
         ? limits.dailyBudget

@@ -25,7 +25,7 @@ import { localMergeEvidence } from "./local-merge-evidence";
 import { inspectInterruptedMerge } from "./local-merge-recovery";
 import { withLocalOperation } from "./local-operation";
 import { localGit } from "./local-revision";
-import { localDay, protectedHits, withVisionFile } from "./policy";
+import { localDay, mayMerge, protectedHits, withVisionFile } from "./policy";
 import { visionPathOf } from "./vision";
 
 /**
@@ -229,7 +229,7 @@ export class LocalMerges {
           a.mode === "automatic" &&
           localDay(new Date(a.startedAt)) === today,
       ).length;
-      if (!project.factoryLimits.autoMerge || count >= project.factoryLimits.maxMergesPerDay) {
+      if (!project.factoryLimits.autoMerge || !mayMerge(count, project.factoryLimits)) {
         throw conflict("Automatic merges are disabled or capped today", "local_merge_limit");
       }
     }

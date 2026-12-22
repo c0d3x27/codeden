@@ -332,9 +332,10 @@ describe("bounded local factory progression", () => {
           limits: { ...project.factoryLimits, autoMerge: true, maxMergesPerDay: 0 },
         });
         expect((await advance()).detail).toContain("disabled or capped");
+        // Unlimited merges lift only the count: the size limits still stop this one.
         await env.factory.setMode(env.project.id, {
           mode: "software_factory",
-          limits: { ...project.factoryLimits, autoMerge: true },
+          limits: { ...project.factoryLimits, autoMerge: true, maxMergesPerDay: null },
           tuning: { maxChangedLines: 1 },
         });
         expect((await advance()).detail).toContain("size limits");
