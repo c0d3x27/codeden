@@ -252,6 +252,29 @@ describe("api routes", () => {
     ).toBe(true);
   });
 
+  it("forgets a phone notification token when its server changes, so it never reaches another one", async () => {
+    const tokenSet = async (key = "ntfy.token") =>
+      SecretsStatus.parse((await call("GET", "/secrets")).json()).keys.find((k) => k.key === key)
+        ?.set;
+    const patch = (phone: object) => call("PATCH", "/settings", { notifications: { phone } });
+    await call("PUT", "/secrets/ntfy.token", { value: "tk_secret" });
+    await patch({ server: "https://ntfy.sh/", topic: "codeden-test" });
+    expect(await tokenSet()).toBe(true);
+    const changed = await patch({ server: "http://127.0.0.1:9" });
+    expect(changed.status).toBe(200);
+    expect(changed.text).not.toContain("tk_secret");
+    expect(await tokenSet()).toBe(false);
+
+    // Gotify: a token saved before the first server stays; after that it goes with its server,
+    // also when the whole section is reset. A rejected patch costs nothing.
+    await call("PUT", "/secrets/gotify.token", { value: "A_secret" });
+    await patch({ gotifyServer: "http://127.0.0.1:9" });
+    expect((await patch({ gotifyServer: "http://127.0.0.1:10", topic: "../x" })).status).toBe(400);
+    expect(await tokenSet("gotify.token")).toBe(true);
+    await call("PATCH", "/settings", { notifications: { phone: null } });
+    expect(await tokenSet("gotify.token")).toBe(false);
+  });
+
   it("searches transcripts behind the install token and validates the query", async () => {
     const path = `/search/transcripts?q=${encodeURIComponent('"prisma migrate" OR NEAR(')}`;
     expect((await fetch(`${server.url}/api${path}`)).status).toBe(401);

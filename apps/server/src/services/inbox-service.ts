@@ -35,6 +35,12 @@ export type Responder = (
 
 /** The inbox (§11.1): everything waiting on the user. */
 export class InboxService {
+  /**
+   * Called when a closed item is raised again under its id (the factory paused once more, a
+   * revised spec): a new request, unlike an update of an open item or an undone dismissal.
+   */
+  onReopened: ((item: InboxItem) => void) | undefined;
+
   constructor(
     private readonly db: Db,
     private readonly store: EventStore,
@@ -81,8 +87,10 @@ export class InboxService {
 
   /** Create an item, or replace the one with the same id. */
   put(item: InboxItem): InboxItem {
-    const type = this.find(item.id) ? "inbox.updated" : "inbox.created";
+    const existing = this.find(item.id);
+    const type = existing ? "inbox.updated" : "inbox.created";
     this.store.append([{ type, sessionId: item.sessionId, payload: { item } }]);
+    if (existing && existing.status !== "open" && item.status === "open") this.onReopened?.(item);
     return item;
   }
 

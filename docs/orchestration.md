@@ -147,7 +147,7 @@ The inbox collects everything waiting on you:
 | Automation result | Results flagged for attention, the factory digest, budget alerts |
 | Message | A message addressed to you |
 
-Each item links to its session, issue and PR, and can be answered in place. The sidebar shows the count, and the **Waiting on you** box lists the top items. Toasts are on by default; browser notifications are opt-in in **Settings → Notifications**.
+Each item links to its session, issue and PR, and can be answered in place. The sidebar shows the count, and the **Waiting on you** box lists the top items. Toasts are on by default; browser notifications and [phone notifications](phone-notifications.md) are opt-in in **Settings → Notifications**.
 
 ### Failed runs
 

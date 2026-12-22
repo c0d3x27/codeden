@@ -845,6 +845,10 @@ export const SecretKey = z.enum([
   "anthropic.apiKey",
   /** Fallback GitHub token when `gh auth token` is unavailable (§9). */
   "github.token",
+  /** Optional ntfy access token for phone notifications (§11.1). */
+  "ntfy.token",
+  /** Gotify application token for phone notifications (§11.1). */
+  "gotify.token",
 ]);
 export type SecretKey = z.infer<typeof SecretKey>;
 

@@ -21,7 +21,61 @@ describe("notification settings", () => {
       browser: true,
       sound: true,
       categories: { needs_you: true, failure: true, factory: false, automation: true },
+      phone: {
+        enabled: false,
+        service: "ntfy",
+        server: "https://ntfy.sh",
+        topic: null,
+        gotifyServer: null,
+        openUrl: null,
+        events: { approval: true, question: true, pr_review: true, run_failed: true },
+      },
     });
+  });
+
+  it("keeps ntfy settings saved before Gotify was offered working unchanged", () => {
+    const phone = {
+      enabled: true,
+      server: "https://ntfy.example.com",
+      topic: "codeden-abc_123",
+      openUrl: null,
+      events: { approval: true, question: false, pr_review: true, run_failed: true },
+    };
+    expect(roundTrip({ notifications: { phone } }).notifications.phone).toEqual({
+      ...phone,
+      service: "ntfy",
+      gotifyServer: null,
+    });
+  });
+
+  it("round-trips phone notifications and refuses addresses and topics that aren't plain", () => {
+    const phone = {
+      enabled: true,
+      service: "gotify",
+      gotifyServer: "https://push.example.com",
+      server: "http://192.168.1.5:8080/",
+      topic: "codeden-abc_123",
+      openUrl: "https://box.example.ts.net:8445",
+      events: { question: false },
+    };
+    expect(roundTrip({ notifications: { phone } }).notifications.phone).toEqual({
+      ...phone,
+      server: "http://192.168.1.5:8080",
+      events: { approval: true, question: false, pr_review: true, run_failed: true },
+    });
+    for (const bad of [
+      { server: "file:///etc/passwd" },
+      { server: "https://user:pass@ntfy.sh" },
+      { server: "https://ntfy.sh/my-topic" },
+      { gotifyServer: "https://push.example.com/message?token=x" },
+      { gotifyServer: "ftp://push.example.com" },
+      { openUrl: "javascript:alert(1)" },
+      { topic: "../v1/account" },
+      { topic: "a\r\nX-Evil: 1" },
+      { topic: "" },
+    ]) {
+      expect(Settings.safeParse({ notifications: { phone: bad } }).success).toBe(false);
+    }
   });
 
   it("keeps factory activity quiet by default and round-trips a category switch", () => {

@@ -21,6 +21,7 @@ import {
   McpServerListResponse,
   McpServerTestResult,
   McpServerWriteResponse,
+  PhoneNotificationStatus,
   SecretsStatus,
   SkillSwitchDiff,
   SkillSwitchResponse,
@@ -29,7 +30,14 @@ import {
   VoiceListResponse,
 } from "@codeden/contracts";
 import { openBrowserSocket } from "./browser-channel";
-import type { AgentConfigApi, BrowserApi, ImagesApi, SecretsApi, VoiceApi } from "./feature-apis";
+import type {
+  AgentConfigApi,
+  BrowserApi,
+  ImagesApi,
+  PhoneNotificationsApi,
+  SecretsApi,
+  VoiceApi,
+} from "./feature-apis";
 import type { Fetcher } from "./http";
 
 const enc = encodeURIComponent;
@@ -185,6 +193,15 @@ export function httpVoiceApi(http: Fetcher): VoiceApi {
         contentType: "application/json",
         signal,
       }),
+  };
+}
+
+/** `/api/notifications/phone`. */
+export function httpPhoneNotificationsApi(http: Fetcher): PhoneNotificationsApi {
+  return {
+    status: () => http.get("/notifications/phone", (v) => PhoneNotificationStatus.parse(v)),
+    test: () =>
+      http.post("/notifications/phone/test", undefined, (v) => PhoneNotificationStatus.parse(v)),
   };
 }
 

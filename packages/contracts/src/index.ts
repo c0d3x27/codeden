@@ -52,6 +52,7 @@ export * from "./network";
 export * from "./node-runtime";
 export * from "./orchestration";
 export * from "./orchestration-api";
+export * from "./phone-notifications";
 export * from "./project-config";
 export * from "./project-purge";
 export * from "./projects-api";
